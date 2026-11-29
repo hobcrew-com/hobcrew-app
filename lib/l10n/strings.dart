@@ -212,6 +212,7 @@ abstract class Strings {
   String get modelSection;
   String get providerLabel;
   String get modelLabel;
+  String get chooseModel;
   String get inheritModel;
   String get modelRequired;
   String get soulSection;

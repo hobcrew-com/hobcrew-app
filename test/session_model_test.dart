@@ -8,6 +8,7 @@ import 'package:hobs/api/hermes_rpc.dart';
 import 'package:hobs/api/models.dart';
 import 'package:hobs/l10n/strings.dart';
 import 'package:hobs/state/chat_controller.dart';
+import 'package:hobs/ui/chat_screen.dart';
 import 'package:hobs/ui/model_picker.dart';
 
 import 'fake_hermes_server.dart';
@@ -160,6 +161,60 @@ void main() {
       'confirm': 'confirm-expensive-1',
     });
   });
+
+  testWidgets(
+    'chat settings let the customer pick a model from an empty default',
+    (tester) async {
+      await tester.runAsync(() async {
+        await open();
+        server.profileModel = {'provider': 'openai-codex', 'default': ''};
+        await chat.loadModels();
+        await chat.send('Should stay in Hobs until a model is selected');
+      });
+      expect(chat.defaultModel, isNull);
+      expect(chat.sessionModel, isNull);
+      expect(chat.needsModel, isTrue);
+      expect(
+        server.calls.any((call) => call['method'] == 'prompt.submit'),
+        isFalse,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          supportedLocales: Strings.supportedLocales,
+          localizationsDelegates: const [Strings.delegate],
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showChatSettings(context, chat),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Choose a model'));
+      await tester.pumpAndSettle();
+      final choice = find.byKey(
+        const ValueKey('model:openai-codex:gpt-6.2-sol'),
+      );
+      expect(choice, findsOneWidget);
+      await tester.tap(choice);
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 50 && chat.sessionModel != _codex; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      expect(chat.sessionModel, _codex);
+      expect(chat.needsModel, isFalse);
+      expect(server.profileModel, {'provider': 'openai-codex', 'default': ''});
+      await tester.pump(const Duration(seconds: 31));
+    },
+  );
 
   testWidgets('the sheet marks the session model and offers the default', (
     tester,
