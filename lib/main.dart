@@ -11,6 +11,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'l10n/strings.dart';
 import 'state/app_state.dart';
 import 'state/network_status.dart';
+import 'state/offline_history.dart';
 import 'state/pairing.dart';
 import 'state/share_inbox.dart';
 import 'ui/avatar_bitmap.dart';
@@ -48,7 +49,7 @@ void main() {
       providers: [
         ChangeNotifierProvider(
           // Notifications carry the Hob's face, drawn off screen.
-          create: (_) => AppState()
+          create: (_) => AppState(offlineHistory: OfflineHistory())
             ..faceBitmap = AvatarBitmaps.of
             ..init(),
         ),

@@ -14,6 +14,7 @@ import 'placeholders.dart';
 import 'prompt_card.dart';
 import 'sheets.dart';
 import 'attachments_ui.dart';
+import 'chat_search_bar.dart';
 import '../state/mentions.dart';
 import 'hob_avatar.dart';
 import 'offline_bar.dart';
@@ -289,6 +290,8 @@ class _ChatViewState extends State<ChatView> {
   @override
   Widget build(BuildContext context) {
     final c = context.watch<ChatController>();
+    final offline = isOffline(context);
+    final readingSaved = c.showingSavedHistory || offline;
     final draft = context.watch<ComposerDraft>();
     if (draft.prefill != null) {
       // Text shared from another app: into the field, never sent by itself.
@@ -310,7 +313,16 @@ class _ChatViewState extends State<ChatView> {
     }
     return Scaffold(
       appBar: _searching
-          ? _searchBar(c, s, theme)
+          ? ChatSearchBar(
+              height: textBarHeight(context, text: 38, rest: 18),
+              query: _query,
+              focusNode: _queryFocus,
+              matchCount: _matches.length,
+              matchIndex: _match,
+              onChanged: (_) => _runSearch(c),
+              onStep: _step,
+              onClose: _closeSearch,
+            )
           : AppBar(
               toolbarHeight: textBarHeight(context, text: 38, rest: 18),
               automaticallyImplyLeading: !widget.embedded,
@@ -376,20 +388,22 @@ class _ChatViewState extends State<ChatView> {
                         label: s.searchInChat,
                       ),
                     ),
-                    PopupMenuItem(
-                      value: 'profile',
-                      child: _MenuLine(
-                        icon: Icons.badge_outlined,
-                        label: s.hobProfile,
+                    if (!readingSaved)
+                      PopupMenuItem(
+                        value: 'profile',
+                        child: _MenuLine(
+                          icon: Icons.badge_outlined,
+                          label: s.hobProfile,
+                        ),
                       ),
-                    ),
-                    PopupMenuItem(
-                      value: 'cron',
-                      child: _MenuLine(
-                        icon: Icons.event_repeat_outlined,
-                        label: s.scheduledJobs,
+                    if (!readingSaved)
+                      PopupMenuItem(
+                        value: 'cron',
+                        child: _MenuLine(
+                          icon: Icons.event_repeat_outlined,
+                          label: s.scheduledJobs,
+                        ),
                       ),
-                    ),
                   ],
                 ),
                 const SizedBox(width: 4),
@@ -397,10 +411,11 @@ class _ChatViewState extends State<ChatView> {
             ),
       body: Column(
         children: [
-          // Offline, the bar above the app already says why.
-          if (c.connection != ConnectionStatus.connected &&
+          if (c.showingSavedHistory && !offline)
+            InlineBanner(icon: Icons.history, message: s.savedMessages)
+          else if (c.connection != ConnectionStatus.connected &&
               c.phase != ChatPhase.starting &&
-              !isOffline(context))
+              !offline)
             InlineBanner(
               icon: Icons.wifi_off,
               message: s.connectionLost,
@@ -428,7 +443,7 @@ class _ChatViewState extends State<ChatView> {
               children: [
                 PullUpReload(
                   onReload: c.reload,
-                  child: _buildMessages(c, theme),
+                  child: _buildMessages(c, theme, offline: offline),
                 ),
                 if (_awayFromBottom)
                   Positioned(
@@ -461,7 +476,7 @@ class _ChatViewState extends State<ChatView> {
               ],
             ),
           ),
-          if (c.error != null)
+          if (c.error != null && !readingSaved)
             Container(
               width: double.infinity,
               color: theme.colorScheme.errorContainer,
@@ -481,107 +496,40 @@ class _ChatViewState extends State<ChatView> {
                 ],
               ),
             ),
-          if (c.approval != null) _ApprovalCard(controller: c),
-          if (c.clarify != null)
+          if (!readingSaved && c.approval != null) _ApprovalCard(controller: c),
+          if (!readingSaved && c.clarify != null)
             _ClarifyCard(key: ObjectKey(c.clarify), controller: c),
-          if (_mentionOpen)
+          if (!readingSaved && _mentionOpen)
             _MentionSuggestions(
               options: _mentionOptions,
               highlighted: _mentionIndex,
               tagOf: c.mentionTag,
               onPick: _pickMention,
             ),
-          CallbackShortcuts(
-            bindings: _mentionOpen
-                ? {
-                    const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
-                        _moveMention(1),
-                    const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
-                        _moveMention(-1),
-                    const SingleActivator(LogicalKeyboardKey.tab): () =>
-                        _pickMention(_mentionOptions[_mentionIndex]),
-                    const SingleActivator(LogicalKeyboardKey.escape):
-                        _dismissMention,
-                  }
-                : const {},
-            child: _Composer(
-              controller: _input,
-              focusNode: _focus,
-              chat: c,
-              draft: draft,
-              onSend: () => _send(c),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// The header while searching: the field, how many found and which one,
-  /// and arrows to the older and newer hits.
-  PreferredSizeWidget _searchBar(ChatController c, Strings s, ThemeData theme) {
-    final n = _matches.length;
-    final typed = _query.text.trim().isNotEmpty;
-    return AppBar(
-      toolbarHeight: textBarHeight(context, text: 38, rest: 18),
-      leading: IconButton(
-        tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-        icon: const Icon(Icons.close),
-        onPressed: _closeSearch,
-      ),
-      titleSpacing: 0,
-      title: CallbackShortcuts(
-        bindings: {
-          const SingleActivator(LogicalKeyboardKey.escape): _closeSearch,
-          const SingleActivator(LogicalKeyboardKey.enter): () => _step(1),
-          const SingleActivator(LogicalKeyboardKey.enter, shift: true): () =>
-              _step(-1),
-        },
-        child: TextField(
-          controller: _query,
-          focusNode: _queryFocus,
-          autofocus: true,
-          textInputAction: TextInputAction.search,
-          onChanged: (_) => _runSearch(c),
-          onSubmitted: (_) => _step(1),
-          decoration: InputDecoration(
-            hintText: s.searchInChat,
-            border: InputBorder.none,
-            enabledBorder: InputBorder.none,
-            focusedBorder: InputBorder.none,
-            filled: false,
-            isDense: true,
-          ),
-        ),
-      ),
-      actions: [
-        if (typed)
-          Padding(
-            padding: const EdgeInsets.only(right: 4),
-            child: Center(
-              child: Semantics(
-                liveRegion: true,
-                child: Text(
-                  n == 0 ? s.searchNone : s.searchCount(_match + 1, n),
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
+          if (!readingSaved)
+            CallbackShortcuts(
+              bindings: _mentionOpen
+                  ? {
+                      const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+                          _moveMention(1),
+                      const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+                          _moveMention(-1),
+                      const SingleActivator(LogicalKeyboardKey.tab): () =>
+                          _pickMention(_mentionOptions[_mentionIndex]),
+                      const SingleActivator(LogicalKeyboardKey.escape):
+                          _dismissMention,
+                    }
+                  : const {},
+              child: _Composer(
+                controller: _input,
+                focusNode: _focus,
+                chat: c,
+                draft: draft,
+                onSend: () => _send(c),
               ),
             ),
-          ),
-        IconButton(
-          tooltip: s.searchOlder,
-          onPressed: n > 1 ? () => _step(1) : null,
-          icon: const Icon(Icons.keyboard_arrow_up),
-        ),
-        IconButton(
-          tooltip: s.searchNewer,
-          onPressed: n > 1 ? () => _step(-1) : null,
-          icon: const Icon(Icons.keyboard_arrow_down),
-        ),
-        const SizedBox(width: 4),
-      ],
+        ],
+      ),
     );
   }
 
@@ -601,7 +549,19 @@ class _ChatViewState extends State<ChatView> {
     _ => false,
   };
 
-  Widget _buildMessages(ChatController c, ThemeData theme) {
+  Widget _buildMessages(
+    ChatController c,
+    ThemeData theme, {
+    required bool offline,
+  }) {
+    if (offline && c.messages.isEmpty) {
+      return Center(
+        child: Text(
+          Strings.of(context).noSavedMessages,
+          textAlign: TextAlign.center,
+        ),
+      );
+    }
     if (c.phase == ChatPhase.starting && c.messages.isEmpty) {
       return const ChatSkeleton();
     }

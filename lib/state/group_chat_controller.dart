@@ -29,6 +29,8 @@ class GroupChatController extends ChangeNotifier {
     this.onChanged,
     this.onLoaded,
     this.onSent,
+    this.loadHistory,
+    this.saveHistory,
   }) {
     _eventSub = rpc.events.listen(_onEvent);
     _reconnectSub = rpc.onReconnected.listen((_) {
@@ -39,6 +41,28 @@ class GroupChatController extends ChangeNotifier {
   }
 
   final HermesRpc rpc;
+  final Future<List<GroupEvent>> Function()? loadHistory;
+  final Future<void> Function(List<GroupEvent>)? saveHistory;
+  List<GroupEvent> _savedLog = const [];
+  bool _readSavedHistory = false;
+
+  bool get showingSavedHistory => _savedLog.isNotEmpty;
+
+  // The saved log omits non-message events and can start halfway through
+  // the conversation. Only the live log can be used as a sync cursor.
+  List<GroupEvent> get displayLog => showingSavedHistory ? _savedLog : log;
+
+  /// Finds visible messages in the displayed history, newest first.
+  List<GroupEvent> findMessages(String query) {
+    final term = query.trim().toLowerCase();
+    if (term.isEmpty) return const [];
+    return [
+      for (final event in displayLog.reversed)
+        if ((event.isUserMessage || event.isMemberMessage) &&
+            event.text.toLowerCase().contains(term))
+          event,
+    ];
+  }
 
   /// The profile whose gateway owns the room (every call carries it).
   final String profile;
@@ -127,6 +151,12 @@ class GroupChatController extends ChangeNotifier {
   }
 
   Future<void> _load() async {
+    if (!_readSavedHistory && loadHistory != null) {
+      _readSavedHistory = true;
+      _savedLog = await loadHistory!();
+      if (_disposed) return;
+      if (showingSavedHistory) _notify();
+    }
     var grew = false;
     var loaded = false;
     try {
@@ -139,6 +169,8 @@ class GroupChatController extends ChangeNotifier {
       final room = res['room'];
       if (room is Map && room['disbanded_at'] != null) {
         disbanded = true;
+        _savedLog = const [];
+        unawaited(saveHistory?.call(const []));
         driver = null;
         error = null;
         return;
@@ -156,6 +188,11 @@ class GroupChatController extends ChangeNotifier {
       }
       if (_room.latestSeq > lastSeq) {
         grew = await _fetchLog();
+      }
+      if (_disposed) return;
+      if (_room.latestSeq <= lastSeq) {
+        if (grew || showingSavedHistory) unawaited(saveHistory?.call(log));
+        _savedLog = const [];
       }
       if (_pendingThread != null && _hasMessage(_pendingThread!)) {
         _clearPending();
@@ -333,6 +370,7 @@ class GroupChatController extends ChangeNotifier {
   }) async {
     final body = text.trim();
     if (acting ||
+        showingSavedHistory ||
         disbanded ||
         _disposed ||
         (body.isEmpty && attachments.isEmpty)) {
@@ -479,7 +517,10 @@ class GroupChatController extends ChangeNotifier {
     if (tomb is! Map || tomb['room_id'] != roomId) {
       throw StateError(Strings.current.groupDisbandUnconfirmed);
     }
+    if (_disposed) return;
     disbanded = true;
+    _savedLog = const [];
+    unawaited(saveHistory?.call(const []));
     _poll?.cancel();
     _notify();
   }

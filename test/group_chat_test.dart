@@ -9,6 +9,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobs/api/group_attachments.dart';
 import 'package:hobs/api/group_models.dart';
+import 'package:hobs/api/hermes_http.dart';
 import 'package:hobs/api/hermes_rpc.dart';
 import 'package:hobs/api/models.dart';
 import 'package:hobs/l10n/strings_cs.dart';
@@ -32,6 +33,58 @@ class _GroupFilePicker extends AttachmentPickers {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'group search matches message text newest first and skips notices',
+    () async {
+      final http = HermesHttp(baseUrl: Uri.parse('http://localhost'));
+      final rpc = HermesRpc(http);
+      final chat = GroupChatController(
+        rpc: rpc,
+        profile: 'default',
+        room: const GroupRoom(roomId: 'room', name: 'Group', members: []),
+      );
+      addTearDown(() async {
+        chat.dispose();
+        await rpc.dispose();
+        http.close();
+      });
+
+      chat.log.addAll([
+        const GroupEvent(
+          seq: 1,
+          eventId: 'user',
+          kind: 'message.user',
+          actorKind: 'user',
+          actorId: 'u',
+          payload: {'text': 'Plán na pátek'},
+        ),
+        const GroupEvent(
+          seq: 2,
+          eventId: 'notice',
+          kind: 'turn.failed',
+          actorKind: 'gateway',
+          actorId: '',
+          payload: {'text': 'PLÁN selhal'},
+        ),
+        const GroupEvent(
+          seq: 3,
+          eventId: 'reply',
+          kind: 'message.member',
+          actorKind: 'member',
+          actorId: 'cto',
+          payload: {'content': 'Hotový plán'},
+        ),
+      ]);
+
+      expect(chat.findMessages('  PLÁN  ').map((event) => event.eventId), [
+        'reply',
+        'user',
+      ]);
+      expect(chat.findMessages('  '), isEmpty);
+      expect(chat.findMessages('selhal'), isEmpty);
+    },
+  );
 
   test('attachment manifests reject unsafe names and omit extra fields', () {
     final manifest = {

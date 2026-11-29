@@ -1,0 +1,82 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hobs/api/models.dart';
+import 'package:hobs/state/offline_history.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late Directory directory;
+  const secrets = FlutterSecureStorage();
+  OfflineHistory open() =>
+      OfflineHistory(secrets: secrets, directory: () async => directory);
+
+  setUp(() async {
+    directory = await Directory.systemTemp.createTemp('hobs-history-test-');
+    FlutterSecureStorage.setMockInitialValues({});
+  });
+
+  tearDown(() => directory.delete(recursive: true));
+
+  test(
+    'retains recent text, accounts are isolated, and disk requires the key',
+    () async {
+      final history = open();
+      const sensitive = 'private text that must never appear on disk';
+      await history.saveChat('crew-a', 'cto', [
+        for (var i = 0; i <= OfflineHistory.messageLimit; i++)
+          ChatMessage(role: ChatRole.user, text: '$sensitive $i'),
+        ChatMessage(
+          role: ChatRole.assistant,
+          text: 'unfinished',
+          streaming: true,
+        ),
+        ChatMessage(role: ChatRole.error, text: 'connection error'),
+      ]);
+      final stored = await open().chat('crew-a', 'cto');
+      expect(stored, hasLength(OfflineHistory.messageLimit));
+      expect(stored.first.text, '$sensitive 1');
+      expect(stored.last.text, '$sensitive ${OfflineHistory.messageLimit}');
+      expect(await open().chat('crew-b', 'cto'), isEmpty);
+
+      final file = directory.listSync().whereType<File>().single;
+      expect(
+        latin1.decode(await file.readAsBytes()),
+        isNot(contains(sensitive)),
+      );
+      final withoutKey = sqlite3.open(file.path, mode: OpenMode.readOnly);
+      try {
+        expect(
+          () => withoutKey.select('SELECT data FROM snapshots'),
+          throwsA(isA<SqliteException>()),
+        );
+      } finally {
+        withoutKey.close();
+      }
+
+      await history.erase('crew-a');
+      expect(await open().chat('crew-a', 'cto'), isEmpty);
+      expect(await secrets.readAll(), isEmpty);
+      expect(directory.listSync(), isEmpty);
+    },
+  );
+
+  test('missing secure key never falls back to plaintext', () async {
+    final history = open();
+    await history.saveChat('', 'cto', [
+      ChatMessage(role: ChatRole.user, text: 'previous account key'),
+    ]);
+    expect(await open().chat('', 'cto'), hasLength(1));
+    FlutterSecureStorage.setMockInitialValues({});
+    expect(await open().chat('', 'cto'), isEmpty);
+
+    await open().saveChat('', 'cto', [
+      ChatMessage(role: ChatRole.user, text: 'new account key'),
+    ]);
+    expect((await open().chat('', 'cto')).single.text, 'new account key');
+  });
+}

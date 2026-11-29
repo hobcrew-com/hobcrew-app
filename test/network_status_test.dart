@@ -132,6 +132,52 @@ void main() {
     expect(find.text('Nejste připojeni k internetu'), findsNothing);
     expect(net.restored, 1);
   });
+  for (final direction in [-1.0, 1.0]) {
+    testWidgets(
+      'swipe ${direction < 0 ? 'left' : 'right'} keeps only the compact offline text',
+      (tester) async {
+        final net = _Net(radio: _none);
+        addTearDown(net.status.dispose);
+        await tester.pumpWidget(
+          ChangeNotifierProvider.value(
+            value: net.status,
+            child: MaterialApp(
+              builder: (context, child) => OfflineGate(child: child!),
+              home: const Scaffold(body: Text('home')),
+            ),
+          ),
+        );
+
+        net.status.start();
+        await tester.pumpAndSettle();
+        final notice = find.byType(Dismissible);
+        final home = find.text('home');
+        final fullTop = tester.getTopLeft(home).dy;
+        expect(tester.getSize(notice).height, lessThanOrEqualTo(64));
+
+        await tester.drag(notice, Offset(direction * 600, 0));
+        await tester.pumpAndSettle();
+        expect(notice, findsNothing);
+        expect(find.text('Zkusit znovu'), findsNothing);
+        expect(find.text('Zapněte Wi-Fi nebo mobilní data.'), findsNothing);
+        expect(find.byIcon(Icons.wifi_off_rounded), findsNothing);
+        expect(find.text('Bez připojení'), findsOneWidget);
+        expect(tester.getTopLeft(home).dy, lessThan(fullTop));
+        expect(net.status.offline, isTrue);
+
+        net.emit(_wifi);
+        await tester.pumpAndSettle();
+        expect(find.text('Bez připojení'), findsNothing);
+        expect(net.restored, 1);
+
+        net.emit(_none);
+        await tester.pumpAndSettle();
+        expect(notice, findsOneWidget);
+        expect(find.text('Bez připojení'), findsNothing);
+      },
+    );
+  }
+
   testWidgets('the offline bar stays hidden for an offline demo account', (
     tester,
   ) async {

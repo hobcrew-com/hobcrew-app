@@ -21,6 +21,7 @@ import 'composer_draft.dart';
 import 'credentials_store.dart';
 import 'group_chat_controller.dart';
 import 'notifications.dart';
+import 'offline_history.dart';
 
 enum AuthPhase { loading, signedOut, signedIn }
 
@@ -50,6 +51,7 @@ class AppState extends ChangeNotifier {
     Biometrics? biometrics,
     Notifier? notifier,
     BackgroundTime? backgroundTime,
+    this._offlineHistory,
   }) : _store = store ?? CredentialsStore(),
        _biometrics = biometrics ?? Biometrics(),
        _notifier = notifier ?? LocalNotifier(),
@@ -59,6 +61,15 @@ class AppState extends ChangeNotifier {
   final Biometrics _biometrics;
   final Notifier _notifier;
   final BackgroundTime _backgroundTime;
+  final OfflineHistory? _offlineHistory;
+
+  String? get _historyAccount {
+    final account = activeAccount;
+    return account == null || DemoHermes.isDemo(account.serverUrl)
+        ? null
+        : account.id;
+  }
+
   StreamSubscription<String>? _tapSub;
 
   /// The user wants notifications (Settings). On by default; the system
@@ -239,21 +250,54 @@ class AppState extends ChangeNotifier {
       return;
     }
     _setupClients(await _baseUrl(serverUrl), cookies);
+    final http = _http!;
     try {
-      await _http!.getJson('/api/auth/me');
+      final check = http.getJson('/api/auth/me');
+      if (_historyAccount != null && _offlineHistory != null) {
+        await check.timeout(const Duration(seconds: 4));
+      } else {
+        await check;
+      }
+      if (_disposed || !identical(http, _http)) return;
       _enterSignedIn();
     } catch (e) {
-      if (e is HermesHttpException && e.isUnauthorized) {
+      if (_disposed || !identical(http, _http)) return;
+      if (e is HermesHttpException &&
+          (e.isUnauthorized || e.statusCode == 403)) {
         await _teardown(clearCookies: true);
         if (await _silentLogin()) return;
         phase = AuthPhase.signedOut;
       } else {
-        // Offline / server down: stay signed in, let the user retry.
+        // Use the saved session only if the server couldn't be reached.
+        if (e is SocketException ||
+            e is TimeoutException ||
+            (e is HermesHttpException && e.statusCode >= 500)) {
+          await _restoreOfflineLists();
+        }
+        if (_disposed || !identical(http, _http)) return;
         _enterSignedIn();
         _hobsError = () => describeError(e);
       }
       notifyListeners();
     }
+  }
+
+  Future<void> _restoreOfflineLists() async {
+    final account = _historyAccount;
+    final history = _offlineHistory;
+    final http = _http;
+    if (account == null || history == null) return;
+    final results = await Future.wait([
+      history.hobs(account),
+      history.rooms(account),
+    ]);
+    if (_disposed || !identical(http, _http) || _historyAccount != account) {
+      return;
+    }
+    final hobs = results[0].cast<Hob>();
+    this.hobs = hobs.where((hob) => !hob.hidden).toList();
+    _hiddenHobs = hobs.where((hob) => hob.hidden).toList();
+    groups = results[1].cast<GroupRoom>();
   }
 
   /// Signs in with the remembered password, if any. Returns true when signed
@@ -594,6 +638,7 @@ class AppState extends ChangeNotifier {
     await _store.saveAccounts(accounts);
     await _store.forget(id);
     await _forgetLocal(account);
+    await _offlineHistory?.erase(id);
     if (id != activeId) {
       notifyListeners();
     } else if (accounts.isNotEmpty) {
@@ -627,10 +672,14 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    phase = AuthPhase.loading;
+    notifyListeners();
     final http = _http;
     if (http != null) {
       try {
-        await http.postJson('/auth/logout', null);
+        await http
+            .postJson('/auth/logout', null)
+            .timeout(const Duration(seconds: 3));
       } catch (_) {
         // 302 to /login or network error: cookies are dropped locally anyway.
       }
@@ -658,6 +707,14 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _teardown({required bool clearCookies}) async {
+    final historyAccount = _historyAccount;
+    final http = _http;
+    final rpc = _rpc;
+    _http = null;
+    _rpc = null;
+    http?.onCookiesChanged = null;
+    loadingHobs = false;
+    _loadingGroups = false;
     unawaited(_backgroundTime.end());
     _rosterTimer?.cancel();
     _rosterTimer = null;
@@ -682,14 +739,13 @@ class AppState extends ChangeNotifier {
     _groupEvents = null;
     await _statusSub?.cancel();
     _statusSub = null;
-    await _rpc?.dispose();
-    _rpc = null;
+    await rpc?.dispose();
     if (clearCookies) {
-      _http?.clearCookies();
+      http?.clearCookies();
       await _store.saveCookies({});
+      if (historyAccount != null) await _offlineHistory?.erase(historyAccount);
     }
-    _http?.close();
-    _http = null;
+    http?.close();
     hobs = [];
     _hiddenHobs = [];
     groups = [];
@@ -699,13 +755,8 @@ class AppState extends ChangeNotifier {
 
   // --- roster --------------------------------------------------------------
 
-  Future<List<Hob>> _fetchRoster() async {
-    final all = await _fetchAllHobs();
-    _hiddenHobs = all.where((b) => b.hidden).toList();
-    return all.where((b) => !b.hidden).toList();
-  }
-
   Future<List<Hob>> _fetchAllHobs() async {
+    final http = _http!;
     final rpc = _rpc;
     if (rpc != null) {
       try {
@@ -720,7 +771,7 @@ class AppState extends ChangeNotifier {
         // Socket not ready: fall back to REST (no Bot Chat previews there).
       }
     }
-    final res = await _http!.getJson('/api/profiles') as Map;
+    final res = await http.getJson('/api/profiles') as Map;
     return _parseRoster(res['profiles']);
   }
 
@@ -731,16 +782,21 @@ class AppState extends ChangeNotifier {
       .toList();
 
   Future<void> refreshHobs({bool silent = false}) async {
-    if (_http == null) return;
-    if (loadingHobs) return;
+    final http = _http;
+    final account = _historyAccount;
+    if (http == null || loadingHobs) return;
     loadingHobs = true;
     if (!silent) {
       _hobsError = null;
       notifyListeners();
     }
     try {
-      final list = await _fetchRoster();
+      final all = await _fetchAllHobs();
+      if (_disposed || !identical(http, _http)) return;
+      _hiddenHobs = all.where((hob) => hob.hidden).toList();
+      final list = all.where((hob) => !hob.hidden).toList();
       hobs = list;
+      if (account != null) unawaited(_offlineHistory?.saveHobs(account, all));
       _hobsError = null;
       for (final b in list) {
         _chats[b.name]?.updateHob(b);
@@ -757,21 +813,30 @@ class AppState extends ChangeNotifier {
       _syncWatchers();
       unawaited(refreshGroups());
     } catch (e) {
-      if (e is HermesHttpException && e.isUnauthorized) {
+      if (_disposed || !identical(http, _http)) return;
+      if (e is HermesHttpException &&
+          (e.isUnauthorized || e.statusCode == 403)) {
         loadingHobs = false;
         _onSessionExpired();
         return;
       }
       if (!silent || hobs.isEmpty) _hobsError = () => describeError(e);
     } finally {
-      loadingHobs = false;
-      notifyListeners();
+      if (!_disposed && identical(http, _http)) {
+        loadingHobs = false;
+        notifyListeners();
+      }
     }
   }
 
   Future<SessionSummary?> _findCanonical(String profile) async {
+    final http = _http;
+    if (http == null) return null;
     try {
-      final list = await _fetchRoster();
+      final all = await _fetchAllHobs();
+      if (_disposed || !identical(http, _http)) return null;
+      _hiddenHobs = all.where((hob) => hob.hidden).toList();
+      final list = all.where((hob) => !hob.hidden).toList();
       hobs = list;
       notifyListeners();
       for (final b in list) {
@@ -1529,22 +1594,32 @@ class AppState extends ChangeNotifier {
     return c;
   }
 
-  ChatController _newChat(Hob hob, {bool watchOnly = false}) => ChatController(
-    rpc: _rpc!,
-    hob: hob,
-    findCanonical: _findCanonical,
-    roster: () => hobs,
-    onTurnSettled: (b) {
-      if (openHob == b.name) markSeen(b.name);
-      unawaited(refreshHobs(silent: true));
-      _releaseBackgroundTime();
-    },
-    onAlert: _onAlert,
-    onPromptSent: () => unawaited(_askNotificationPermissionOnce()),
-    answersHob: _answersHob,
-    watchOnly: watchOnly,
-    queue: _watchQueue.run,
-  );
+  ChatController _newChat(Hob hob, {bool watchOnly = false}) {
+    final account = _historyAccount;
+    final history = _offlineHistory;
+    return ChatController(
+      rpc: _rpc!,
+      hob: hob,
+      findCanonical: _findCanonical,
+      roster: () => hobs,
+      onTurnSettled: (b) {
+        if (openHob == b.name) markSeen(b.name);
+        unawaited(refreshHobs(silent: true));
+        _releaseBackgroundTime();
+      },
+      onAlert: _onAlert,
+      onPromptSent: () => unawaited(_askNotificationPermissionOnce()),
+      answersHob: _answersHob,
+      watchOnly: watchOnly,
+      queue: _watchQueue.run,
+      loadHistory: account == null || history == null
+          ? null
+          : () => history.chat(account, hob.name),
+      saveHistory: account == null || history == null
+          ? null
+          : (messages) => history.saveChat(account, hob.name, messages),
+    );
+  }
 
   /// Watches the Bot Chat of every visible Hob whose chat is not open, so it
   /// can notify: a [ChatController.watchOnly] attach without history, one
@@ -1644,6 +1719,7 @@ class AppState extends ChangeNotifier {
   /// leaves the list empty and hides "new group chat".
   Future<void> refreshGroups() async {
     final rpc = _rpc;
+    final account = _historyAccount;
     if (rpc == null || _loadingGroups) return;
     _loadingGroups = true;
     try {
@@ -1654,6 +1730,7 @@ class AppState extends ChangeNotifier {
           final cap = await rpc.request('groups.capabilities', {
             'profile': profile,
           });
+          if (!identical(rpc, _rpc)) return;
           final methods = cap is Map ? cap['methods'] : null;
           groupsSupported =
               cap is Map &&
@@ -1664,6 +1741,7 @@ class AppState extends ChangeNotifier {
               ? seatable.map((e) => e.toString()).toSet()
               : null;
         } on RpcException {
+          if (!identical(rpc, _rpc)) return;
           groupsSupported = false;
         }
       }
@@ -1676,7 +1754,7 @@ class AppState extends ChangeNotifier {
           'limit': 100,
           'offset': offset,
         });
-        if (res is! Map) break;
+        if (res is! Map || res['rooms'] is! List) return;
         rooms.addAll(
           (res['rooms'] as List? ?? const []).map(GroupRoom.fromJson).nonNulls,
         );
@@ -1686,6 +1764,9 @@ class AppState extends ChangeNotifier {
       }
       if (_disposed || !identical(rpc, _rpc)) return;
       groups = rooms;
+      if (account != null) {
+        unawaited(_offlineHistory?.saveRooms(account, rooms));
+      }
       // First sight of a room: what is already there counts as read.
       var seeded = false;
       for (final r in rooms) {
@@ -1712,8 +1793,10 @@ class AppState extends ChangeNotifier {
     } catch (_) {
       // Group chats are extra: the Hob roster carries the error, if any.
     } finally {
-      _loadingGroups = false;
-      if (!_disposed) notifyListeners();
+      if (!_disposed && identical(rpc, _rpc)) {
+        _loadingGroups = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -1801,14 +1884,26 @@ class AppState extends ChangeNotifier {
   GroupChatController groupChatFor(GroupRoom room) {
     final existing = _groupChats[room.roomId];
     if (existing != null) return existing;
+    final account = _historyAccount;
+    final history = _offlineHistory;
     final c = GroupChatController(
       rpc: _rpc!,
+      loadHistory: account == null || history == null
+          ? null
+          : () => history.group(account, room.roomId),
+      saveHistory: account == null || history == null
+          ? null
+          : (log) => history.saveGroup(account, room.roomId, log),
       profile: groupProfile,
       room: room,
       onChanged: (chat) {
         final i = groups.indexWhere((r) => r.roomId == chat.roomId);
         if (i >= 0) {
+          final previous = groups[i];
           groups[i] = chat.room.copyWith(latestSeq: chat.lastSeq);
+          if (account != null && previous.name != chat.room.name) {
+            unawaited(history?.saveRooms(account, groups));
+          }
         }
         if (openGroup == chat.roomId) markGroupSeen(chat.roomId);
         notifyListeners();
@@ -1866,7 +1961,12 @@ class AppState extends ChangeNotifier {
     }, timeout: const Duration(seconds: 30));
     final room = res is Map ? GroupRoom.fromJson(res['room']) : null;
     if (room == null) throw StateError(Strings.current.groupCreateFailed);
+    if (_disposed || !identical(rpc, _rpc)) {
+      throw StateError(Strings.current.groupCreateFailed);
+    }
     groups = [room, ...groups.where((r) => r.roomId != room.roomId)];
+    final account = _historyAccount;
+    if (account != null) unawaited(_offlineHistory?.saveRooms(account, groups));
     _groupSeen[room.roomId] = room.latestSeq;
     _groupCursor[room.roomId] = room.latestSeq;
     unawaited(_saveGroupSeen());
@@ -1877,6 +1977,8 @@ class AppState extends ChangeNotifier {
   /// Drops a disbanded room from the list.
   void forgetGroup(String roomId) {
     groups = groups.where((r) => r.roomId != roomId).toList();
+    final account = _historyAccount;
+    if (account != null) unawaited(_offlineHistory?.saveRooms(account, groups));
     _groupChats.remove(roomId)?.dispose();
     _groupSeen.remove(roomId);
     _groupCursor.remove(roomId);

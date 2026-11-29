@@ -610,10 +610,14 @@ class _HobListState extends State<_HobList> {
     Strings s,
     List<HobSection> sections,
   ) {
-    if (app.loadingHobs && app.hobs.isEmpty) {
+    final hasConversations =
+        app.hobs.isNotEmpty ||
+        app.hiddenHobs.isNotEmpty ||
+        app.groups.isNotEmpty;
+    if (app.loadingHobs && !hasConversations) {
       return const HobListSkeleton();
     }
-    if (app.hobsError != null && app.hobs.isEmpty) {
+    if (app.hobsError != null && !hasConversations) {
       return EmptyState(
         art: const EmptyArt(icon: Icons.cloud_off_outlined, error: true),
         title: s.hobsLoadFailed,

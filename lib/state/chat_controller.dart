@@ -35,6 +35,8 @@ class ChatController extends ChangeNotifier {
     this.roster,
     this._watchOnly = false,
     this.queue,
+    this.loadHistory,
+    this.saveHistory,
   }) {
     _hob = hob;
     _eventSub = rpc.events.listen(_onEvent);
@@ -48,8 +50,23 @@ class ChatController extends ChangeNotifier {
         unawaited(_reattach());
       }
     });
-    _statusSub = rpc.statusStream.listen((_) => _notify());
+    _statusSub = rpc.statusStream.listen((status) {
+      if (status == ConnectionStatus.connected &&
+          !_watchOnly &&
+          _sessionId == null &&
+          phase == ChatPhase.failed) {
+        unawaited(start());
+      }
+      _notify();
+    });
   }
+
+  final Future<List<ChatMessage>> Function()? loadHistory;
+  final Future<void> Function(Iterable<ChatMessage>)? saveHistory;
+  bool showingSavedHistory = false;
+  bool _readSavedHistory = false;
+  final _failedMessages = <ChatMessage>{};
+  int? _turnStart;
 
   bool _watchOnly;
 
@@ -204,7 +221,10 @@ class ChatController extends ChangeNotifier {
   Hob get hob => _hob;
   ConnectionStatus get connection => rpc.status;
   bool get busy => phase == ChatPhase.running;
-  bool get ready => _sessionId != null && phase != ChatPhase.starting;
+  bool get ready =>
+      _sessionId != null &&
+      phase != ChatPhase.starting &&
+      connection == ConnectionStatus.connected;
 
   /// Text of the newest user prompt (pinned at the top of the chat).
   String? get lastPrompt {
@@ -245,8 +265,21 @@ class ChatController extends ChangeNotifier {
     phase = ChatPhase.starting;
     error = null;
     _notify();
+    if (!_watchOnly && !_readSavedHistory && loadHistory != null) {
+      _readSavedHistory = true;
+      final saved = await loadHistory!();
+      if (_disposed) return;
+      if (saved.isNotEmpty) {
+        messages
+          ..clear()
+          ..addAll(saved);
+        showingSavedHistory = true;
+        _notify();
+      }
+    }
     try {
       await rpc.connect();
+      if (_disposed) return;
       final stored = _storedId ?? _hob.canonical?.resumeId;
       if (stored != null) {
         try {
@@ -293,12 +326,17 @@ class ChatController extends ChangeNotifier {
       params,
       timeout: const Duration(seconds: 90),
     ) as Map;
+    if (_disposed) return;
     _sessionId = res['session_id'] as String?;
     _storedId = (res['stored_session_id'] as String?) ?? storedId;
     _adoptSnapshot(res);
     messages
       ..clear()
       ..addAll(historyToMessages(res['display_messages'] ?? res['messages']));
+    showingSavedHistory = false;
+    _failedMessages.clear();
+    _turnStart = null;
+    if (history) _saveHistory();
     _current = null;
     final running = res['running'] == true || res['inflight'] == true;
     phase = running ? ChatPhase.running : ChatPhase.idle;
@@ -369,6 +407,7 @@ class ChatController extends ChangeNotifier {
             },
       timeout: const Duration(seconds: 90),
     ) as Map;
+    if (_disposed) return;
     final runtime = res['session_id'] as String?;
     _sessionId = runtime;
     _storedId = (res['stored_session_id'] as String?) ?? runtime;
@@ -397,7 +436,12 @@ class ChatController extends ChangeNotifier {
         }
       }
     }
+    if (_disposed) return;
     messages.clear();
+    showingSavedHistory = false;
+    _failedMessages.clear();
+    _turnStart = null;
+    _saveHistory();
     phase = ChatPhase.idle;
     _attached = true;
     _notify();
@@ -537,11 +581,12 @@ class ChatController extends ChangeNotifier {
   }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty && attachments.isEmpty) return;
-    if (_sessionId == null) {
+    if (!ready) {
       error = Strings.current.chatNotReady;
       _notify();
       return;
     }
+    _turnStart = messages.length;
     messages.add(
       ChatMessage(role: ChatRole.user, text: trimmed)
         ..attachments.addAll(attachments),
@@ -1107,6 +1152,7 @@ class ChatController extends ChangeNotifier {
         final id = p['prompt_id']?.toString();
         if (id != null) _onPromptSettled(id);
       case 'message.start':
+        _turnStart ??= messages.length;
         phase = ChatPhase.running;
       case 'message.delta':
         final t = p['text'];
@@ -1202,7 +1248,10 @@ class ChatController extends ChangeNotifier {
       case 'error':
         final msg = p['message']?.toString() ?? Strings.current.unknownError;
         messages.add(ChatMessage(role: ChatRole.error, text: msg));
-        if (phase == ChatPhase.running) _finishTurn();
+        if (phase == ChatPhase.running) {
+          _discardUnconfirmedTurn();
+          _finishTurn();
+        }
       case 'notice':
         final t = (p['text'] ?? p['message'])?.toString();
         if (t != null && t.isNotEmpty) {
@@ -1263,7 +1312,10 @@ class ChatController extends ChangeNotifier {
     if (w is String && w.trim().isNotEmpty) {
       messages.add(ChatMessage(role: ChatRole.notice, text: w.trim()));
     }
+    if (status == 'error') _discardUnconfirmedTurn();
     _finishTurn();
+    _turnStart = null;
+    if (status != 'error') _saveHistory();
     onTurnSettled?.call(_hob);
     if (_deferredModel != null) {
       _deferredModel = null;
@@ -1360,7 +1412,23 @@ class ChatController extends ChangeNotifier {
     }
   }
 
+  void _saveHistory() {
+    if (_watchOnly || _disposed || showingSavedHistory || saveHistory == null) {
+      return;
+    }
+    unawaited(
+      saveHistory!(messages.where((m) => !_failedMessages.contains(m))),
+    );
+  }
+
+  void _discardUnconfirmedTurn() {
+    final start = _turnStart;
+    if (start != null) _failedMessages.addAll(messages.skip(start));
+    _turnStart = null;
+  }
+
   void _failTurn(String msg) {
+    _discardUnconfirmedTurn();
     messages.add(ChatMessage(role: ChatRole.error, text: msg));
     _finishTurn();
     _notify();

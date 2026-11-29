@@ -13,6 +13,7 @@ import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import '../state/group_chat_controller.dart';
 import 'attachments_ui.dart';
+import 'chat_search_bar.dart';
 import 'placeholders.dart';
 import 'prompt_card.dart';
 import 'sheets.dart';
@@ -64,13 +65,93 @@ class _GroupChatViewState extends State<_GroupChatView> {
   final _input = TextEditingController();
   final _focus = FocusNode();
   final _scroll = ScrollController();
+  final _query = TextEditingController();
+  final _queryFocus = FocusNode();
+  final _messageKeys = Expando<GlobalKey>();
+  bool _searching = false;
+  int? _selectedSeq;
+  int _searchRequest = 0;
 
   @override
   void dispose() {
     _input.dispose();
     _focus.dispose();
     _scroll.dispose();
+    _query.dispose();
+    _queryFocus.dispose();
     super.dispose();
+  }
+
+  void _openSearch() {
+    _focus.unfocus();
+    setState(() => _searching = true);
+  }
+
+  void _closeSearch() {
+    _query.clear();
+    _queryFocus.unfocus();
+    _searchRequest++;
+    setState(() {
+      _searching = false;
+      _selectedSeq = null;
+    });
+  }
+
+  void _selectResult(GroupEvent? target, {bool older = true}) {
+    final request = ++_searchRequest;
+    setState(() => _selectedSeq = target?.seq);
+    if (target != null) _revealResult(target, request, older: older);
+  }
+
+  void _stepSearch(List<GroupEvent> matches, int direction) {
+    if (matches.length < 2) return;
+    final current = matches.indexWhere((e) => e.seq == _selectedSeq);
+    final previous = matches[current < 0 ? 0 : current];
+    final next =
+        matches[((current < 0 ? 0 : current) + direction) % matches.length];
+    _selectResult(next, older: next.seq < previous.seq);
+  }
+
+  Future<void> _revealResult(
+    GroupEvent event,
+    int request, {
+    required bool older,
+  }) async {
+    final key = _messageKeys[event] ??= GlobalKey();
+    var reachedEdge = false;
+    while (true) {
+      // Only visible rows of the reversed list have a mounted context.
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || _searchRequest != request || !_scroll.hasClients) return;
+      final target = key.currentContext;
+      if (target != null && target.mounted) {
+        await Scrollable.ensureVisible(
+          target,
+          alignment: 0.4,
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 180),
+        );
+        return;
+      }
+      final position = _scroll.position;
+      if (!position.hasContentDimensions ||
+          position.viewportDimension <= 0 ||
+          !context.read<GroupChatController>().displayLog.contains(event)) {
+        return;
+      }
+      final next =
+          (position.pixels +
+                  (older ? 1 : -1) * position.viewportDimension * 0.8)
+              .clamp(position.minScrollExtent, position.maxScrollExtent);
+      if (next == position.pixels) {
+        if (reachedEdge) return;
+        older = !older;
+        reachedEdge = true;
+      } else {
+        _scroll.jumpTo(next);
+      }
+    }
   }
 
   Future<void> _send(GroupChatController c) async {
@@ -155,89 +236,116 @@ class _GroupChatViewState extends State<_GroupChatView> {
   @override
   Widget build(BuildContext context) {
     final c = context.watch<GroupChatController>();
+    final offline = isOffline(context);
+    final readingSaved = c.showingSavedHistory || offline;
     final app = context.watch<AppState>();
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final s = Strings.of(context);
     final keyboardHeight = MediaQuery.viewInsetsOf(context).bottom;
     final showMembers =
-        keyboardHeight == 0 ||
-        MediaQuery.sizeOf(context).height - keyboardHeight >= 500;
+        !_searching &&
+        (keyboardHeight == 0 ||
+            MediaQuery.sizeOf(context).height - keyboardHeight >= 500);
+    final matches = _searching
+        ? c.findMessages(_query.text)
+        : const <GroupEvent>[];
+    final selectedIndex = matches.indexWhere((e) => e.seq == _selectedSeq);
+    final matchIndex = selectedIndex < 0 ? 0 : selectedIndex;
+    final selected = matches.isEmpty ? null : matches[matchIndex];
     final members = c.room.members;
     final working = [
       for (final m in members)
         if (c.stateOf(m.memberId) == MemberState.working) app.memberName(m),
     ];
     return Scaffold(
-      appBar: AppBar(
-        toolbarHeight: textBarHeight(context, text: 38, rest: 18),
-        automaticallyImplyLeading: !widget.embedded,
-        titleSpacing: widget.embedded ? 16 : 0,
-        title: Row(
-          children: [
-            GroupAvatars(
-              hobs: [for (final m in members) app.memberHob(m)],
-              size: 30,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+      appBar: _searching
+          ? ChatSearchBar(
+              height: textBarHeight(context, text: 38, rest: 18),
+              query: _query,
+              focusNode: _queryFocus,
+              matchCount: matches.length,
+              matchIndex: matchIndex,
+              onChanged: (query) =>
+                  _selectResult(c.findMessages(query).firstOrNull),
+              onStep: (direction) => _stepSearch(matches, direction),
+              onClose: _closeSearch,
+            )
+          : AppBar(
+              toolbarHeight: textBarHeight(context, text: 38, rest: 18),
+              automaticallyImplyLeading: !widget.embedded,
+              titleSpacing: widget.embedded ? 16 : 0,
+              title: Row(
                 children: [
-                  Text(
-                    c.room.name.isEmpty ? s.groupChats : c.room.name,
-                    overflow: TextOverflow.ellipsis,
+                  GroupAvatars(
+                    hobs: [for (final m in members) app.memberHob(m)],
+                    size: 30,
                   ),
-                  Text(
-                    working.isNotEmpty
-                        ? s.groupWorking(working.join(', '))
-                        : s.groupMembers(members.length),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: working.isNotEmpty
-                          ? HobsColors.of(context).working
-                          : cs.onSurfaceVariant,
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          c.room.name.isEmpty ? s.groupChats : c.room.name,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          working.isNotEmpty
+                              ? s.groupWorking(working.join(', '))
+                              : s.groupMembers(members.length),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: working.isNotEmpty
+                                ? HobsColors.of(context).working
+                                : cs.onSurfaceVariant,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
                     ),
-                    overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ),
-            ),
-          ],
-        ),
-        actions: [
-          if (!c.disbanded)
-            PopupMenuButton<String>(
-              tooltip: s.groupOptions,
-              onSelected: (v) {
-                if (v == 'rename') _rename(c);
-                if (v == 'disband') _disband(c);
-              },
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                  value: 'rename',
-                  child: _MenuRow(
-                    icon: Icons.edit_outlined,
-                    label: s.renameGroup,
-                  ),
+              actions: [
+                IconButton(
+                  tooltip: s.searchInChat,
+                  icon: const Icon(Icons.search),
+                  onPressed: _openSearch,
                 ),
-                PopupMenuItem(
-                  value: 'disband',
-                  child: _MenuRow(
-                    icon: Icons.delete_outline,
-                    label: s.disbandGroup,
-                    color: cs.error,
+                if (!c.disbanded && !readingSaved)
+                  PopupMenuButton<String>(
+                    tooltip: s.groupOptions,
+                    onSelected: (v) {
+                      if (v == 'rename') _rename(c);
+                      if (v == 'disband') _disband(c);
+                    },
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: 'rename',
+                        child: _MenuRow(
+                          icon: Icons.edit_outlined,
+                          label: s.renameGroup,
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'disband',
+                        child: _MenuRow(
+                          icon: Icons.delete_outline,
+                          label: s.disbandGroup,
+                          color: cs.error,
+                        ),
+                      ),
+                    ],
                   ),
-                ),
               ],
             ),
-        ],
-      ),
       body: Column(
         children: [
-          // Offline, the bar above the app already says why.
-          if (c.connection != ConnectionStatus.connected &&
+          if (c.showingSavedHistory && !offline)
+            InlineBanner(icon: Icons.history, message: s.savedMessages)
+          else if (c.connection != ConnectionStatus.connected &&
               !c.loading &&
-              !isOffline(context))
+              !offline)
             InlineBanner(
               icon: Icons.wifi_off,
               message: s.connectionLost,
@@ -248,8 +356,16 @@ class _GroupChatViewState extends State<_GroupChatView> {
             _MemberStrip(chat: c, onMention: _mention),
             const Divider(height: 1),
           ],
-          Expanded(child: _buildLog(c, app, theme)),
-          if (c.sendError != null || c.error != null)
+          Expanded(
+            child: _buildLog(
+              c,
+              app,
+              theme,
+              offline: offline,
+              selected: selected,
+            ),
+          ),
+          if (!readingSaved && (c.sendError != null || c.error != null))
             Container(
               width: double.infinity,
               color: cs.errorContainer,
@@ -259,8 +375,9 @@ class _GroupChatViewState extends State<_GroupChatView> {
                 style: TextStyle(color: cs.onErrorContainer),
               ),
             ),
-          for (final a in c.driver?.actions ?? const <GroupAction>[])
-            _ActionCard(key: ValueKey(a.taskId), chat: c, action: a),
+          if (!readingSaved)
+            for (final a in c.driver?.actions ?? const <GroupAction>[])
+              _ActionCard(key: ValueKey(a.taskId), chat: c, action: a),
           if (c.disbanded)
             SafeArea(
               top: false,
@@ -274,7 +391,7 @@ class _GroupChatViewState extends State<_GroupChatView> {
                 ),
               ),
             )
-          else
+          else if (!readingSaved && !_searching)
             _GroupComposer(
               controller: _input,
               focusNode: _focus,
@@ -286,11 +403,25 @@ class _GroupChatViewState extends State<_GroupChatView> {
     );
   }
 
-  Widget _buildLog(GroupChatController c, AppState app, ThemeData theme) {
-    if (c.loading && c.log.isEmpty) {
+  Widget _buildLog(
+    GroupChatController c,
+    AppState app,
+    ThemeData theme, {
+    required bool offline,
+    required GroupEvent? selected,
+  }) {
+    if (offline && c.displayLog.isEmpty) {
+      return Center(
+        child: Text(
+          Strings.of(context).noSavedMessages,
+          textAlign: TextAlign.center,
+        ),
+      );
+    }
+    if (c.loading && c.displayLog.isEmpty) {
       return const ChatSkeleton();
     }
-    final rows = _rows(c);
+    final rows = _rows(c, selected);
     if (rows.isEmpty && c.pendingText == null) {
       return Center(
         child: Padding(
@@ -313,7 +444,7 @@ class _GroupChatViewState extends State<_GroupChatView> {
         ),
       );
     }
-    final continuable = c.continuable;
+    final continuable = offline || c.showingSavedHistory ? null : c.continuable;
     final items = <Widget>[
       if (c.pendingText != null)
         _UserBubble(
@@ -349,13 +480,13 @@ class _GroupChatViewState extends State<_GroupChatView> {
   }
 
   /// The log as rows, oldest first: messages, failed and stopped turns.
-  List<Widget> _rows(GroupChatController c) {
+  List<Widget> _rows(GroupChatController c, GroupEvent? selected) {
     final app = context.read<AppState>();
     final s = Strings.of(context);
     final byId = {for (final m in c.room.members) m.memberId: m};
     final rows = <Widget>[];
     DateTime? lastDay;
-    for (final e in c.log) {
+    for (final e in c.displayLog) {
       final at = e.createdAt;
       final files = e.attachments;
       final hasContent = e.text.trim().isNotEmpty || files.isNotEmpty;
@@ -371,26 +502,23 @@ class _GroupChatViewState extends State<_GroupChatView> {
         rows.add(DaySeparator(label: dayLabel(at)));
         lastDay = at;
       }
+      final Widget message;
       if (e.isUserMessage) {
         if (!hasContent) continue;
-        rows.add(
-          _UserBubble(
-            text: e.text,
-            time: e.createdAt,
-            attachments: attachments,
-          ),
+        message = _UserBubble(
+          text: e.text,
+          time: e.createdAt,
+          attachments: attachments,
         );
       } else if (e.isMemberMessage) {
         if (!hasContent) continue;
         final m = byId[e.memberId.isNotEmpty ? e.memberId : e.actorId];
-        rows.add(
-          _MemberMessage(
-            hob: m == null ? null : app.memberHob(m),
-            name: m == null ? e.actorId : app.memberName(m),
-            text: e.text,
-            time: e.createdAt,
-            attachments: attachments,
-          ),
+        message = _MemberMessage(
+          hob: m == null ? null : app.memberHob(m),
+          name: m == null ? e.actorId : app.memberName(m),
+          text: e.text,
+          time: e.createdAt,
+          attachments: attachments,
         );
       } else if (e.kind == 'turn.failed') {
         final m = byId[e.memberId];
@@ -408,9 +536,26 @@ class _GroupChatViewState extends State<_GroupChatView> {
             error: true,
           ),
         );
+        continue;
       } else if (e.kind == 'room.stop_requested') {
         rows.add(_Notice(text: s.turnCancelled));
+        continue;
+      } else {
+        continue;
       }
+      rows.add(
+        identical(e, selected)
+            ? DecoratedBox(
+                key: _messageKeys[e] ??= GlobalKey(),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.tertiaryContainer
+                      .withValues(alpha: 0.7),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: message,
+              )
+            : message,
+      );
     }
     return rows;
   }

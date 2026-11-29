@@ -49,7 +49,12 @@ No server yet? [Try the demo](#try-it-without-a-server).
 - **Several servers.** Add each server as its own account with a name
   and color, and switch between them from your avatar.
 - **Offline bar.** Without internet, a bar asks you to turn on Wi-Fi or
-  mobile data, and the chats reconnect as soon as it is back.
+  mobile data. Swipe the notice left or right to keep only a short offline
+  label. Chats reconnect as soon as the connection is back. Previously
+  loaded text in individual and group chats remains readable after restarting.
+  The app keeps up to 100 recent text messages per chat (up to 24 chats of
+  each kind per account). This encrypted copy lives in the app cache and is
+  cleared at sign-out. Sending and downloading attachments require a connection.
 - **Face ID, Touch ID or fingerprint** lock the app when you leave it.
 - Czech and English.
 

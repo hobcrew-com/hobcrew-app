@@ -424,6 +424,13 @@ class StringsCs extends Strings {
   @override
   String get offlineTitle => 'Nejste připojeni k internetu';
   @override
+  String get offlineShort => 'Bez připojení';
+  @override
+  String get savedMessages => 'Zobrazuji uložené zprávy.';
+  @override
+  String get noSavedMessages =>
+      'V tomto zařízení nejsou uložené zprávy z tohoto chatu.';
+  @override
   String offlineHint({required bool phone}) => phone
       ? 'Zapněte Wi-Fi nebo mobilní data.'
       : 'Připojte se k Wi-Fi nebo k síti.';

@@ -251,6 +251,9 @@ abstract class Strings {
 
   // --- offline -------------------------------------------------------------
   String get offlineTitle;
+  String get offlineShort;
+  String get savedMessages;
+  String get noSavedMessages;
 
   /// How to get back online: Wi-Fi or mobile data on a phone, a network on
   /// a desktop.

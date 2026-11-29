@@ -418,6 +418,13 @@ class StringsEn extends Strings {
   @override
   String get offlineTitle => 'You are offline';
   @override
+  String get offlineShort => 'Offline';
+  @override
+  String get savedMessages => 'Showing saved messages.';
+  @override
+  String get noSavedMessages =>
+      'This device has no saved messages from this chat.';
+  @override
   String offlineHint({required bool phone}) => phone
       ? 'Turn on Wi-Fi or mobile data.'
       : 'Connect to Wi-Fi or a network.';
