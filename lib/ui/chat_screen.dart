@@ -279,6 +279,10 @@ class _ChatViewState extends State<ChatView> {
     final draft = context.read<ComposerDraft>();
     final text = _input.text;
     if (c.busy || !c.ready || !draft.ready) return;
+    if (c.needsModel) {
+      pickSessionModel(context, c);
+      return;
+    }
     if (text.trim().isEmpty && draft.isEmpty) return;
     _input.clear();
     HapticFeedback.lightImpact();
@@ -1595,11 +1599,20 @@ class _Composer extends StatelessWidget {
                             icon: const Icon(Icons.stop, size: 20),
                           )
                         : IconButton.filled(
-                            tooltip: draft.ready ? s.send : s.waitForUploads,
+                            tooltip: !draft.ready
+                                ? s.waitForUploads
+                                : chat.needsModel
+                                ? s.chooseModel
+                                : s.send,
                             onPressed: chat.ready && draft.ready
                                 ? onSend
                                 : null,
-                            icon: const Icon(Icons.arrow_upward, size: 20),
+                            icon: Icon(
+                              chat.needsModel
+                                  ? Icons.memory_outlined
+                                  : Icons.arrow_upward,
+                              size: 20,
+                            ),
                           ),
                   ),
                 ],
@@ -1798,9 +1811,9 @@ class _ChatSettingsChip extends StatelessWidget {
     final s = Strings.of(context);
     final cs = Theme.of(context).colorScheme;
     final unasked = chat.approvalMode == 'off';
-    final model = chat.sessionModel?.shortLabel ?? chat.model;
+    final model = chat.sessionModel?.shortLabel ?? s.chooseModel;
     final effort = _Composer._effortLabels[chat.reasoningEffort];
-    final parts = [?model, ?effort];
+    final parts = [model, ?effort];
     return Tooltip(
       message: s.chatSettings,
       child: InkWell(
@@ -1826,7 +1839,7 @@ class _ChatSettingsChip extends StatelessWidget {
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
-                  parts.isEmpty ? s.chatSettings : parts.join('  ·  '),
+                  parts.join('  ·  '),
                   style: chat.modelOverridden
                       ? style?.copyWith(color: cs.primary)
                       : style,
@@ -1865,7 +1878,7 @@ Future<void> showChatSettings(BuildContext context, ChatController chat) {
             ),
           ),
         );
-        final model = chat.sessionModel?.shortLabel ?? chat.model;
+        final model = chat.sessionModel?.shortLabel;
         return Padding(
           padding: EdgeInsets.only(
             top: isWideWindow(context) ? 16 : sheetHandleGap - 8,
@@ -1879,20 +1892,19 @@ Future<void> showChatSettings(BuildContext context, ChatController chat) {
                 padding: const EdgeInsets.symmetric(horizontal: 24),
                 child: Text(s.chatSettings, style: theme.textTheme.titleLarge),
               ),
-              if (model != null) ...[
-                heading(s.modelLabel),
-                ListTile(
-                  key: const ValueKey('session-model'),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-                  leading: const Icon(Icons.memory_outlined),
-                  title: Text(model, overflow: TextOverflow.ellipsis),
-                  subtitle: chat.modelOverridden
-                      ? Text(s.sessionModelTag)
-                      : null,
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => pickSessionModel(context, chat),
+              heading(s.modelLabel),
+              ListTile(
+                key: const ValueKey('session-model'),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+                leading: const Icon(Icons.memory_outlined),
+                title: Text(
+                  model ?? s.chooseModel,
+                  overflow: TextOverflow.ellipsis,
                 ),
-              ],
+                subtitle: chat.modelOverridden ? Text(s.sessionModelTag) : null,
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => pickSessionModel(context, chat),
+              ),
               heading(s.reasoningLevel),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 24),

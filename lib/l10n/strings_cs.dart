@@ -344,6 +344,9 @@ class StringsCs extends Strings {
   String get providerLabel => 'Poskytovatel';
   @override
   String get modelLabel => 'Model';
+
+  @override
+  String get chooseModel => 'Vyber model';
   @override
   String get inheritModel => 'Zdědit z výchozího profilu';
   @override

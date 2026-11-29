@@ -243,10 +243,11 @@ class FakeHermesServer {
 
   Map<String, String> _profileDefault() {
     final model = profileModel['default']?.toString() ?? '';
+    final provider = profileModel['provider']?.toString() ?? '';
     // An inheriting profile runs on the launch profile's model.
-    return model.isEmpty
+    return model.isEmpty && provider.isEmpty
         ? {'provider': 'nous', 'model': 'hermes-4'}
-        : {'provider': '${profileModel['provider']}', 'model': model};
+        : {'provider': provider, 'model': model};
   }
 
   /// Profile-wide `approvals.mode` served by `config.get`.

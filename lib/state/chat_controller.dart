@@ -170,6 +170,7 @@ class ChatController extends ChangeNotifier {
 
   /// Providers the session can switch to, from `model.options`.
   List<ModelProvider> modelProviders = const [];
+  int _modelOptionsRequest = 0;
 
   /// A switch the server will apply after the running turn (`deferred`).
   ModelChoice? _deferredModel;
@@ -586,6 +587,11 @@ class ChatController extends ChangeNotifier {
       _notify();
       return;
     }
+    if (needsModel) {
+      error = Strings.current.chooseModel;
+      _notify();
+      return;
+    }
     _turnStart = messages.length;
     messages.add(
       ChatMessage(role: ChatRole.user, text: trimmed)
@@ -761,6 +767,10 @@ class ChatController extends ChangeNotifier {
       ? null
       : ModelChoice(provider: modelProvider ?? '', model: model!);
 
+  bool get needsModel =>
+      model == null &&
+      (modelProvider == 'openai-codex' || modelProvider == 'xai-oauth');
+
   /// True when this chat runs on another model than the hob's default.
   bool get modelOverridden {
     final current = sessionModel;
@@ -773,6 +783,7 @@ class ChatController extends ChangeNotifier {
   /// known.
   Future<void> loadModels() async {
     final sid = _sessionId;
+    final request = ++_modelOptionsRequest;
     try {
       final results = await Future.wait([
         if (sid != null)
@@ -784,18 +795,27 @@ class ChatController extends ChangeNotifier {
           'profile': _hob.name,
         }, timeout: const Duration(seconds: 30)),
       ]);
-      if (sid != _sessionId) return; // reattached meanwhile
-      final fallback = ModelOptions.fromJson(results.last);
-      final session = sid == null ? null : ModelOptions.fromJson(results.first);
-      defaultModel = fallback.current ?? defaultModel;
+      if (sid != _sessionId || request != _modelOptionsRequest) return;
+      final fallbackResponse = results.last;
+      final sessionResponse = sid == null ? null : results.first;
+      final fallback = ModelOptions.fromJson(fallbackResponse);
+      final session = sid == null
+          ? null
+          : ModelOptions.fromJson(sessionResponse);
+      if (fallbackResponse is Map && fallbackResponse['model'] is String) {
+        defaultModel = fallback.current;
+      }
       final providers = session?.providers.isNotEmpty == true
           ? session!.providers
           : fallback.providers;
       if (providers.isNotEmpty) modelProviders = providers;
       final current = session?.current;
-      if (current != null && _deferredModel == null) {
-        model = current.model;
-        modelProvider = current.provider;
+      if (_deferredModel == null &&
+          sessionResponse is Map &&
+          sessionResponse['model'] is String) {
+        model = current?.model;
+        final provider = sessionResponse['provider'];
+        modelProvider = provider is String ? provider.trim() : null;
       }
       _notify();
     } catch (_) {}
@@ -811,6 +831,7 @@ class ChatController extends ChangeNotifier {
     final sid = _sessionId;
     if (sid == null) return const ModelSwitch.failed();
     final previous = sessionModel;
+    final previousProvider = modelProvider;
     try {
       final res = await _switchModel(sid, choice, confirmed);
       if (res is Map &&
@@ -821,6 +842,7 @@ class ChatController extends ChangeNotifier {
         return ModelSwitch.confirm(res['confirm_message']?.toString() ?? '');
       }
       _modelConfirmTokens.remove(choice);
+      _modelOptionsRequest++;
       model = choice.model;
       modelProvider = choice.provider;
       final deferred = res is Map && res['status'] == 'deferred';
@@ -831,7 +853,7 @@ class ChatController extends ChangeNotifier {
       return deferred ? const ModelSwitch.deferred() : const ModelSwitch.done();
     } catch (e) {
       model = previous?.model;
-      modelProvider = previous?.provider;
+      modelProvider = previousProvider;
       error = Strings.current.modelChangeFailed(e);
       _notify();
       return const ModelSwitch.failed();
@@ -1438,8 +1460,8 @@ class ChatController extends ChangeNotifier {
     if (info is! Map) return;
     final m = info['model'];
     // A pending (deferred) switch wins over the model of the running turn.
-    if (m is String && m.isNotEmpty && _deferredModel == null) {
-      model = m;
+    if (m is String && _deferredModel == null) {
+      model = m.isEmpty ? null : m;
       final p = info['provider'];
       modelProvider = p is String ? p : null;
     }

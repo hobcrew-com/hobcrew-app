@@ -338,6 +338,9 @@ class StringsEn extends Strings {
   String get providerLabel => 'Provider';
   @override
   String get modelLabel => 'Model';
+
+  @override
+  String get chooseModel => 'Choose a model';
   @override
   String get inheritModel => 'Inherit from the default profile';
   @override
