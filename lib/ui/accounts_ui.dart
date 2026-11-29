@@ -294,7 +294,7 @@ class _AddServerScreenState extends State<AddServerScreen> {
     super.dispose();
   }
 
-  Future<void> _submit() async {
+  Future<void> _submit({bool retryTransient = false}) async {
     if (_busy || !_form.currentState!.validate()) return;
     setState(() {
       _busy = true;
@@ -310,6 +310,7 @@ class _AddServerScreenState extends State<AddServerScreen> {
         username: _user.text.trim(),
         password: _pass.text,
         rememberPassword: _remember,
+        retryTransient: retryTransient,
       );
       if (mounted) nav.pop(true);
     } catch (e) {
@@ -336,7 +337,7 @@ class _AddServerScreenState extends State<AddServerScreen> {
     });
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
-    await _submit();
+    await _submit(retryTransient: code.fromHobCrewLink);
   }
 
   Future<void> _askDiscard() async {

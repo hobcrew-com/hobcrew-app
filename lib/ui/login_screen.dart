@@ -131,8 +131,8 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  Future<void> _submit() async {
-    if (!_form.currentState!.validate()) return;
+  Future<void> _submit({bool retryTransient = false}) async {
+    if (_busy || !_form.currentState!.validate()) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -143,6 +143,7 @@ class _LoginScreenState extends State<LoginScreen> {
         username: _user.text.trim(),
         password: _pass.text,
         rememberPassword: _remember,
+        retryTransient: retryTransient,
       );
     } catch (e) {
       if (mounted) setState(() => _error = () => AppState.describeError(e));
@@ -166,7 +167,7 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
-    await _submit();
+    await _submit(retryTransient: code.fromHobCrewLink);
   }
 
   Future<void> _tryDemo() async {

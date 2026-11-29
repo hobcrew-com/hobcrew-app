@@ -424,6 +424,7 @@ class AppState extends ChangeNotifier {
     required String username,
     required String password,
     bool rememberPassword = true,
+    bool retryTransient = false,
   }) async {
     final known = _accountFor(serverUrl, username);
     await _signInAs(
@@ -438,6 +439,7 @@ class AppState extends ChangeNotifier {
           .copyWith(name: name, color: color),
       password,
       rememberPassword: rememberPassword,
+      retryTransient: retryTransient,
     );
   }
 

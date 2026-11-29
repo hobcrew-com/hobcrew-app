@@ -41,7 +41,7 @@ void main() {
   const configured = String.fromEnvironment('HOBCREW_PAIRING_ORIGIN');
   const fixture = 'http://127.0.0.1:38192';
   test(
-    'exchanges the code and refuses reused codes and foreign crew addresses',
+    'a scanned HobCrew QR exchanges the code and retains its origin',
     () async {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 38192);
       addTearDown(() => server.close(force: true));
@@ -83,10 +83,9 @@ void main() {
       final link = MobilePairingLink.tryParse(
         Uri.parse('$fixture/pair#$token'),
       )!;
-      expect(
-        (await link.redeem()).serverUrl,
-        'https://example.apps.hobcrew.com',
-      );
+      final scanned = await PairingCode.fromScan('$fixture/pair#$token');
+      expect(scanned.serverUrl, 'https://example.apps.hobcrew.com');
+      expect(scanned.fromHobCrewLink, isTrue);
       final unavailable = isA<PairingException>().having(
         (error) => error.failure,
         'failure',
@@ -103,7 +102,7 @@ void main() {
   );
 
   testWidgets(
-    'duplicate desktop links are exchanged only once, during and after login',
+    'app links are exchanged only once, during and after login',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       final links = StreamController<Uri>(sync: true);
@@ -153,6 +152,10 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       unawaited(links.close());
     },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.macOS,
+    }),
   );
 
   for (final status in [502, 401]) {
