@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import 'api/hermes_http.dart';
 import 'l10n/strings.dart';
 import 'state/app_state.dart';
 import 'state/network_status.dart';
@@ -73,9 +74,10 @@ void main() {
 }
 
 class HobsApp extends StatefulWidget {
-  const HobsApp({super.key, this.pairingLinks});
+  const HobsApp({super.key, this.pairingLinks, this.redeemPairingLink});
 
   final Stream<Uri>? pairingLinks;
+  final Future<PairingCode> Function(MobilePairingLink)? redeemPairingLink;
 
   @override
   State<HobsApp> createState() => _HobsAppState();
@@ -87,7 +89,9 @@ class _HobsAppState extends State<HobsApp> with WidgetsBindingObserver {
   late final AppState _app;
   StreamSubscription<Uri>? _links;
   MobilePairingLink? _pendingPairing;
+  String? _openedPairingToken;
   bool _pairing = false;
+  bool _showPairingProgress = false;
 
   @override
   void initState() {
@@ -96,7 +100,7 @@ class _HobsAppState extends State<HobsApp> with WidgetsBindingObserver {
     _app = context.read<AppState>()..addListener(_schedulePairing);
     _links = widget.pairingLinks?.listen((uri) {
       final link = MobilePairingLink.tryParse(uri);
-      if (link == null) return;
+      if (link == null || link.token == _openedPairingToken) return;
       _pendingPairing = link;
       _schedulePairing();
     });
@@ -130,6 +134,11 @@ class _HobsAppState extends State<HobsApp> with WidgetsBindingObserver {
     final strings = Strings.current;
     _pendingPairing = null;
     _pairing = true;
+    final previouslyOpenedToken = _openedPairingToken;
+    _openedPairingToken = link.token;
+    var redeemed = false;
+    Timer? progressDelay;
+    String? errorMessage;
     try {
       if (_app.phase == AuthPhase.signedIn) {
         final accepted = await showDialog<bool>(
@@ -152,21 +161,43 @@ class _HobsAppState extends State<HobsApp> with WidgetsBindingObserver {
         );
         if (accepted != true || !mounted || _app.locked) return;
       }
-      final code = await link.redeem();
+      final code =
+          await (widget.redeemPairingLink?.call(link) ?? link.redeem());
+      redeemed = true;
       if (!mounted || _app.locked) return;
+      progressDelay = Timer(const Duration(seconds: 1), () {
+        if (mounted) setState(() => _showPairingProgress = true);
+      });
       await _app.login(
         serverUrl: code.serverUrl,
         username: code.username,
         password: code.password,
         rememberPassword: true,
+        retryTransient: true,
       );
       // Existing nested screens belong to the previous account.
       _navigator.currentState?.popUntil((route) => route.isFirst);
-    } catch (_) {
-      _messenger.currentState?.showSnackBar(
-        SnackBar(content: Text(Strings.current.mobilePairingUnavailable)),
-      );
+    } catch (error) {
+      final strings = Strings.current;
+      errorMessage = switch (error) {
+        _ when !redeemed => strings.mobilePairingUnavailable,
+        HermesHttpException(isUnauthorized: true) =>
+          strings.errorBadCredentials,
+        _ => strings.mobilePairingSignInFailed,
+      };
     } finally {
+      progressDelay?.cancel();
+      if (mounted && _showPairingProgress) {
+        setState(() => _showPairingProgress = false);
+      }
+      if (mounted && !_app.locked && errorMessage != null) {
+        _messenger.currentState?.showSnackBar(
+          SnackBar(content: Text(errorMessage)),
+        );
+      }
+      // A delivered link can arrive twice, including after a successful login.
+      // Allow reopening it if we never exchanged it (for example, on cancel).
+      if (!redeemed) _openedPairingToken = previouslyOpenedToken;
       _pairing = false;
       if (mounted) _schedulePairing();
     }
@@ -222,7 +253,31 @@ class _HobsAppState extends State<HobsApp> with WidgetsBindingObserver {
               excluding: locked,
               child: ExcludeSemantics(
                 excluding: locked,
-                child: child ?? const SizedBox.shrink(),
+                child: Column(
+                  children: [
+                    if (_showPairingProgress && !locked)
+                      Material(
+                        color: Theme.of(context).colorScheme.surfaceContainer,
+                        child: SafeArea(
+                          bottom: false,
+                          child: Semantics(
+                            liveRegion: true,
+                            child: ListTile(
+                              dense: true,
+                              leading: const SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                              title: Text(Strings.of(context).connecting),
+                            ),
+                          ),
+                        ),
+                      ),
+                    Expanded(child: child ?? const SizedBox.shrink()),
+                  ],
+                ),
               ),
             ),
             if (locked) const LockScreen(),
