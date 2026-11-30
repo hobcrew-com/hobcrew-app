@@ -17,6 +17,37 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'biometric_lock_test.dart' show FakeBiometrics;
 import 'notifications_test.dart' show FakeNotifier, FakeBackgroundTime;
 
+class _ScannedPairingApp extends AppState {
+  bool? loginRetry;
+  bool? addAccountRetry;
+
+  @override
+  Future<void> login({
+    required String serverUrl,
+    required String username,
+    required String password,
+    String crewName = '',
+    bool rememberPassword = true,
+    bool retryTransient = false,
+  }) async {
+    loginRetry = retryTransient;
+  }
+
+  @override
+  Future<void> addAccount({
+    required String name,
+    required String color,
+    required String serverUrl,
+    required String username,
+    required String password,
+    String crewName = '',
+    bool rememberPassword = true,
+    bool retryTransient = false,
+  }) async {
+    addAccountRetry = retryTransient;
+  }
+}
+
 /// Pairing: a server's QR code carries its address and the sign-in.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -40,6 +71,7 @@ void main() {
     expect(c.serverUrl, 'https://agent.example.com');
     expect(c.username, 'admin');
     expect(c.password, 'p w/+="x');
+    expect(c.fromHobCrewLink, isFalse);
     expect(c.crewName, isEmpty);
   });
 
@@ -60,6 +92,39 @@ void main() {
       isEmpty,
     );
   });
+
+  for (final addingServer in [false, true]) {
+    testWidgets(
+      'Android scanner waits for a HobCrew server (adding server: $addingServer)',
+      (tester) async {
+        final app = _ScannedPairingApp();
+        addTearDown(app.dispose);
+        Future<PairingCode> scan(BuildContext _) async => const PairingCode(
+          serverUrl: 'https://example.apps.hobcrew.com',
+          username: 'admin',
+          password: 'from the code',
+          fromHobCrewLink: true,
+        );
+        await tester.pumpWidget(
+          ChangeNotifierProvider<AppState>.value(
+            value: app,
+            child: MaterialApp(
+              home: addingServer
+                  ? AddServerScreen(scanPairingCode: scan)
+                  : LoginScreen(scanPairingCode: scan),
+            ),
+          ),
+        );
+        final scanner = find.byIcon(Icons.qr_code_scanner);
+        await tester.ensureVisible(scanner);
+        await tester.tap(scanner);
+        await tester.pumpAndSettle();
+        expect(app.loginRetry, addingServer ? isNull : isTrue);
+        expect(app.addAccountRetry, addingServer ? isTrue : isNull);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  }
 
   test('refuses what is not a pairing code', () {
     for (final raw in [

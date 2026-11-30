@@ -33,6 +33,7 @@ class PairingCode {
     required this.username,
     required this.password,
     this.crewName = '',
+    this.fromHobCrewLink = false,
   });
 
   /// The format this app reads.
@@ -42,6 +43,14 @@ class PairingCode {
   final String username;
   final String password;
   final String crewName;
+  final bool fromHobCrewLink;
+
+  /// Reads either a HobCrew link or a self-hosted Hermes QR code.
+  static Future<PairingCode> fromScan(String raw) async {
+    final uri = Uri.tryParse(raw.trim());
+    final link = uri == null ? null : MobilePairingLink.tryParse(uri);
+    return link == null ? parse(raw) : link.redeem();
+  }
 
   /// Reads the text of a scanned code. Throws a [PairingException] for
   /// anything that is not a complete pairing code.
@@ -137,7 +146,13 @@ class MobilePairingLink {
           server.hasFragment) {
         throw const PairingException(PairingFailure.unavailable);
       }
-      return result;
+      return PairingCode(
+        serverUrl: result.serverUrl,
+        username: result.username,
+        password: result.password,
+        crewName: result.crewName,
+        fromHobCrewLink: true,
+      );
     } catch (_) {
       throw const PairingException(PairingFailure.unavailable);
     } finally {

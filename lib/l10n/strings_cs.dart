@@ -142,6 +142,9 @@ class StringsCs extends Strings {
   String get mobilePairingUnavailable =>
       'Posádku se nepodařilo připojit. Vytvoř nový kód na webu HobCrew.';
   @override
+  String get mobilePairingSignInFailed =>
+      'Kód prošel, ale přihlášení k posádce se nepodařilo.';
+  @override
   String get scanTitle => 'Naskenujte QR kód';
   @override
   String get scanInstruction =>

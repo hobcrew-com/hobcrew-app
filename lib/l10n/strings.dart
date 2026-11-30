@@ -114,6 +114,7 @@ abstract class Strings {
   String get back;
   String get mobilePairingTitle;
   String get mobilePairingUnavailable;
+  String get mobilePairingSignInFailed;
   String get scanTitle;
   String get scanInstruction;
   String get scanNotPairing;

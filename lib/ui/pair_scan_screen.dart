@@ -51,12 +51,8 @@ class _PairScanScreenState extends State<PairScanScreen> {
       final raw = barcode.rawValue;
       if (raw == null) continue;
       try {
-        final uri = Uri.tryParse(raw.trim());
-        final link = uri == null ? null : MobilePairingLink.tryParse(uri);
-        _exchanging = link != null;
-        final code = link == null
-            ? PairingCode.parse(raw)
-            : await link.redeem();
+        _exchanging = true;
+        final code = await PairingCode.fromScan(raw);
         if (!mounted) return;
         _done = true;
         Navigator.of(context).pop(code);

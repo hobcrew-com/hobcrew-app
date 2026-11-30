@@ -138,6 +138,9 @@ class StringsEn extends Strings {
   String get mobilePairingUnavailable =>
       'Couldn’t connect the crew. Create a new code on the HobCrew website.';
   @override
+  String get mobilePairingSignInFailed =>
+      'The code worked, but the app couldn’t sign in to the crew.';
+  @override
   String get scanTitle => 'Scan the QR code';
   @override
   String get scanInstruction =>
