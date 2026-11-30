@@ -370,19 +370,21 @@ class AppState extends ChangeNotifier {
     required String serverUrl,
     required String username,
     required String password,
+    String crewName = '',
     bool rememberPassword = true,
   }) async {
     final known = _accountFor(serverUrl, username);
     await _signInAs(
-      known ??
-          ServerAccount(
-            // The first account keeps the original storage keys.
-            id: accounts.isEmpty ? '' : CredentialsStore.newId(),
-            name: '',
-            color: nextAccountColor(),
-            serverUrl: serverUrl,
-            username: username,
-          ),
+      (known ??
+              ServerAccount(
+                // The first account keeps the original storage keys.
+                id: accounts.isEmpty ? '' : CredentialsStore.newId(),
+                name: '',
+                color: nextAccountColor(),
+                serverUrl: serverUrl,
+                username: username,
+              ))
+          .copyWith(name: _pairedAccountName(known, crewName)),
       password,
       rememberPassword: rememberPassword,
     );
@@ -421,6 +423,7 @@ class AppState extends ChangeNotifier {
     required String serverUrl,
     required String username,
     required String password,
+    String crewName = '',
     bool rememberPassword = true,
   }) async {
     final known = _accountFor(serverUrl, username);
@@ -433,10 +436,20 @@ class AppState extends ChangeNotifier {
                 serverUrl: serverUrl,
                 username: username,
               ))
-          .copyWith(name: name, color: color),
+          .copyWith(
+            name: name.isEmpty && crewName.isNotEmpty
+                ? _pairedAccountName(known, crewName)
+                : name,
+            color: color,
+          ),
       password,
       rememberPassword: rememberPassword,
     );
+  }
+
+  String _pairedAccountName(ServerAccount? known, String crewName) {
+    final savedName = known?.name ?? '';
+    return savedName.trim().isEmpty ? crewName.trim() : savedName;
   }
 
   /// Signs [account] in with [password] and makes it the active one.

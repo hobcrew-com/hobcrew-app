@@ -131,7 +131,7 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  Future<void> _submit() async {
+  Future<void> _submit({String crewName = ''}) async {
     if (!_form.currentState!.validate()) return;
     setState(() {
       _busy = true;
@@ -142,6 +142,7 @@ class _LoginScreenState extends State<LoginScreen> {
         serverUrl: _server.text.trim(),
         username: _user.text.trim(),
         password: _pass.text,
+        crewName: crewName,
         rememberPassword: _remember,
       );
     } catch (e) {
@@ -166,7 +167,7 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
-    await _submit();
+    await _submit(crewName: code.crewName);
   }
 
   Future<void> _tryDemo() async {

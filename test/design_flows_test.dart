@@ -155,7 +155,9 @@ void main() {
     );
   });
 
-  testWidgets('the avatar dot is green once connected', (tester) async {
+  testWidgets('the connected account menu shows the paired crew name', (
+    tester,
+  ) async {
     HttpOverrides.global = null;
     SharedPreferences.setMockInitialValues({'welcomeSeen': true});
     FlutterSecureStorage.setMockInitialValues({});
@@ -167,6 +169,7 @@ void main() {
         serverUrl: server.baseUrl.toString(),
         username: 'u',
         password: 'p',
+        crewName: 'Žlutá ponorka',
       );
       for (var i = 0; i < 40 && app.connection.name != 'connected'; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -183,12 +186,12 @@ void main() {
     );
     await tester.pump();
     expect(dotColor(tester), HobsColors.light.working);
-    expect(
-      find.byWidgetPredicate(
-        (w) => w is Tooltip && w.message!.endsWith(', Připojeno'),
-      ),
-      findsOneWidget,
-    );
+    final accountButton = find.byTooltip('Účet: Žlutá ponorka, Připojeno');
+    expect(accountButton, findsOneWidget);
+    await tester.tap(accountButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Žlutá ponorka'), findsOneWidget);
+    expect(find.text('u · ${server.baseUrl.host}'), findsOneWidget);
     await tester.runAsync(() async {
       app.dispose();
       await server.stop();
