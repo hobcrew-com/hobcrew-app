@@ -372,6 +372,7 @@ class AppState extends ChangeNotifier {
     required String password,
     String crewName = '',
     bool rememberPassword = true,
+    bool retryTransient = false,
   }) async {
     final known = _accountFor(serverUrl, username);
     await _signInAs(
@@ -387,6 +388,7 @@ class AppState extends ChangeNotifier {
           .copyWith(name: _pairedAccountName(known, crewName)),
       password,
       rememberPassword: rememberPassword,
+      retryTransient: retryTransient,
     );
   }
 
@@ -425,6 +427,7 @@ class AppState extends ChangeNotifier {
     required String password,
     String crewName = '',
     bool rememberPassword = true,
+    bool retryTransient = false,
   }) async {
     final known = _accountFor(serverUrl, username);
     await _signInAs(
@@ -444,6 +447,7 @@ class AppState extends ChangeNotifier {
           ),
       password,
       rememberPassword: rememberPassword,
+      retryTransient: retryTransient,
     );
   }
 
@@ -457,14 +461,25 @@ class AppState extends ChangeNotifier {
     ServerAccount account,
     String password, {
     required bool rememberPassword,
+    bool retryTransient = false,
   }) async {
     // Checked on the side first: a wrong password leaves the current
     // session untouched.
+    final previousAccount = activeId;
+    final previousPhase = phase;
     final cookies = await _signIn(
       account.serverUrl,
       account.username,
       password,
+      retryTransient: retryTransient,
     );
+    if (retryTransient &&
+        (_disposed ||
+            locked ||
+            activeId != previousAccount ||
+            phase != previousPhase)) {
+      throw StateError('The sign-in was interrupted');
+    }
     await _teardown(clearCookies: false);
     if (account.id != activeId) await _leaveAccount();
     final i = accounts.indexWhere((a) => a.id == account.id);
@@ -494,22 +509,57 @@ class AppState extends ChangeNotifier {
   Future<Map<String, String>> _signIn(
     String serverUrl,
     String username,
-    String password,
-  ) async {
-    final http = HermesHttp(baseUrl: await _baseUrl(serverUrl));
-    try {
-      await http.postJson('/auth/password-login', {
-        'provider': 'basic',
-        'username': username,
-        'password': password,
-        'next': '',
-      });
-      if (!http.hasSession) {
-        throw HermesHttpException(500, Strings.current.errorNoSessionCookie);
+    String password, {
+    bool retryTransient = false,
+  }) async {
+    final base = await _baseUrl(serverUrl);
+    final body = {
+      'provider': 'basic',
+      'username': username,
+      'password': password,
+      'next': '',
+    };
+    const retryDelays = [
+      Duration(seconds: 1),
+      Duration(seconds: 2),
+      Duration(seconds: 4),
+      Duration(seconds: 8),
+      Duration(seconds: 8),
+      Duration(seconds: 8),
+    ];
+    const timeout = Duration(seconds: 40);
+    final elapsed = Stopwatch()..start();
+    var retry = 0;
+    while (true) {
+      final http = HermesHttp(baseUrl: base);
+      try {
+        final login = http.postJson('/auth/password-login', body);
+        await (retryTransient
+            ? login.timeout(timeout - elapsed.elapsed)
+            : login);
+        if (!http.hasSession) {
+          throw HermesHttpException(500, Strings.current.errorNoSessionCookie);
+        }
+        return Map.of(http.cookies);
+      } catch (error) {
+        final temporary = switch (error) {
+          SocketException() || HttpException() || TimeoutException() => true,
+          HermesHttpException(statusCode: 502 || 503 || 504) => true,
+          _ => false,
+        };
+        if (!retryTransient ||
+            !temporary ||
+            retry == retryDelays.length ||
+            elapsed.elapsed + retryDelays[retry] >= timeout) {
+          rethrow;
+        }
+      } finally {
+        http.close();
       }
-      return Map.of(http.cookies);
-    } finally {
-      http.close();
+      // The crew can restart after its AI settings change. Sign in again
+      // with the redeemed credentials while it starts, without reusing the code.
+      await Future<void>.delayed(retryDelays[retry++]);
+      if (elapsed.elapsed >= timeout) throw TimeoutException('Crew sign-in');
     }
   }
 
