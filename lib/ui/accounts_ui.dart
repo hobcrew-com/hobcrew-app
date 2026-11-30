@@ -294,7 +294,7 @@ class _AddServerScreenState extends State<AddServerScreen> {
     super.dispose();
   }
 
-  Future<void> _submit() async {
+  Future<void> _submit({String crewName = ''}) async {
     if (_busy || !_form.currentState!.validate()) return;
     setState(() {
       _busy = true;
@@ -309,6 +309,7 @@ class _AddServerScreenState extends State<AddServerScreen> {
         serverUrl: _server.text.trim(),
         username: _user.text.trim(),
         password: _pass.text,
+        crewName: crewName,
         rememberPassword: _remember,
       );
       if (mounted) nav.pop(true);
@@ -336,7 +337,7 @@ class _AddServerScreenState extends State<AddServerScreen> {
     });
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
-    await _submit();
+    await _submit(crewName: code.crewName);
   }
 
   Future<void> _askDiscard() async {

@@ -40,6 +40,25 @@ void main() {
     expect(c.serverUrl, 'https://agent.example.com');
     expect(c.username, 'admin');
     expect(c.password, 'p w/+="x');
+    expect(c.crewName, isEmpty);
+  });
+
+  test('reads the optional crew name without requiring it for sign-in', () {
+    const fields = {
+      'v': 1,
+      'url': 'https://agent.example.com',
+      'user': 'admin',
+      'password': 'p',
+    };
+    expect(
+      PairingCode.parse(code({...fields, 'crewName': '  Žlutá ponorka  '}))
+          .crewName,
+      'Žlutá ponorka',
+    );
+    expect(
+      PairingCode.parse(code({...fields, 'crewName': 7})).crewName,
+      isEmpty,
+    );
   });
 
   test('refuses what is not a pairing code', () {

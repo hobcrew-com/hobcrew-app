@@ -42,6 +42,7 @@ void main() {
                   : 'https://foreign.example',
               'user': 'admin',
               'password': 'test-only',
+              'crewName': 'Žlutá ponorka',
             }),
           );
         }
@@ -51,10 +52,9 @@ void main() {
       final link = MobilePairingLink.tryParse(
         Uri.parse('$fixture/pair#$token'),
       )!;
-      expect(
-        (await link.redeem()).serverUrl,
-        'https://example.apps.hobcrew.com',
-      );
+      final credentials = await link.redeem();
+      expect(credentials.serverUrl, 'https://example.apps.hobcrew.com');
+      expect(credentials.crewName, 'Žlutá ponorka');
       final unavailable = isA<PairingException>().having(
         (error) => error.failure,
         'failure',

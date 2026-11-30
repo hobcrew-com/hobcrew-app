@@ -158,6 +158,7 @@ class _HobsAppState extends State<HobsApp> with WidgetsBindingObserver {
         serverUrl: code.serverUrl,
         username: code.username,
         password: code.password,
+        crewName: code.crewName,
         rememberPassword: true,
       );
       // Existing nested screens belong to the previous account.

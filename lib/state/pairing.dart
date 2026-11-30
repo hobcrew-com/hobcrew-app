@@ -32,6 +32,7 @@ class PairingCode {
     required this.serverUrl,
     required this.username,
     required this.password,
+    this.crewName = '',
   });
 
   /// The format this app reads.
@@ -40,6 +41,7 @@ class PairingCode {
   final String serverUrl;
   final String username;
   final String password;
+  final String crewName;
 
   /// Reads the text of a scanned code. Throws a [PairingException] for
   /// anything that is not a complete pairing code.
@@ -56,6 +58,7 @@ class PairingCode {
     final url = decoded['url'];
     final user = decoded['user'];
     final password = decoded['password'];
+    final crewName = decoded['crewName'];
     if (v is! int || url is! String) throw notPairing;
     if (v > version) throw const PairingException(PairingFailure.newerVersion);
     if (v != version || user is! String || password is! String) {
@@ -73,6 +76,7 @@ class PairingCode {
       serverUrl: url.trim(),
       username: user.trim(),
       password: password,
+      crewName: crewName is String ? crewName.trim() : '',
     );
   }
 }

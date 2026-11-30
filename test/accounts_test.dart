@@ -74,10 +74,33 @@ void main() {
     app.dispose();
   });
 
+  test(
+    'pairing fills the name of an existing account and keeps custom names',
+    () async {
+      final (app, store) = await legacySignedIn();
+      addTearDown(app.dispose);
+      Future<void> pair() => app.login(
+        serverUrl: home.baseUrl.toString(),
+        username: 'u',
+        password: 'p',
+        crewName: 'Žlutá ponorka',
+      );
+
+      await pair();
+      expect((await store.accounts()).single.label, 'Žlutá ponorka');
+      expect(app.activeId, '');
+
+      await app.updateAccount('', name: 'Doma');
+      await pair();
+      expect((await store.accounts()).single.label, 'Doma');
+    },
+  );
+
   test('adding a server signs in there and keeps the first one', () async {
     final (app, store) = await legacySignedIn();
     await app.addAccount(
-      name: 'Práce',
+      name: '',
+      crewName: 'Práce',
       color: accountColors[1],
       serverUrl: work.baseUrl.toString(),
       username: 'u',
