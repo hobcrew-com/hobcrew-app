@@ -119,6 +119,20 @@ void main() {
         'user. Review it, act on anything that needs action, and summarize '
         'for the chat.]';
 
+    test('a silent response is omitted from the bot preview', () {
+      Hob hobWithPreview(String preview) => Hob.fromJson({
+        'name': 'weekly-research',
+        'canonical_session': {'id': 'weekly-chat', 'preview': preview},
+      });
+
+      expect(hobWithPreview(' [SILENT]\n').preview, isEmpty);
+      expect(
+        hobWithPreview('Report mentions [SILENT].').preview,
+        'Report mentions [SILENT].',
+      );
+      expect(hobWithPreview(header).preview, header);
+    });
+
     test('is told apart from what the user wrote', () {
       final parsed = ScheduledOutput.parse('$header\n\nTEST – nic nového');
       expect(parsed?.job, 'Vibee – poptávky CZ/SK');

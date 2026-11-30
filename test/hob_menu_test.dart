@@ -56,6 +56,24 @@ void main() {
       'shape': 'circle',
     };
 
+    testWidgets('a silent server preview shows the bot description', (
+      tester,
+    ) async {
+      final profile = server.roster.first;
+      profile['description'] = 'Weekly research';
+      (profile['canonical_session'] as Map)['preview'] = '[SILENT]';
+      await tester.runAsync(() => app.refreshHobs());
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: app,
+          child: const MaterialApp(home: HobsScreen()),
+        ),
+      );
+      expect(find.text('Weekly research'), findsOneWidget);
+      expect(find.text('[SILENT]'), findsNothing);
+    });
+
     test('delete removes the hob on the server and from the list', () async {
       final name = server.roster
           .map((r) => r['name'] as String)

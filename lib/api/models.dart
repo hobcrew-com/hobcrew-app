@@ -199,7 +199,11 @@ class Hob {
   }
 
   /// What the roster row shows: the Bot Chat's latest message.
-  String get preview => canonical?.preview ?? '';
+  String get preview {
+    final text = canonical?.preview ?? '';
+    // Hermes may retain the silence marker in the stored conversation.
+    return text.trim() == '[SILENT]' ? '' : text;
+  }
 
   DateTime? get lastActive {
     final a = canonical?.lastActive;
