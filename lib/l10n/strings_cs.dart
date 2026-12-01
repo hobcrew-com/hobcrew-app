@@ -453,6 +453,36 @@ class StringsCs extends Strings {
   @override
   String get jumpToEnd => 'Na konec';
   @override
+  String get vibeeConnect => "Připojit Vibee";
+
+  @override
+  String get vibeeConnectHint => "Povolte tomuto Hobovi přístup do Vibee.";
+
+  @override
+  String get vibeeWaiting => "Dokončete připojení ve Vibee a vraťte se sem.";
+
+  @override
+  String get vibeeVerifying => 'Ověřujeme přístup do Vibee.';
+
+  @override
+  String get vibeeOpenAgain => "Otevřít Vibee";
+
+  @override
+  String get vibeeBusy => "Připojení už někdo dokončuje.";
+
+  @override
+  String get vibeeConnected => "Vibee je připojené.";
+
+  @override
+  String get vibeeAccessRequired => "Tento účet nemá přístup k vybranému archivu.";
+
+  @override
+  String get vibeeUnavailable => "Přístup do Vibee teď nejde ověřit.";
+
+  @override
+  String get vibeeRetry => "Připojení se nedokončilo.";
+
+  @override
   String get tryAgain => 'Znovu';
   @override
   String get openingChat => 'Otevírám chat s Hobíkem…';

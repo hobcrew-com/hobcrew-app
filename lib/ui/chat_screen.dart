@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:provider/provider.dart';
 
+import '../api/hermes_http.dart';
 import '../api/hermes_rpc.dart';
 import '../api/models.dart';
 import '../l10n/strings.dart';
@@ -25,6 +26,7 @@ import 'cron_sheet.dart';
 import 'format.dart';
 import 'pull_up_reload.dart';
 import 'theme.dart';
+import 'vibee_connection.dart';
 
 class ChatScreen extends StatelessWidget {
   const ChatScreen({super.key, required this.hob, this.embedded = false});
@@ -38,20 +40,24 @@ class ChatScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.read<AppState>();
     final controller = app.chatFor(hob);
+    final vibeeHttp = context.select<AppState, HermesHttp?>(
+      (app) => app.http?.vibeeProfile == hob.name ? app.http : null,
+    );
     return ChangeNotifierProvider.value(
       value: controller,
       child: ChangeNotifierProvider.value(
         value: app.draftFor(hob),
-        child: ChatView(embedded: embedded),
+        child: ChatView(embedded: embedded, vibeeHttp: vibeeHttp),
       ),
     );
   }
 }
 
 class ChatView extends StatefulWidget {
-  const ChatView({super.key, this.embedded = false});
+  const ChatView({super.key, this.embedded = false, this.vibeeHttp});
 
   final bool embedded;
+  final HermesHttp? vibeeHttp;
 
   @override
   State<ChatView> createState() => _ChatViewState();
@@ -308,6 +314,7 @@ class _ChatViewState extends State<ChatView> {
     }
     final theme = Theme.of(context);
     final s = Strings.of(context);
+    final vibeeHttp = widget.vibeeHttp;
     final working = c.busy || c.hob.workingNow;
     var prompt = c.lastPrompt;
     if (prompt != null && prompt.isEmpty) {
@@ -499,6 +506,12 @@ class _ChatViewState extends State<ChatView> {
                     TextButton(onPressed: c.start, child: Text(s.tryAgain)),
                 ],
               ),
+            ),
+          if (!readingSaved && !offline && vibeeHttp != null)
+            VibeeConnection(
+              key: ValueKey((vibeeHttp, c.hob.name)),
+              http: vibeeHttp,
+              profile: c.hob.name,
             ),
           if (!readingSaved && c.approval != null) _ApprovalCard(controller: c),
           if (!readingSaved && c.clarify != null)

@@ -42,6 +42,12 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="hobcrew" android:host="pair" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="hobcrew" android:host="mcp" android:path="/complete" />
+            </intent-filter>
             <!-- Share sheet: text, links, images and files go to a Hob
                  (receive_sharing_intent). singleTask keeps one activity. -->
             <intent-filter>
