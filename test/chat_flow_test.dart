@@ -54,20 +54,6 @@ void main() {
         .toList();
   }
 
-  test('the gateway advertises Vibee during the normal chat connection', () async {
-    server.vibeeProfile = 'ai-weekly-research';
-    final http = await signedIn();
-    final rpc = HermesRpc(http);
-    addTearDown(() async {
-      await rpc.dispose();
-      http.close();
-    });
-
-    expect(http.vibeeProfile, isNull);
-    await rpc.connect();
-    expect(http.vibeeProfile, 'ai-weekly-research');
-  });
-
   test('login stores session cookies and authenticates REST calls', () async {
     final http = HermesHttp(baseUrl: server.baseUrl);
     Map<String, String>? persisted;

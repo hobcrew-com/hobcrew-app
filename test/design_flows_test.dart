@@ -301,6 +301,68 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('Vibee appears only in the Hob message, without a status check', (
+    tester,
+  ) async {
+    HttpOverrides.global = null;
+    FlutterSecureStorage.setMockInitialValues({});
+    final server = FakeHermesServer()
+      ..vibeeProfile = 'cto'
+      ..history = [
+        {
+          'role': 'assistant',
+          'text': '[Připojit Vibee](https://crew.example.com/browser-handoff/vibee-connect)',
+          'timestamp': DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        },
+      ];
+    final app = AppState();
+    try {
+      await tester.runAsync(() async {
+        await server.start();
+        await app.login(
+          serverUrl: server.baseUrl.toString(),
+          username: 'u',
+          password: 'p',
+        );
+        for (
+          var attempt = 0;
+          attempt < 40 && app.hobNamed('cto') == null;
+          attempt++
+        ) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+        final hob = app.hobNamed('cto');
+        expect(hob, isNotNull);
+        final chat = app.chatFor(hob!);
+        for (
+          var attempt = 0;
+          attempt < 40 && chat.phase != ChatPhase.idle;
+          attempt++
+        ) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+        expect(chat.phase, ChatPhase.idle);
+      });
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: app,
+          child: MaterialApp(home: ChatScreen(hob: app.hobNamed('cto')!)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Připojit Vibee', findRichText: true), findsOneWidget);
+      expect(find.byType(TextField), findsOneWidget);
+      expect(find.text('Vibee je připojené.'), findsNothing);
+      expect(server.vibeeStatusRequests, 0);
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(() async {
+        app.dispose();
+        await server.stop();
+      });
+    }
+  });
+
   testWidgets('search in a chat counts the hits and keeps the composer', (
     tester,
   ) async {

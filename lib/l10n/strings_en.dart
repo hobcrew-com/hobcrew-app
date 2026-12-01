@@ -443,36 +443,6 @@ class StringsEn extends Strings {
   @override
   String get jumpToEnd => 'Jump to latest';
   @override
-  String get vibeeConnect => "Connect Vibee";
-
-  @override
-  String get vibeeConnectHint => "Give this Hob access to Vibee.";
-
-  @override
-  String get vibeeWaiting => "Finish connecting in Vibee, then return here.";
-
-  @override
-  String get vibeeVerifying => 'Checking access to Vibee.';
-
-  @override
-  String get vibeeOpenAgain => "Open Vibee";
-
-  @override
-  String get vibeeBusy => "Someone is already connecting Vibee.";
-
-  @override
-  String get vibeeConnected => "Vibee is connected.";
-
-  @override
-  String get vibeeAccessRequired => "This account cannot access the selected archive.";
-
-  @override
-  String get vibeeUnavailable => "Couldn’t check access to Vibee right now.";
-
-  @override
-  String get vibeeRetry => "The connection wasn’t completed.";
-
-  @override
   String get tryAgain => 'Retry';
   @override
   String get openingChat => 'Opening Hob Chat…';

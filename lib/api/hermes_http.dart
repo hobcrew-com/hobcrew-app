@@ -59,8 +59,6 @@ class HermesHttp {
 
   final Uri baseUrl;
   final Map<String, String> cookies;
-  String? _vibeeProfile;
-  String? get vibeeProfile => _vibeeProfile;
   void Function(Map<String, String> cookies)? onCookiesChanged;
 
   final HttpClient _client = HttpClient()
@@ -128,11 +126,6 @@ class HermesHttp {
       req.add(bytes);
     }
     final resp = await req.close().timeout(timeout);
-    if (resp.statusCode == 200 &&
-        ((method == 'GET' && path == '/api/profiles') ||
-            (method == 'POST' && path == '/api/auth/ws-ticket'))) {
-      _vibeeProfile = resp.headers.value('x-hobcrew-vibee-profile');
-    }
     return _decode(resp);
   }
 

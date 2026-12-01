@@ -298,6 +298,7 @@ class FakeHermesServer {
   final List<String> cronActions = [];
 
   String? vibeeProfile;
+  int vibeeStatusRequests = 0;
 
   /// Rows returned by `profiles.list` (RPC) and `/api/profiles` (REST).
   List<Map<String, dynamic>> roster = [
@@ -589,6 +590,9 @@ class FakeHermesServer {
     switch (path) {
       case '/api/auth/me':
         return _json(r, 200, {'user_id': 'u', 'provider': 'basic'});
+      case '/api/hobcrew/vibee':
+        vibeeStatusRequests++;
+        return _json(r, 200, {'status': 'connected'});
       case '/api/auth/ws-ticket':
         if (vibeeProfile case final profile?) {
           r.response.headers.set('x-hobcrew-vibee-profile', profile);

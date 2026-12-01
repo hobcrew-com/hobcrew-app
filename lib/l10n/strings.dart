@@ -265,16 +265,6 @@ abstract class Strings {
   String newMessages(int n);
   String get jumpToEnd;
   String get tryAgain;
-  String get vibeeConnect;
-  String get vibeeConnectHint;
-  String get vibeeWaiting;
-  String get vibeeVerifying;
-  String get vibeeOpenAgain;
-  String get vibeeBusy;
-  String get vibeeConnected;
-  String get vibeeAccessRequired;
-  String get vibeeUnavailable;
-  String get vibeeRetry;
 
   String get openingChat;
   String workingOn(String? status);
