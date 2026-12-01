@@ -297,6 +297,8 @@ class FakeHermesServer {
   /// REST calls that changed a job: "pause j1", "trigger j1", "delete j1".
   final List<String> cronActions = [];
 
+  String? vibeeProfile;
+
   /// Rows returned by `profiles.list` (RPC) and `/api/profiles` (REST).
   List<Map<String, dynamic>> roster = [
     {
@@ -588,6 +590,9 @@ class FakeHermesServer {
       case '/api/auth/me':
         return _json(r, 200, {'user_id': 'u', 'provider': 'basic'});
       case '/api/auth/ws-ticket':
+        if (vibeeProfile case final profile?) {
+          r.response.headers.set('x-hobcrew-vibee-profile', profile);
+        }
         final t =
             'T${_tickets.length + 1}${DateTime.now().microsecondsSinceEpoch}';
         _tickets.add(t);
