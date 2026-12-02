@@ -37,7 +37,7 @@ void main() {
   test(
     'group search matches message text newest first and skips notices',
     () async {
-      final http = HermesHttp(baseUrl: Uri.parse('http://localhost'));
+      final http = HermesHttp(baseUrl: Uri.parse('http://127.0.0.1'));
       final rpc = HermesRpc(http);
       final chat = GroupChatController(
         rpc: rpc,

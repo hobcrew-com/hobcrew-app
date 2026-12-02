@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobs/api/hermes_rpc.dart';
+import 'package:hobs/api/server_address.dart';
 import 'package:hobs/l10n/strings.dart';
 import 'package:hobs/l10n/strings_cs.dart';
 import 'package:hobs/state/app_state.dart';
@@ -57,6 +58,50 @@ void main() {
     await settle(app);
     return (app, store);
   }
+
+  test(
+    'HTTP accounts stay signed out and retain their editable address',
+    () async {
+      const address = 'http://crew.example.com';
+      SharedPreferences.setMockInitialValues({
+        'server_url': address,
+        'username': 'u',
+      });
+      FlutterSecureStorage.setMockInitialValues({'password': 'p'});
+      final store = CredentialsStore();
+      await store.setAutoLogin(true);
+      await store.saveCookies({'hermes_session_at': 'fixture'});
+      final app = newApp(store);
+      addTearDown(app.dispose);
+
+      await app.init();
+
+      expect(app.phase, AuthPhase.signedOut);
+      expect(app.http, isNull);
+      expect(app.rpc, isNull);
+      expect(app.serverUrl, address);
+      expect(app.savedPassword, isNull);
+      expect(app.authError, Strings.current.serverRequiresHttps);
+      expect(app.accounts.single.serverUrl, address);
+
+      await expectLater(
+        app.login(serverUrl: address, username: 'u', password: 'p'),
+        throwsA(ServerAddressProblem.insecure),
+      );
+      expect(app.http, isNull);
+      expect(app.accounts.single.serverUrl, address);
+
+      await app.login(
+        serverUrl: home.baseUrl.toString(),
+        username: 'u',
+        password: 'p',
+      );
+      await settle(app);
+      expect(app.phase, AuthPhase.signedIn);
+      expect(app.connection, ConnectionStatus.connected);
+      expect(app.serverUrl, home.baseUrl.toString());
+    },
+  );
 
   test('the existing sign-in becomes the first account as it is', () async {
     final (app, store) = await legacySignedIn();

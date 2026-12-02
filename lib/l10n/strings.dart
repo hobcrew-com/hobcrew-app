@@ -55,6 +55,7 @@ abstract class Strings {
   String get welcomeStart;
   String get serverLabel;
   String get serverInvalid;
+  String get serverRequiresHttps;
   String get usernameLabel;
   String get passwordLabel;
   String get showPassword;

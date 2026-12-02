@@ -30,6 +30,9 @@ class StringsCs extends Strings {
   String get serverInvalid =>
       'Zadej adresu serveru, třeba https://posadka.example.com';
   @override
+  String get serverRequiresHttps =>
+      'Použij zabezpečenou adresu serveru začínající https://.';
+  @override
   String get usernameLabel => 'Uživatel';
   @override
   String get passwordLabel => 'Heslo';

@@ -181,14 +181,8 @@ class HermesRpc {
     try {
       final ticketResp = await http.postJson('/api/auth/ws-ticket', null);
       final ticket = (ticketResp as Map)['ticket'] as String;
-      final base = http.baseUrl;
-      final wsUri = base.replace(
-        scheme: base.scheme == 'https' ? 'wss' : 'ws',
-        path: '${base.path}/api/ws',
-        queryParameters: {'ticket': ticket},
-      );
-      // No Origin header: the dashboard accepts native clients without one.
-      final ws = await WebSocket.connect(wsUri.toString())
+      final ws = await http
+          .connectSocket(ticket)
           .timeout(const Duration(seconds: 20));
       _ws = ws;
       _lastFrame = DateTime.now();

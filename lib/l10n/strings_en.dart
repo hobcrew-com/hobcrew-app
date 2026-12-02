@@ -30,6 +30,9 @@ class StringsEn extends Strings {
   String get serverInvalid =>
       'Enter a server address, such as https://crew.example.com';
   @override
+  String get serverRequiresHttps =>
+      'Use a secure server address starting with https://.';
+  @override
   String get usernameLabel => 'Username';
   @override
   String get passwordLabel => 'Password';

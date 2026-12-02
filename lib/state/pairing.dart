@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../api/hermes_http.dart';
+import '../api/server_address.dart';
 
 /// Why a scanned code cannot be used.
 enum PairingFailure {
@@ -9,6 +10,9 @@ enum PairingFailure {
 
   /// A pairing code in a format newer than this app knows.
   newerVersion,
+
+  /// The server in the QR code needs a secure connection.
+  insecureServer,
 
   /// A HobCrew code expired, was already used, or could not be exchanged.
   unavailable,
@@ -73,12 +77,13 @@ class PairingCode {
     if (v != version || user is! String || password is! String) {
       throw notPairing;
     }
-    final uri = Uri.tryParse(url.trim());
-    if (uri == null ||
-        !(uri.scheme == 'https' || uri.scheme == 'http') ||
-        uri.host.isEmpty ||
-        user.trim().isEmpty ||
-        password.isEmpty) {
+    if (user.trim().isEmpty || password.isEmpty) throw notPairing;
+    try {
+      parseServerAddress(url);
+    } on ServerAddressProblem catch (problem) {
+      if (problem == ServerAddressProblem.insecure) {
+        throw const PairingException(PairingFailure.insecureServer);
+      }
       throw notPairing;
     }
     return PairingCode(
@@ -130,8 +135,9 @@ class MobilePairingLink {
   }
 
   Future<PairingCode> redeem() async {
-    final http = HermesHttp(baseUrl: _origin);
+    HermesHttp? http;
     try {
+      http = HermesHttp(baseUrl: _origin);
       final response = await http.postJson('/api/mobile-pairing/redeem', {
         'token': token,
       });
@@ -156,7 +162,7 @@ class MobilePairingLink {
     } catch (_) {
       throw const PairingException(PairingFailure.unavailable);
     } finally {
-      http.close();
+      http?.close();
     }
   }
 }
