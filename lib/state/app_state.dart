@@ -2257,6 +2257,11 @@ class AppState extends ChangeNotifier {
 
   // --- notifications -------------------------------------------------------
 
+  // Biometric protection requires approval in the app, even before a resume
+  // updates the lock screen.
+  bool get _canAnswerApprovalFromNotification =>
+      phase == AuthPhase.signedIn && !biometricLock && !locked;
+
   Future<void> _initNotifications() async {
     try {
       final p = await SharedPreferences.getInstance();
@@ -2329,7 +2334,10 @@ class AppState extends ChangeNotifier {
       body: body,
       blocking: alert.blocking,
       face: face,
-      approve: alert.kind == AlertKind.approval ? alert.id : null,
+      approve:
+          alert.kind == AlertKind.approval && _canAnswerApprovalFromNotification
+          ? alert.id
+          : null,
     );
   }
 
@@ -2539,13 +2547,13 @@ class AppState extends ChangeNotifier {
   /// The user tapped a notification ([NotifyTarget.key]): open that Hob's
   /// or group's chat as soon as the app is unlocked.
   /// A tapped notification (`<target>`), or a pressed button on one
-  /// (`<target>#<choice>#<request id>`): the chat opens either way; the
-  /// button also answers that request, if it still waits and the app is
-  /// unlocked (a locked app shows the request once unlocked instead).
+  /// (`<target>#<choice>#<request id>`): the chat opens either way. When
+  /// biometric protection is off, the button can also answer a pending
+  /// request from the signed-in session.
   void openChatFromNotification(String payload) {
     final parts = payload.split('#');
     _setPending(parts.first);
-    if (parts.length == 3 && !locked) {
+    if (parts.length == 3 && _canAnswerApprovalFromNotification) {
       final target = NotifyTarget.parse(parts.first);
       final chat = target == null || target.isGroup ? null : _chats[target.id];
       chat?.answerApprovalFor(parts[2], parts[1]);
