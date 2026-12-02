@@ -267,6 +267,8 @@ void main() {
         await tester.tap(find.text(Strings.current.signInWithPassword));
         await waitFor(() => server.logoutRequests == 1);
       });
+      // Queue a new link while the route reset still waits for its first frame.
+      links.add(Uri.parse('https://hobcrew.com/pair#$nextToken'));
 
       final semantics = tester.ensureSemantics();
       try {
@@ -283,8 +285,6 @@ void main() {
       expect(chatClosed, isTrue);
       expect(navigator.canPop(), isFalse);
 
-      links.add(Uri.parse('https://hobcrew.com/pair#$nextToken'));
-      await tester.pump();
       expect(pendingRedemptions, isEmpty);
       expect(find.byType(LoginScreen), findsNothing);
 
