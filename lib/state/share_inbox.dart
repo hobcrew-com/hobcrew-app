@@ -6,6 +6,7 @@ import 'package:mime/mime.dart';
 import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 
 import '../api/attachments.dart';
+import '../api/web_links.dart';
 import 'composer_draft.dart';
 
 enum SharedKind { image, file, text, url }
@@ -65,7 +66,7 @@ class PluginShareSource implements ShareSource {
   ];
 }
 
-final _webUrl = RegExp(r'^https?://\S+$', caseSensitive: false);
+final _whitespace = RegExp(r'\s');
 
 /// Holds a share until the user picks the Hob it goes to. It waits while
 /// the app is locked or signed out: the UI offers it only once the Hob list
@@ -119,11 +120,12 @@ class ShareInbox extends ChangeNotifier {
     for (final i in items) {
       switch (i.kind) {
         case SharedKind.url:
-          draft.addUrl(i.value.trim());
+          final url = i.value.trim();
+          if (messageLinkUri(url) != null) draft.addUrl(url);
         case SharedKind.text:
           final t = i.value.trim();
           // Android shares a browser page as plain text holding its URL.
-          if (_webUrl.hasMatch(t)) {
+          if (!_whitespace.hasMatch(t) && messageLinkUri(t) != null) {
             draft.addUrl(t);
           } else {
             texts.add(t);

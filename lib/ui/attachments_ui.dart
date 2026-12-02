@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:pasteboard/pasteboard.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../api/attachments.dart';
 import '../api/hermes_http.dart';
@@ -15,6 +14,7 @@ import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import '../state/composer_draft.dart';
 import '../state/image_prep.dart';
+import 'message_links.dart';
 import 'placeholders.dart';
 import 'sheets.dart';
 
@@ -171,14 +171,7 @@ class AttachButton extends StatelessWidget {
             keyboardType: TextInputType.url,
             sentences: false,
             fieldKey: const ValueKey('link-field'),
-            validate: (v) {
-              final uri = Uri.tryParse(v);
-              final ok =
-                  uri != null &&
-                  (uri.scheme == 'http' || uri.scheme == 'https') &&
-                  uri.host.isNotEmpty;
-              return ok ? null : s.linkInvalid;
-            },
+            validate: (v) => messageLinkUri(v) == null ? s.linkInvalid : null,
           );
           if (context.mounted && url != null) draft.addUrl(url);
         case _Pick.paste:
@@ -406,7 +399,7 @@ class MessageAttachments extends StatelessWidget {
             child: _FileCard(
               attachment: a,
               onTap: a.kind == AttachmentKind.url
-                  ? () => _open(context, a.url!)
+                  ? () => openMessageLink(context, a.url)
                   : null,
             ),
           ),
@@ -489,19 +482,6 @@ class MessageAttachments extends StatelessWidget {
         );
       },
     );
-  }
-
-  Future<void> _open(BuildContext context, String url) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final failed = Strings.of(context).linkOpenFailed;
-    final uri = Uri.tryParse(url);
-    var ok = false;
-    try {
-      ok =
-          uri != null &&
-          await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (_) {}
-    if (!ok) messenger.showSnackBar(SnackBar(content: Text(failed)));
   }
 }
 
