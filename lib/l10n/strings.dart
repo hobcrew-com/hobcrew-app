@@ -319,6 +319,8 @@ abstract class Strings {
   String pickFailed(Object error);
   String get waitForUploads;
   String get linkOpenFailed;
+  String loadRemoteImageFrom(String source);
+  String get remoteImageLoadFailed;
   String get shareTitle;
   String shareSummary(int count);
   String get shareNoHobs;

@@ -571,6 +571,10 @@ class StringsCs extends Strings {
   @override
   String get linkOpenFailed => 'Odkaz se nepodařilo otevřít.';
   @override
+  String loadRemoteImageFrom(String source) => 'Načíst obrázek z $source';
+  @override
+  String get remoteImageLoadFailed => 'Obrázek se nepodařilo načíst.';
+  @override
   String get shareTitle => 'Poslat Hobíkovi';
   @override
   String shareSummary(int count) => switch (count) {
