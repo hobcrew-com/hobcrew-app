@@ -612,6 +612,13 @@ class StringsEn extends Strings {
   String approvalTitle(String? tool) =>
       'The Hob needs your approval${tool != null ? ' ($tool)' : ''}';
   @override
+  String get approvalFullCommand => 'Full command';
+  @override
+  String get approvalShowFullCommand => 'Show full command';
+  @override
+  String get approvalCommandHiddenCharacters =>
+      'Hidden characters that change text direction are shown in brackets.';
+  @override
   String get allowOnce => 'Allow once';
   @override
   String get allowSession => 'Allow in this chat';

@@ -337,6 +337,9 @@ abstract class Strings {
   String approvalModeLabel(String mode);
   String approvalModeHint(String mode);
   String approvalTitle(String? tool);
+  String get approvalFullCommand;
+  String get approvalShowFullCommand;
+  String get approvalCommandHiddenCharacters;
   String get allowOnce;
   String get allowSession;
   String get allowAlways;

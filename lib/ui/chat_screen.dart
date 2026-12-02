@@ -1646,11 +1646,15 @@ class _ApprovalCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final a = controller.approval!;
+    final ref = controller.approvalRef;
     final s = Strings.of(context);
     final cs = Theme.of(context).colorScheme;
     void answer(String choice) {
-      HapticFeedback.selectionClick();
-      controller.answerApproval(choice);
+      if (ref != null &&
+          identical(controller.approval, a) &&
+          controller.answerApprovalFor(ref, choice)) {
+        HapticFeedback.selectionClick();
+      }
     }
 
     // Deny and allow-once are the main pair; any other choice the server
