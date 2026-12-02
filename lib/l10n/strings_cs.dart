@@ -137,7 +137,9 @@ class StringsCs extends Strings {
   @override
   String get back => 'Zpět';
   @override
-  String get mobilePairingTitle => 'Připojit posádku z odkazu?';
+  String get mobilePairingTitle => 'Připojit se k tomuto serveru?';
+  @override
+  String get signInInterrupted => 'Přihlášení bylo přerušeno. Zkus to znovu.';
   @override
   String get mobilePairingUnavailable =>
       'Posádku se nepodařilo připojit. Vytvoř nový kód na webu HobCrew.';

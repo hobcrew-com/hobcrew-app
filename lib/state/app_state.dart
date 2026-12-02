@@ -473,12 +473,11 @@ class AppState extends ChangeNotifier {
       password,
       retryTransient: retryTransient,
     );
-    if (retryTransient &&
-        (_disposed ||
-            locked ||
-            activeId != previousAccount ||
-            phase != previousPhase)) {
-      throw StateError('The sign-in was interrupted');
+    if (_disposed ||
+        activeId != previousAccount ||
+        phase != previousPhase ||
+        (phase == AuthPhase.signedIn && locked)) {
+      throw StateError(Strings.current.signInInterrupted);
     }
     await _teardown(clearCookies: false);
     if (account.id != activeId) await _leaveAccount();
