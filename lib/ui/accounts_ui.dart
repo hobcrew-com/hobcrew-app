@@ -7,6 +7,7 @@ import '../state/app_state.dart';
 import '../state/credentials_store.dart';
 import '../state/pairing.dart';
 import 'pair_scan_screen.dart';
+import 'pairing_confirmation.dart';
 import 'sheets.dart';
 
 Color accountColor(String hex) {
@@ -330,9 +331,11 @@ class _AddServerScreenState extends State<AddServerScreen> {
   /// Scans the server's pairing code and signs in with what it carries,
   /// under the name and color already chosen.
   Future<void> _scan() async {
+    final confirmation = PairingConfirmation(context.read<AppState>());
     final scan = widget.scanPairingCode ?? PairScanScreen.open;
     final code = await scan(context);
     if (code == null || !mounted) return;
+    if (!await confirmation.confirm(context, code) || !mounted) return;
     // The filled form, so a refused sign-in says why next to what the code
     // carried.
     setState(() {
@@ -343,7 +346,7 @@ class _AddServerScreenState extends State<AddServerScreen> {
       _pass.text = code.password;
     });
     await WidgetsBinding.instance.endOfFrame;
-    if (!mounted) return;
+    if (!mounted || !confirmation.canContinue) return;
     await _submit(
       crewName: code.crewName,
       retryTransient: code.fromHobCrewLink,

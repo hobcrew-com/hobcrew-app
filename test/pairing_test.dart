@@ -97,7 +97,8 @@ void main() {
     testWidgets(
       'Android scanner waits for a HobCrew server (adding server: $addingServer)',
       (tester) async {
-        final app = _ScannedPairingApp();
+        final app = _ScannedPairingApp()
+          ..phase = addingServer ? AuthPhase.signedIn : AuthPhase.signedOut;
         addTearDown(app.dispose);
         Future<PairingCode> scan(BuildContext _) async => const PairingCode(
           serverUrl: 'https://example.apps.hobcrew.com',
@@ -118,6 +119,22 @@ void main() {
         final scanner = find.byIcon(Icons.qr_code_scanner);
         await tester.ensureVisible(scanner);
         await tester.tap(scanner);
+        await tester.pumpAndSettle();
+        final dialog = find.byType(AlertDialog);
+        expect(find.text('https://example.apps.hobcrew.com'), findsOneWidget);
+        expect(app.loginRetry, isNull);
+        expect(app.addAccountRetry, isNull);
+        await tester.tap(
+          find.descendant(of: dialog, matching: find.byType(TextButton)),
+        );
+        await tester.pumpAndSettle();
+        expect(app.loginRetry, isNull);
+        expect(app.addAccountRetry, isNull);
+        await tester.tap(scanner);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(of: dialog, matching: find.byType(FilledButton)),
+        );
         await tester.pumpAndSettle();
         expect(app.loginRetry, addingServer ? isNull : isTrue);
         expect(app.addAccountRetry, addingServer ? isTrue : isNull);
@@ -204,13 +221,22 @@ void main() {
       // Nothing listens there: the sign-in is tried and refused at once,
       // which leaves the filled form on screen.
       const code = PairingCode(
-        serverUrl: 'http://127.0.0.1:1',
+        serverUrl: 'http://127.0.0.1:1/work%20space',
         username: 'admin',
         password: 'from the code',
       );
       await tester.pumpWidget(screen(app, () async => code));
       await tester.ensureVisible(find.byIcon(Icons.qr_code_scanner));
       await tester.tap(find.byIcon(Icons.qr_code_scanner));
+      await tester.pumpAndSettle();
+      expect(find.text(code.serverUrl), findsOneWidget);
+      expect(find.byType(TextFormField), findsNothing);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(FilledButton),
+        ),
+      );
       // The attempt is real I/O: let it run between frames.
       for (
         var i = 0;
@@ -227,7 +253,7 @@ void main() {
           .widgetList<TextFormField>(find.byType(TextFormField))
           .map((f) => f.controller!.text)
           .toList();
-      expect(fields, ['http://127.0.0.1:1', 'admin', 'from the code']);
+      expect(fields, [code.serverUrl, 'admin', 'from the code']);
       expect(app.phase, AuthPhase.signedOut);
       app.dispose();
     });
@@ -310,6 +336,13 @@ void main() {
       await tester.enterText(find.byType(TextFormField), 'Práce');
       await tester.ensureVisible(find.byIcon(Icons.qr_code_scanner));
       await tester.tap(find.byIcon(Icons.qr_code_scanner));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(FilledButton),
+        ),
+      );
       for (
         var i = 0;
         i < 100 && find.byType(FormErrorBox).evaluate().isEmpty;

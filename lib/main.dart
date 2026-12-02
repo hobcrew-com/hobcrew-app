@@ -20,6 +20,7 @@ import 'ui/hobs_screen.dart';
 import 'ui/lock_screen.dart';
 import 'ui/offline_bar.dart';
 import 'ui/login_screen.dart';
+import 'ui/pairing_confirmation.dart';
 import 'ui/splash_screen.dart';
 import 'ui/theme.dart';
 
@@ -123,15 +124,14 @@ class _HobsAppState extends State<HobsApp> with WidgetsBindingObserver {
   Future<void> _openPairing() async {
     final link = _pendingPairing;
     final nav = _navigator.currentState;
+    final confirmation = PairingConfirmation(_app);
     if (!mounted ||
         link == null ||
         nav == null ||
-        _app.locked ||
         _pairing ||
-        _app.phase == AuthPhase.loading) {
+        !confirmation.canContinue) {
       return;
     }
-    final strings = Strings.current;
     _pendingPairing = null;
     _pairing = true;
     final previouslyOpenedToken = _openedPairingToken;
@@ -140,31 +140,12 @@ class _HobsAppState extends State<HobsApp> with WidgetsBindingObserver {
     Timer? progressDelay;
     String? errorMessage;
     try {
-      if (_app.phase == AuthPhase.signedIn) {
-        final accepted = await showDialog<bool>(
-          context: nav.context,
-          builder: (context) => AlertDialog(
-            title: Text(strings.mobilePairingTitle),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: Text(
-                  MaterialLocalizations.of(context).cancelButtonLabel,
-                ),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: Text(strings.signIn),
-              ),
-            ],
-          ),
-        );
-        if (accepted != true || !mounted || _app.locked) return;
-      }
       final code =
           await (widget.redeemPairingLink?.call(link) ?? link.redeem());
       redeemed = true;
-      if (!mounted || _app.locked) return;
+      if (!mounted || !nav.mounted) return;
+      final accepted = await confirmation.confirm(nav.context, code);
+      if (!accepted || !mounted || !confirmation.canContinue) return;
       progressDelay = Timer(const Duration(seconds: 1), () {
         if (mounted) setState(() => _showPairingProgress = true);
       });
@@ -191,13 +172,13 @@ class _HobsAppState extends State<HobsApp> with WidgetsBindingObserver {
       if (mounted && _showPairingProgress) {
         setState(() => _showPairingProgress = false);
       }
-      if (mounted && !_app.locked && errorMessage != null) {
+      if (mounted && confirmation.canContinue && errorMessage != null) {
         _messenger.currentState?.showSnackBar(
           SnackBar(content: Text(errorMessage)),
         );
       }
       // A delivered link can arrive twice, including after a successful login.
-      // Allow reopening it if we never exchanged it (for example, on cancel).
+      // Only a failed exchange can be retried with the same link.
       if (!redeemed) _openedPairingToken = previouslyOpenedToken;
       _pairing = false;
       if (mounted) _schedulePairing();
@@ -210,6 +191,7 @@ class _HobsAppState extends State<HobsApp> with WidgetsBindingObserver {
     if (state == AppLifecycleState.hidden) app.onAppHidden();
     if (state == AppLifecycleState.resumed) {
       app.onAppResumed();
+      _schedulePairing();
       // Network settings may have changed while the app was away.
       context.read<NetworkStatus>().recheck(quiet: true);
     }

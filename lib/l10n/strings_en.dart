@@ -136,7 +136,9 @@ class StringsEn extends Strings {
   @override
   String get back => 'Back';
   @override
-  String get mobilePairingTitle => 'Connect a crew from this link?';
+  String get mobilePairingTitle => 'Connect to this server?';
+  @override
+  String get signInInterrupted => 'Sign-in was interrupted. Try again.';
   @override
   String get mobilePairingUnavailable =>
       'Couldn’t connect the crew. Create a new code on the HobCrew website.';
