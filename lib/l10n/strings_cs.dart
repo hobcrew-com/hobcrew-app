@@ -636,6 +636,13 @@ class StringsCs extends Strings {
   String approvalTitle(String? tool) =>
       'Hobík žádá o schválení${tool != null ? ' ($tool)' : ''}';
   @override
+  String get approvalFullCommand => 'Celý příkaz';
+  @override
+  String get approvalShowFullCommand => 'Zobrazit celý příkaz';
+  @override
+  String get approvalCommandHiddenCharacters =>
+      'Skryté znaky, které mění směr textu, jsou označené v závorkách.';
+  @override
   String get allowOnce => 'Povolit jednou';
   @override
   String get allowSession => 'Povolit v konverzaci';

@@ -1,8 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/strings.dart';
 import 'placeholders.dart';
 import 'theme.dart';
+
+// The Unicode Bidi_Control property. Show these characters without applying
+// them to the surrounding command or dropping them from the review.
+final _bidiControls = RegExp(r'[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]');
+
+/// A selectable, copyable representation for reviewing a command.
+String visiblePromptCommand(String command) =>
+    command.replaceAllMapped(_bidiControls, (match) {
+      final hex = match[0]!.codeUnitAt(0).toRadixString(16).padLeft(4, '0');
+      return '⟦U+${hex.toUpperCase()}⟧';
+    });
 
 /// What a waiting card asks for: a permission (lantern), a question
 /// (moss) or a failure to deal with (error).
@@ -34,7 +46,7 @@ class PromptCard extends StatelessWidget {
   /// question with its choices).
   final Widget? body;
 
-  /// The exact command, shown as code the user can select and copy.
+  /// The server's command. Hidden direction controls are shown explicitly.
   final String? command;
 
   /// The main answers, side by side; the last one is the suggested one.
@@ -43,16 +55,46 @@ class PromptCard extends StatelessWidget {
   /// Quieter answers under the main ones ("allow for this chat").
   final List<Widget> secondary;
 
+  Future<void> _showFullCommand(
+    BuildContext context,
+    String command,
+    TextStyle? style,
+  ) => showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      scrollable: true,
+      title: Text(Strings.of(context).approvalFullCommand),
+      content: SelectableText(
+        command,
+        textDirection: TextDirection.ltr,
+        style: style,
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(MaterialLocalizations.of(context).closeButtonLabel),
+        ),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final strings = Strings.of(context);
     final (badgeBg, badgeFg) = switch (tone) {
       PromptTone.approval => (cs.tertiaryContainer, cs.onTertiaryContainer),
       PromptTone.question => (cs.primaryContainer, cs.onPrimaryContainer),
       PromptTone.problem => (cs.errorContainer, cs.onErrorContainer),
     };
-    final cmd = command;
+    final original = command;
+    final cmd = original == null ? null : visiblePromptCommand(original);
+    final codeStyle = theme.textTheme.bodySmall?.copyWith(
+      fontFamily: HobsTheme.monoFamily,
+      height: 1.45,
+      color: cs.onSurface,
+    );
     return AppearIn(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
@@ -117,6 +159,10 @@ class PromptCard extends StatelessWidget {
                   if (body != null) ...[const SizedBox(height: 12), body!],
                   if (cmd != null && cmd.isNotEmpty) ...[
                     const SizedBox(height: 12),
+                    if (cmd != original) ...[
+                      Text(strings.approvalCommandHiddenCharacters),
+                      const SizedBox(height: 8),
+                    ],
                     Container(
                       padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
                       decoration: BoxDecoration(
@@ -131,11 +177,8 @@ class PromptCard extends StatelessWidget {
                               cmd,
                               maxLines: 8,
                               minLines: 1,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                fontFamily: HobsTheme.monoFamily,
-                                height: 1.45,
-                                color: cs.onSurface,
-                              ),
+                              textDirection: TextDirection.ltr,
+                              style: codeStyle,
                             ),
                           ),
                           IconButton(
@@ -149,6 +192,14 @@ class PromptCard extends StatelessWidget {
                             icon: const Icon(Icons.copy_outlined),
                           ),
                         ],
+                      ),
+                    ),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton(
+                        onPressed: () =>
+                            _showFullCommand(context, cmd, codeStyle),
+                        child: Text(strings.approvalShowFullCommand),
                       ),
                     ),
                   ],
