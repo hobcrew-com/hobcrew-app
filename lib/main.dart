@@ -33,10 +33,8 @@ void main() {
     ], await rootBundle.loadString('assets/fonts/OFL.txt'));
   });
   final binding = WidgetsFlutterBinding.ensureInitialized();
-  // Pairing links: https://hobcrew.com/pair opens the app on a phone
-  // (App Links, Universal Links). A Mac has no camera pointed at the screen:
-  // the crew page opens the app there with a hobcrew:// link instead of a QR
-  // code.
+  // Verified pairing links open the app on a phone. Android also accepts the
+  // browser's package-targeted intent. On Mac, pairing starts inside the app.
   final appLinks =
       defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS ||
@@ -100,7 +98,10 @@ class _HobsAppState extends State<HobsApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _app = context.read<AppState>()..addListener(_schedulePairing);
     _links = widget.pairingLinks?.listen((uri) {
-      final link = MobilePairingLink.tryParse(uri);
+      final link = MobilePairingLink.tryParse(
+        uri,
+        allowAndroidIntent: defaultTargetPlatform == TargetPlatform.android,
+      );
       if (link == null || link.token == _openedPairingToken) return;
       _pendingPairing = link;
       _schedulePairing();

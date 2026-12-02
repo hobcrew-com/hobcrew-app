@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -151,6 +152,10 @@ void main() {
         await tester.pump();
       }
 
+      links.add(Uri.parse('hobcrew://pair/$firstToken'));
+      await tester.pumpAndSettle();
+      final isAndroid = defaultTargetPlatform == TargetPlatform.android;
+      expect(requests, isAndroid ? [firstToken] : isEmpty);
       await open(firstToken);
       await tester.pumpAndSettle();
       expect(app.loginStarted, isFalse);
@@ -184,6 +189,7 @@ void main() {
     },
     variant: const TargetPlatformVariant({
       TargetPlatform.android,
+      TargetPlatform.iOS,
       TargetPlatform.macOS,
     }),
   );

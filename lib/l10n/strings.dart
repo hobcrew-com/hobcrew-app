@@ -116,6 +116,15 @@ abstract class Strings {
   String get signInInterrupted;
   String get mobilePairingUnavailable;
   String get mobilePairingSignInFailed;
+  String get desktopPairingTitle;
+  String get desktopPairingInstructions;
+  String get desktopPairingCopyCode;
+  String get desktopPairingCopyFailed;
+  String get desktopPairingOpenWebsite;
+  String get desktopPairingVerificationCode;
+  String get desktopPairingCheck;
+  String get desktopPairingPending;
+  String get desktopPairingCheckFailed;
   String get scanTitle;
   String get scanInstruction;
   String get scanNotPairing;
