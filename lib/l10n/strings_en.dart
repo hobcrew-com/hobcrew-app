@@ -556,6 +556,10 @@ class StringsEn extends Strings {
   @override
   String get linkOpenFailed => 'Could not open the link.';
   @override
+  String loadRemoteImageFrom(String source) => 'Load image from $source';
+  @override
+  String get remoteImageLoadFailed => 'Could not load the image.';
+  @override
   String get shareTitle => 'Send to a Hob';
   @override
   String shareSummary(int count) => count == 1
