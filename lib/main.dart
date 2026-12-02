@@ -87,6 +87,8 @@ class _HobsAppState extends State<HobsApp> with WidgetsBindingObserver {
   final _navigator = GlobalKey<NavigatorState>();
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   late final AppState _app;
+  late AuthPhase _lastPhase;
+  bool _resettingRoutes = false;
   StreamSubscription<Uri>? _links;
   MobilePairingLink? _pendingPairing;
   String? _openedPairingToken;
@@ -97,7 +99,9 @@ class _HobsAppState extends State<HobsApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _app = context.read<AppState>()..addListener(_schedulePairing);
+    _app = context.read<AppState>();
+    _lastPhase = _app.phase;
+    _app.addListener(_onAppChanged);
     _links = widget.pairingLinks?.listen((uri) {
       final link = MobilePairingLink.tryParse(uri);
       if (link == null || link.token == _openedPairingToken) return;
@@ -109,14 +113,52 @@ class _HobsAppState extends State<HobsApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _app.removeListener(_schedulePairing);
+    _app.removeListener(_onAppChanged);
     unawaited(_links?.cancel());
     super.dispose();
   }
 
+  void _onAppChanged() {
+    final phase = _app.phase;
+    final leftSession =
+        _lastPhase == AuthPhase.signedIn && phase != AuthPhase.signedIn;
+    _lastPhase = phase;
+    if (leftSession && !_resettingRoutes) {
+      // Hide the old routes on the first frame, even when logout is still
+      // waiting for the server or a previous route is animating out.
+      setState(() => _resettingRoutes = true);
+      WidgetsBinding.instance.addPostFrameCallback(_replaceAuthRoutes);
+    }
+    _schedulePairing();
+  }
+
+  void _replaceAuthRoutes(Duration _) {
+    if (!mounted) return;
+    final navigator = _navigator.currentState;
+    if (navigator != null) {
+      // Keep the navigator alive so removed dialogs and other routes can
+      // resolve their result futures. A biometric unlock never resets it.
+      unawaited(
+        navigator.pushAndRemoveUntil<void>(
+          PageRouteBuilder<void>(
+            settings: const RouteSettings(name: Navigator.defaultRouteName),
+            transitionDuration: Duration.zero,
+            reverseTransitionDuration: Duration.zero,
+            pageBuilder: (_, _, _) => const _AuthHome(),
+          ),
+          (_) => false,
+        ),
+      );
+    }
+    setState(() => _resettingRoutes = false);
+    _schedulePairing();
+  }
+
   void _schedulePairing() {
-    if (_pendingPairing == null || _pairing) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _openPairing());
+    if (_pendingPairing == null || _pairing || _resettingRoutes) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_resettingRoutes) _openPairing();
+    });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
@@ -224,11 +266,12 @@ class _HobsAppState extends State<HobsApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final phase = context.select<AppState, AuthPhase>((s) => s.phase);
     final language = context.select<AppState, String?>((s) => s.languageCode);
     final locked = context.select<AppState, bool>(
       (s) => s.locked && s.phase == AuthPhase.signedIn,
     );
+    final resettingRoutes = _resettingRoutes;
+    final obscured = locked || resettingRoutes;
     return MaterialApp(
       title: 'HobCrew',
       navigatorKey: _navigator,
@@ -251,12 +294,12 @@ class _HobsAppState extends State<HobsApp> with WidgetsBindingObserver {
           fit: StackFit.expand,
           children: [
             ExcludeFocus(
-              excluding: locked,
+              excluding: obscured,
               child: ExcludeSemantics(
-                excluding: locked,
+                excluding: obscured,
                 child: Column(
                   children: [
-                    if (_showPairingProgress && !locked)
+                    if (_showPairingProgress && !obscured)
                       Material(
                         color: Theme.of(context).colorScheme.surfaceContainer,
                         child: SafeArea(
@@ -276,20 +319,35 @@ class _HobsAppState extends State<HobsApp> with WidgetsBindingObserver {
                           ),
                         ),
                       ),
-                    Expanded(child: child ?? const SizedBox.shrink()),
+                    Expanded(
+                      child: Offstage(offstage: resettingRoutes, child: child),
+                    ),
                   ],
                 ),
               ),
             ),
-            if (locked) const LockScreen(),
+            if (resettingRoutes)
+              const SplashScreen()
+            else if (locked)
+              const LockScreen(),
           ],
         ),
       ),
-      home: switch (phase) {
-        AuthPhase.loading => const SplashScreen(),
-        AuthPhase.signedOut => const LoginScreen(),
-        AuthPhase.signedIn => const HobsScreen(),
-      },
+      home: const _AuthHome(),
     );
+  }
+}
+
+class _AuthHome extends StatelessWidget {
+  const _AuthHome();
+
+  @override
+  Widget build(BuildContext context) {
+    final phase = context.select<AppState, AuthPhase>((s) => s.phase);
+    return switch (phase) {
+      AuthPhase.loading => const SplashScreen(),
+      AuthPhase.signedOut => const LoginScreen(),
+      AuthPhase.signedIn => const HobsScreen(),
+    };
   }
 }
