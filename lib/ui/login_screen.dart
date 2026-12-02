@@ -47,6 +47,7 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _choosing = false;
 
   bool get _canScan => widget.scanPairingCode != null || LoginScreen.canScan;
+  bool get _canChoose => _canScan || DesktopPairingButton.isSupported;
 
   /// The account being signed in from the list.
   String? _opening;
@@ -62,7 +63,7 @@ class _LoginScreenState extends State<LoginScreen> {
     if (app.authError != null) _error = () => app.authError;
     // A failed sign-in says why next to the form it came from.
     _picking = app.accounts.isNotEmpty && app.authError == null;
-    _choosing = !_picking && app.authError == null && _canScan;
+    _choosing = !_picking && app.authError == null && _canChoose;
   }
 
   void _fillFrom(AppState app) {
@@ -117,7 +118,7 @@ class _LoginScreenState extends State<LoginScreen> {
   void _otherServer() {
     setState(() {
       _picking = false;
-      _choosing = _canScan;
+      _choosing = _canChoose;
       _error = null;
       _server.text = 'https://';
       _user.clear();
@@ -274,14 +275,6 @@ class _LoginScreenState extends State<LoginScreen> {
         icon: const Icon(Icons.add),
         label: Text(s.otherServer),
       ),
-      if (DesktopPairingButton.isSupported) ...[
-        const SizedBox(height: 8),
-        DesktopPairingButton(
-          onPressed: _opening == null
-              ? () => _pair(DesktopPairingDialog.open)
-              : null,
-        ),
-      ],
     ];
   }
 
@@ -305,12 +298,17 @@ class _LoginScreenState extends State<LoginScreen> {
             label: Text(s.savedAccounts),
           ),
         ),
-      FilledButton.icon(
-        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-        onPressed: _busy ? null : _scan,
-        icon: const Icon(Icons.qr_code_scanner),
-        label: Text(s.scanQr),
-      ),
+      if (DesktopPairingButton.isSupported)
+        DesktopPairingButton(
+          onPressed: _busy ? null : () => _pair(DesktopPairingDialog.open),
+        )
+      else
+        FilledButton.icon(
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+          onPressed: _busy ? null : _scan,
+          icon: const Icon(Icons.qr_code_scanner),
+          label: Text(s.scanQr),
+        ),
       const SizedBox(height: 12),
       OutlinedButton.icon(
         style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
@@ -321,7 +319,11 @@ class _LoginScreenState extends State<LoginScreen> {
                 _error = null;
               }),
         icon: const Icon(Icons.keyboard_outlined),
-        label: Text(s.enterManually),
+        label: Text(
+          DesktopPairingButton.isSupported
+              ? s.signInWithPassword
+              : s.enterManually,
+        ),
       ),
       if (error != null) ...[const SizedBox(height: 12), FormErrorBox(error)],
       const SizedBox(height: 24),
@@ -425,14 +427,14 @@ class _LoginScreenState extends State<LoginScreen> {
                     else ...[
                       // Back to the choice of scanning, or to the saved
                       // accounts where there is no scanner.
-                      if (_canScan || app.accounts.isNotEmpty)
+                      if (_canChoose || app.accounts.isNotEmpty)
                         Align(
                           alignment: AlignmentDirectional.centerStart,
                           child: TextButton.icon(
                             onPressed: _busy
                                 ? null
                                 : () => setState(() {
-                                    if (_canScan) {
+                                    if (_canChoose) {
                                       _choosing = true;
                                     } else {
                                       _picking = true;
@@ -440,17 +442,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                     _error = null;
                                   }),
                             icon: const Icon(Icons.arrow_back),
-                            label: Text(_canScan ? s.back : s.savedAccounts),
+                            label: Text(_canChoose ? s.back : s.savedAccounts),
                           ),
                         ),
-                      if (DesktopPairingButton.isSupported) ...[
-                        DesktopPairingButton(
-                          onPressed: _busy
-                              ? null
-                              : () => _pair(DesktopPairingDialog.open),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
                       TextFormField(
                         controller: _server,
                         decoration: field(s.serverLabel, Icons.dns_outlined),
@@ -539,7 +533,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ],
                       // With a scanner the demo is offered on the choice
                       // before the form.
-                      if (!_canScan) ...[
+                      if (!_canChoose) ...[
                         const SizedBox(height: 24),
                         _demoButton(s),
                       ],

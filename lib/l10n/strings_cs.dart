@@ -150,21 +150,26 @@ class StringsCs extends Strings {
   String get mobilePairingSignInFailed =>
       'Kód prošel, ale přihlášení k posádce se nepodařilo.';
   @override
+  String get desktopPairingStart => 'Spárovat přes HobCrew';
+  @override
   String get desktopPairingTitle => 'Spárovat tento Mac';
   @override
+  String get desktopPairingPasteTitle => 'Vlož párovací kód na web';
+  @override
   String get desktopPairingInstructions =>
-      'Na webu HobCrew otevři svou posádku, zvol Spárovat Mac a vlož kód žádosti. '
-      'Před potvrzením zkontroluj, že se kontrolní kód na webu shoduje s kódem níže.';
+      'Na hobcrew.com otevři detail své posádky a rozbal „Připojit HobCrew na Macu“. Kód níže vlož do pole „Párovací kód z aplikace“.';
   @override
-  String get desktopPairingCopyCode => 'Zkopírovat kód žádosti';
+  String get desktopPairingCopyCode => 'Zkopírovat kód a otevřít web';
   @override
-  String get desktopPairingCopyFailed => 'Kód žádosti označ a zkopíruj ručně.';
-  @override
-  String get desktopPairingOpenWebsite => 'Otevřít web HobCrew';
+  String get desktopPairingCopyFailed =>
+      'Kód se nepodařilo zkopírovat. Označ ho a zkopíruj ručně.';
   @override
   String get desktopPairingVerificationCode => 'Kontrolní kód';
   @override
-  String get desktopPairingCheck => 'Zkontrolovat párování';
+  String get desktopPairingCompare =>
+      'Srovnej tento kód s kontrolním kódem na webu. Pokud se shodují, klikni na webu na „Spárovat Mac“ a pak tady na „Dokončit párování“.';
+  @override
+  String get desktopPairingCheck => 'Dokončit párování';
   @override
   String get desktopPairingPending =>
       'Žádost zatím není potvrzená. Po potvrzení na webu to zkus znovu. '

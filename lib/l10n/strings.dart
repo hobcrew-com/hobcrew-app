@@ -117,12 +117,14 @@ abstract class Strings {
   String get signInInterrupted;
   String get mobilePairingUnavailable;
   String get mobilePairingSignInFailed;
+  String get desktopPairingStart;
   String get desktopPairingTitle;
+  String get desktopPairingPasteTitle;
   String get desktopPairingInstructions;
   String get desktopPairingCopyCode;
   String get desktopPairingCopyFailed;
-  String get desktopPairingOpenWebsite;
   String get desktopPairingVerificationCode;
+  String get desktopPairingCompare;
   String get desktopPairingCheck;
   String get desktopPairingPending;
   String get desktopPairingCheckFailed;

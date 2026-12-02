@@ -146,22 +146,27 @@ class StringsEn extends Strings {
   String get mobilePairingSignInFailed =>
       'The code worked, but the app couldn’t sign in to the crew.';
   @override
+  String get desktopPairingStart => 'Pair via HobCrew';
+  @override
   String get desktopPairingTitle => 'Pair this Mac';
   @override
-  String get desktopPairingInstructions =>
-      'Open your crew on the HobCrew website, choose Pair Mac, and paste the request code. '
-      'Before you approve, make sure the verification code on the website matches the one below.';
+  String get desktopPairingPasteTitle =>
+      'Paste the pairing code on the website';
   @override
-  String get desktopPairingCopyCode => 'Copy request code';
+  String get desktopPairingInstructions =>
+      'On hobcrew.com, open your crew and expand “Connect HobCrew on your Mac”. Paste the code below into “Pairing code from the app”.';
+  @override
+  String get desktopPairingCopyCode => 'Copy code and open website';
   @override
   String get desktopPairingCopyFailed =>
-      'Copy the request code by selecting it.';
-  @override
-  String get desktopPairingOpenWebsite => 'Open HobCrew website';
+      'Couldn’t copy the code. Select the code and copy it manually.';
   @override
   String get desktopPairingVerificationCode => 'Verification code';
   @override
-  String get desktopPairingCheck => 'Check pairing';
+  String get desktopPairingCompare =>
+      'Compare this code with the verification code on the website. If they match, select “Pair Mac” on the website, then “Finish pairing” here.';
+  @override
+  String get desktopPairingCheck => 'Finish pairing';
   @override
   String get desktopPairingPending =>
       'No approved request yet. Check again after you approve it on the website. '

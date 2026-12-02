@@ -15,11 +15,11 @@ class DesktopPairingButton extends StatelessWidget {
   final VoidCallback? onPressed;
 
   @override
-  Widget build(BuildContext context) => OutlinedButton.icon(
-    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+  Widget build(BuildContext context) => FilledButton.icon(
+    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
     onPressed: onPressed,
     icon: const Icon(Icons.laptop_mac),
-    label: Text(Strings.of(context).desktopPairingTitle),
+    label: Text(Strings.of(context).desktopPairingStart),
   );
 }
 
@@ -41,27 +41,44 @@ class _DesktopPairingDialogState extends State<DesktopPairingDialog> {
   String Function(Strings)? _status;
   bool _checking = false;
 
-  Future<void> _copyCode() async {
+  bool _openingWebsite = false;
+
+  Future<void> _copyAndOpenWebsite() async {
+    if (_openingWebsite) return;
+    setState(() {
+      _openingWebsite = true;
+      _status = null;
+    });
+    var copied = false;
     try {
       await Clipboard.setData(ClipboardData(text: _request.requestCode));
-      if (mounted) setState(() => _status = (s) => s.copied);
+      copied = true;
     } on PlatformException {
-      if (mounted) setState(() => _status = (s) => s.desktopPairingCopyFailed);
+      // The code can also be selected and copied manually.
     }
-  }
-
-  Future<void> _openWebsite() async {
+    if (!mounted) return;
+    if (ModalRoute.of(context)?.isCurrent != true) {
+      setState(() => _openingWebsite = false);
+      return;
+    }
+    var opened = false;
     try {
-      if (await launchUrl(
+      opened = await launchUrl(
         DesktopPairingRequest.crewsUrl,
         mode: LaunchMode.externalApplication,
-      )) {
-        return;
-      }
+      );
     } on PlatformException {
-      // The visitor can still open the site in their browser.
+      // The website is also named in the instructions.
     }
-    if (mounted) setState(() => _status = (s) => s.linkOpenFailed);
+    if (!mounted) return;
+    setState(() {
+      _openingWebsite = false;
+      _status = (s) => !copied
+          ? s.desktopPairingCopyFailed
+          : opened
+          ? s.copied
+          : s.linkOpenFailed;
+    });
   }
 
   Future<void> _check() async {
@@ -109,35 +126,44 @@ class _DesktopPairingDialogState extends State<DesktopPairingDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Semantics(
+              header: true,
+              child: Text(
+                s.desktopPairingPasteTitle,
+                style: textTheme.titleSmall,
+              ),
+            ),
+            const SizedBox(height: 4),
             Text(s.desktopPairingInstructions),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             SelectableText(
               _request.requestCode,
               textDirection: TextDirection.ltr,
               style: codeStyle,
             ),
-            Wrap(
-              spacing: 8,
-              children: [
-                TextButton.icon(
-                  onPressed: _copyCode,
-                  icon: const Icon(Icons.content_copy),
-                  label: Text(s.desktopPairingCopyCode),
-                ),
-                TextButton.icon(
-                  onPressed: _openWebsite,
-                  icon: const Icon(Icons.open_in_new),
-                  label: Text(s.desktopPairingOpenWebsite),
-                ),
-              ],
+            FilledButton.icon(
+              onPressed: _openingWebsite || _checking
+                  ? null
+                  : _copyAndOpenWebsite,
+              icon: const Icon(Icons.open_in_new),
+              label: Text(s.desktopPairingCopyCode),
             ),
-            const SizedBox(height: 8),
-            Text(s.desktopPairingVerificationCode),
-            SelectableText(
+            const Divider(height: 24),
+            Semantics(
+              header: true,
+              child: Text(
+                s.desktopPairingVerificationCode,
+                style: textTheme.titleSmall,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
               _request.verificationCode,
               textDirection: TextDirection.ltr,
               style: codeStyle,
             ),
+            const SizedBox(height: 6),
+            Text(s.desktopPairingCompare),
             if (status != null) ...[
               const SizedBox(height: 12),
               Semantics(liveRegion: true, child: Text(status)),
@@ -150,8 +176,8 @@ class _DesktopPairingDialogState extends State<DesktopPairingDialog> {
           onPressed: () => Navigator.pop(context),
           child: Text(s.cancel),
         ),
-        FilledButton(
-          onPressed: _checking ? null : _check,
+        FilledButton.tonal(
+          onPressed: _checking || _openingWebsite ? null : _check,
           child: Text(_checking ? s.connecting : s.desktopPairingCheck),
         ),
       ],

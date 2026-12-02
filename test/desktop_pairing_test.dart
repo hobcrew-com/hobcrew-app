@@ -11,6 +11,7 @@ import 'package:hobs/state/app_state.dart';
 import 'package:hobs/state/pairing.dart';
 import 'package:hobs/ui/accounts_ui.dart';
 import 'package:hobs/ui/login_screen.dart';
+import 'package:hobs/ui/theme.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -120,11 +121,22 @@ void main() {
 
   for (final addingServer in [false, true]) {
     testWidgets(
-      'Mac pairing starts alongside manual sign-in (adding server: $addingServer)',
+      'Mac offers pairing and password as separate paths (adding server: $addingServer)',
       (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(520, 540);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
         SharedPreferences.setMockInitialValues({});
         final clipboard =
             TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        const launcher = MethodChannel('plugins.flutter.io/url_launcher');
+        final opened = <String>[];
+        clipboard.setMockMethodCallHandler(launcher, (call) async {
+          opened.add((call.arguments as Map)['url'] as String);
+          return true;
+        });
+        addTearDown(() => clipboard.setMockMethodCallHandler(launcher, null));
         String? copied;
         clipboard.setMockMethodCallHandler(SystemChannels.platform, (
           call,
@@ -145,6 +157,9 @@ void main() {
           ChangeNotifierProvider.value(
             value: app,
             child: MaterialApp(
+              theme: addingServer
+                  ? HobsTheme.darkTheme()
+                  : HobsTheme.lightTheme(),
               home: addingServer
                   ? const AddServerScreen()
                   : const LoginScreen(),
@@ -152,24 +167,32 @@ void main() {
           ),
         );
         final s = Strings.current;
-        expect(find.byType(TextFormField), findsWidgets);
-        await tester.tap(find.text(s.desktopPairingTitle));
+        expect(find.text(s.serverLabel), findsNothing);
+        await tester.tap(find.text(s.signInWithPassword));
         await tester.pumpAndSettle();
-        final codes = tester
-            .widgetList<SelectableText>(
-              find.descendant(
-                of: find.byType(AlertDialog),
-                matching: find.byType(SelectableText),
-              ),
-            )
-            .map((widget) => widget.data!)
-            .toList();
-        expect(codes, hasLength(2));
-        expect(codes.first, matches(r'^[0-9a-f]{64}$'));
-        expect(codes.last.replaceAll('-', ''), codes.first.substring(48));
+        expect(find.text(s.serverLabel), findsOneWidget);
+        expect(find.text(s.desktopPairingStart), findsNothing);
+        await tester.ensureVisible(find.text(s.back));
+        await tester.tap(find.text(s.back));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(s.desktopPairingStart));
+        await tester.pumpAndSettle();
+        expect(find.text(s.desktopPairingPasteTitle), findsOneWidget);
+        expect(find.text(s.desktopPairingVerificationCode), findsOneWidget);
+        final code = tester
+            .widget<SelectableText>(find.byType(SelectableText))
+            .data!;
+        expect(code, matches(r'^[0-9a-f]{64}$'));
+        final comparison = code
+            .substring(48)
+            .replaceAllMapped(RegExp(r'.{4}(?!$)'), (part) => '${part[0]}-');
+        expect(find.text(comparison), findsOneWidget);
+        await tester.ensureVisible(find.text(s.desktopPairingCopyCode));
         await tester.tap(find.text(s.desktopPairingCopyCode));
-        await tester.pump();
-        expect(copied, codes.first);
+        await tester.pumpAndSettle();
+        expect(copied, code);
+        expect(opened, [DesktopPairingRequest.crewsUrl.toString()]);
+        expect(opened.single, isNot(contains(code)));
         await tester.tap(find.text(s.cancel));
         await tester.pumpAndSettle();
         expect(find.byType(AlertDialog), findsNothing);
@@ -203,7 +226,7 @@ void main() {
         );
         final s = Strings.current;
         Future<HttpRequest> startCheck() async {
-          await tester.tap(find.text(s.desktopPairingTitle));
+          await tester.tap(find.text(s.desktopPairingStart));
           await tester.pumpAndSettle();
           final check = tester.widget<FilledButton>(
             find.widgetWithText(FilledButton, s.desktopPairingCheck),
