@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/painting.dart' show debugNetworkImageHttpClientProvider;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobs/l10n/strings.dart';
 import 'package:hobs/ui/message_links.dart';
