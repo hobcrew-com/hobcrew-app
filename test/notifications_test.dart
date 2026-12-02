@@ -233,9 +233,79 @@ void main() {
       app.openChatFromNotification('hob:cto#once#$ref');
       expect(chat.approval, isNull, reason: 'answered from the notification');
       await waitFor(() => !chat.busy);
+      expect(
+        server.calls.where((call) => call['method'] == 'approval.respond'),
+        hasLength(1),
+      );
       app.dispose();
     },
   );
+
+  test('biometric protection keeps notification approvals in the app', () async {
+    server
+      ..canonical = true
+      ..askApproval = true;
+    final app = await signedIn(lock: true);
+    addTearDown(app.dispose);
+    await app.unlock();
+    final chat = await openChat(app);
+    app.relockAfter = Duration.zero;
+    app.onAppHidden();
+    expect(app.locked, isFalse, reason: 'the lock screen updates on resume');
+
+    unawaited(chat.send('Review this request'));
+    await waitFor(() => chat.approval != null);
+    await waitFor(() => notifier.shown.isNotEmpty);
+    expect(notifier.approvals.single, isNull);
+    expect(notifier.shown.single.blocking, isTrue);
+
+    final approvalCalls = server.calls.where(
+      (call) => call['method'] == 'approval.respond',
+    );
+    // A previous notification can still deliver a button action before resume.
+    notifier.tap('hob:cto#once#${chat.approvalRef}');
+    await waitFor(() => app.pendingChat == 'cto');
+    expect(chat.approval, isNotNull);
+    expect(approvalCalls, isEmpty);
+
+    app.onAppResumed();
+    expect(app.locked, isTrue);
+    expect(app.takePendingChat(), isNull);
+    await app.unlock();
+    expect(app.takePendingChat()?.name, 'cto');
+
+    chat.answerApproval('once');
+    await waitFor(() => !chat.busy);
+    expect(approvalCalls, hasLength(1));
+  });
+
+  test('a notification action cannot approve while signing out', () async {
+    server
+      ..canonical = true
+      ..askApproval = true;
+    final app = await signedIn();
+    addTearDown(app.dispose);
+    final chat = await openChat(app);
+    app.onAppHidden();
+
+    unawaited(chat.send('Review this request'));
+    await waitFor(() => chat.approval != null);
+    await waitFor(() => notifier.shown.isNotEmpty);
+    final ref = notifier.approvals.single;
+    expect(ref, isNotNull);
+
+    final logout = app.logout();
+    expect(app.phase, AuthPhase.loading);
+    app.openChatFromNotification('hob:cto#once#$ref');
+    expect(chat.approval, isNotNull);
+    await logout;
+
+    expect(
+      server.calls.where((call) => call['method'] == 'approval.respond'),
+      isEmpty,
+    );
+    expect(app.takePendingChat(), isNull);
+  });
 
   test('legacy approval server request notifies and keeps iOS time for the '
       'running turn', () async {
