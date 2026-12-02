@@ -795,6 +795,8 @@ class AppState extends ChangeNotifier {
     http?.onCookiesChanged = null;
     loadingHobs = false;
     _loadingGroups = false;
+    openHob = null;
+    openGroup = null;
     unawaited(_backgroundTime.end());
     _rosterTimer?.cancel();
     _rosterTimer = null;

@@ -16,6 +16,10 @@ class FakeHermesServer {
   /// Successful password sign-ins.
   int passwordLogins = 0;
 
+  /// Lets tests hold the server sign-out open while checking the client UI.
+  Completer<void>? holdLogout;
+  int logoutRequests = 0;
+
   /// Speak the canonical session-authority dialect (gateway Webapp): strict
   /// params, prompts as events, generation-fenced controls.
   bool canonical = false;
@@ -485,6 +489,11 @@ class FakeHermesServer {
     }
     if (!_authed(r)) {
       return _json(r, 401, {'error': 'unauthenticated', 'reason': 'no_cookie'});
+    }
+    if (path == '/auth/logout' && r.method == 'POST') {
+      logoutRequests++;
+      await holdLogout?.future;
+      return _json(r, 200, {'ok': true});
     }
     final profile = r.uri.queryParameters['profile'] ?? 'default';
     final home = '/srv/hermes/profiles/$profile';
