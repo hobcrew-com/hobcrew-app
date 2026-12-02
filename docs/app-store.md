@@ -82,9 +82,13 @@ without a prompt.
 `https://hobcrew.com/pair#<code>` opens the app as a Universal Link: the app
 has the `applinks:hobcrew.com` associated domain, and the HobCrew web serves
 `/.well-known/apple-app-site-association` for
-`WHD54925U2.com.hobcrew.app` with the path `/pair`. The `hobcrew://pair/<code>`
-scheme works too. `FlutterDeepLinkingEnabled` is off so the links reach
-`app_links` and not Flutter's router (the same as on Android).
+`WHD54925U2.com.hobcrew.app` with the path `/pair`.
+`FlutterDeepLinkingEnabled` is off so the links reach `app_links`.
+
+On macOS, choose **Pair this Mac** in the app. Copy its request code and paste
+it on the crew page under **Pair Mac**. Match the verification codes on the
+website and in the app before approving. Then return to the Mac app, check the
+pairing and confirm the crew address before signing in.
 
 ## Listing
 

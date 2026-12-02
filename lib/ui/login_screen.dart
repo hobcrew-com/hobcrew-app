@@ -7,6 +7,7 @@ import '../state/biometrics.dart';
 import '../state/credentials_store.dart';
 import '../state/pairing.dart';
 import 'accounts_ui.dart';
+import 'desktop_pairing.dart';
 import 'lock_screen.dart';
 import 'pair_scan_screen.dart';
 import 'pairing_confirmation.dart';
@@ -157,16 +158,19 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  /// Scans the server's pairing code and signs in with what it carries.
-  Future<void> _scan() async {
+  Future<void> _scan() => _pair(widget.scanPairingCode ?? PairScanScreen.open);
+
+  Future<void> _pair(
+    Future<PairingCode?> Function(BuildContext) resolve,
+  ) async {
     final confirmation = PairingConfirmation(context.read<AppState>());
-    final scan = widget.scanPairingCode ?? PairScanScreen.open;
-    final code = await scan(context);
+    final code = await resolve(context);
     if (code == null || !mounted) return;
     if (!await confirmation.confirm(context, code) || !mounted) return;
     // The filled form, so a refused sign-in says why next to what the code
     // carried.
     setState(() {
+      _picking = false;
       _choosing = false;
       _server.text = code.serverUrl;
       _user.text = code.username;
@@ -270,6 +274,14 @@ class _LoginScreenState extends State<LoginScreen> {
         icon: const Icon(Icons.add),
         label: Text(s.otherServer),
       ),
+      if (DesktopPairingButton.isSupported) ...[
+        const SizedBox(height: 8),
+        DesktopPairingButton(
+          onPressed: _opening == null
+              ? () => _pair(DesktopPairingDialog.open)
+              : null,
+        ),
+      ],
     ];
   }
 
@@ -431,6 +443,14 @@ class _LoginScreenState extends State<LoginScreen> {
                             label: Text(_canScan ? s.back : s.savedAccounts),
                           ),
                         ),
+                      if (DesktopPairingButton.isSupported) ...[
+                        DesktopPairingButton(
+                          onPressed: _busy
+                              ? null
+                              : () => _pair(DesktopPairingDialog.open),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
                       TextFormField(
                         controller: _server,
                         decoration: field(s.serverLabel, Icons.dns_outlined),

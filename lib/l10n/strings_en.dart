@@ -146,6 +146,29 @@ class StringsEn extends Strings {
   String get mobilePairingSignInFailed =>
       'The code worked, but the app couldn’t sign in to the crew.';
   @override
+  String get desktopPairingTitle => 'Pair this Mac';
+  @override
+  String get desktopPairingInstructions =>
+      'Open your crew on the HobCrew website, choose Pair Mac, and paste the request code. '
+      'Before you approve, make sure the verification code on the website matches the one below.';
+  @override
+  String get desktopPairingCopyCode => 'Copy request code';
+  @override
+  String get desktopPairingCopyFailed =>
+      'Copy the request code by selecting it.';
+  @override
+  String get desktopPairingOpenWebsite => 'Open HobCrew website';
+  @override
+  String get desktopPairingVerificationCode => 'Verification code';
+  @override
+  String get desktopPairingCheck => 'Check pairing';
+  @override
+  String get desktopPairingPending =>
+      'No approved request yet. Check again after you approve it on the website. '
+      'If it expired, close this window and start again.';
+  @override
+  String get desktopPairingCheckFailed => 'Couldn’t check pairing. Try again.';
+  @override
   String get scanTitle => 'Scan the QR code';
   @override
   String get scanInstruction =>

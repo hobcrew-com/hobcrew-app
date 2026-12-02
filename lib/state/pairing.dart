@@ -1,4 +1,7 @@
 import 'dart:convert';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart';
 
 import '../api/hermes_http.dart';
 import '../api/server_address.dart';
@@ -114,7 +117,10 @@ class MobilePairingLink {
 
   final String token;
 
-  static MobilePairingLink? tryParse(Uri uri) {
+  static MobilePairingLink? tryParse(
+    Uri uri, {
+    bool allowAndroidIntent = false,
+  }) {
     if (uri.userInfo.isNotEmpty || uri.hasQuery) return null;
     String? token;
     if (uri.scheme == _origin.scheme &&
@@ -122,7 +128,8 @@ class MobilePairingLink {
         uri.port == _origin.port &&
         uri.path == '/pair') {
       token = uri.fragment;
-    } else if (uri.scheme == 'hobcrew' &&
+    } else if (allowAndroidIntent &&
+        uri.scheme == 'hobcrew' &&
         uri.host == 'pair' &&
         !uri.hasPort &&
         !uri.hasFragment &&
@@ -141,28 +148,89 @@ class MobilePairingLink {
       final response = await http.postJson('/api/mobile-pairing/redeem', {
         'token': token,
       });
-      final result = PairingCode.parse(jsonEncode(response));
-      final server = Uri.parse(result.serverUrl);
-      if (server.scheme != 'https' ||
-          !server.host.endsWith('.$_crewDomain') ||
-          server.userInfo.isNotEmpty ||
-          server.port != 443 ||
-          !(server.path.isEmpty || server.path == '/') ||
-          server.hasQuery ||
-          server.hasFragment) {
-        throw const PairingException(PairingFailure.unavailable);
-      }
-      return PairingCode(
-        serverUrl: result.serverUrl,
-        username: result.username,
-        password: result.password,
-        crewName: result.crewName,
-        fromHobCrewLink: true,
-      );
+      return _parseHostedPairing(response);
     } catch (_) {
       throw const PairingException(PairingFailure.unavailable);
     } finally {
       http?.close();
     }
   }
+}
+
+/// A request started on this Mac. Only the hash is shown to the user or web
+/// page. The verifier stays in memory and travels only to the exchange API.
+class DesktopPairingRequest {
+  DesktopPairingRequest() : _verifier = _newVerifier();
+
+  static String _newVerifier() {
+    final random = Random.secure();
+    return base64Url
+        .encode(List.generate(32, (_) => random.nextInt(256)))
+        .replaceAll('=', '');
+  }
+
+  final String _verifier;
+  late final String requestCode = sha256
+      .convert(utf8.encode(_verifier))
+      .toString();
+
+  String get verificationCode => [
+    for (
+      var start = requestCode.length - 16;
+      start < requestCode.length;
+      start += 4
+    )
+      requestCode.substring(start, start + 4),
+  ].join('-');
+
+  static Uri get crewsUrl {
+    final origin = MobilePairingLink._origin;
+    return Uri(
+      scheme: origin.scheme,
+      host: origin.host,
+      port: origin.port,
+      path: '/crews',
+    );
+  }
+
+  /// An unapproved or expired request can be checked again after the user
+  /// confirms it in the browser. The server only releases credentials once.
+  Future<PairingCode?> check() async {
+    HermesHttp? http;
+    try {
+      http = HermesHttp(baseUrl: MobilePairingLink._origin);
+      final response = await http.postJson('/api/mobile-pairing/redeem', {
+        'desktopVerifier': _verifier,
+      });
+      return _parseHostedPairing(response);
+    } on HermesHttpException catch (error) {
+      if (error.statusCode == 410) return null;
+      throw const PairingException(PairingFailure.unavailable);
+    } catch (_) {
+      throw const PairingException(PairingFailure.unavailable);
+    } finally {
+      http?.close();
+    }
+  }
+}
+
+PairingCode _parseHostedPairing(Object? response) {
+  final result = PairingCode.parse(jsonEncode(response));
+  final server = Uri.parse(result.serverUrl);
+  if (server.scheme != 'https' ||
+      !server.host.endsWith('.${MobilePairingLink._crewDomain}') ||
+      server.userInfo.isNotEmpty ||
+      server.port != 443 ||
+      !(server.path.isEmpty || server.path == '/') ||
+      server.hasQuery ||
+      server.hasFragment) {
+    throw const PairingException(PairingFailure.unavailable);
+  }
+  return PairingCode(
+    serverUrl: result.serverUrl,
+    username: result.username,
+    password: result.password,
+    crewName: result.crewName,
+    fromHobCrewLink: true,
+  );
 }

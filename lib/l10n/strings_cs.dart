@@ -150,6 +150,29 @@ class StringsCs extends Strings {
   String get mobilePairingSignInFailed =>
       'Kód prošel, ale přihlášení k posádce se nepodařilo.';
   @override
+  String get desktopPairingTitle => 'Spárovat tento Mac';
+  @override
+  String get desktopPairingInstructions =>
+      'Na webu HobCrew otevři svou posádku, zvol Spárovat Mac a vlož kód žádosti. '
+      'Před potvrzením zkontroluj, že se kontrolní kód na webu shoduje s kódem níže.';
+  @override
+  String get desktopPairingCopyCode => 'Zkopírovat kód žádosti';
+  @override
+  String get desktopPairingCopyFailed => 'Kód žádosti označ a zkopíruj ručně.';
+  @override
+  String get desktopPairingOpenWebsite => 'Otevřít web HobCrew';
+  @override
+  String get desktopPairingVerificationCode => 'Kontrolní kód';
+  @override
+  String get desktopPairingCheck => 'Zkontrolovat párování';
+  @override
+  String get desktopPairingPending =>
+      'Žádost zatím není potvrzená. Po potvrzení na webu to zkus znovu. '
+      'Pokud vypršela, zavři toto okno a začni znovu.';
+  @override
+  String get desktopPairingCheckFailed =>
+      'Párování se nepodařilo ověřit. Zkus to znovu.';
+  @override
   String get scanTitle => 'Naskenujte QR kód';
   @override
   String get scanInstruction =>

@@ -6,6 +6,7 @@ import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import '../state/credentials_store.dart';
 import '../state/pairing.dart';
+import 'desktop_pairing.dart';
 import 'pair_scan_screen.dart';
 import 'pairing_confirmation.dart';
 import 'sheets.dart';
@@ -328,12 +329,13 @@ class _AddServerScreenState extends State<AddServerScreen> {
     }
   }
 
-  /// Scans the server's pairing code and signs in with what it carries,
-  /// under the name and color already chosen.
-  Future<void> _scan() async {
+  Future<void> _scan() => _pair(widget.scanPairingCode ?? PairScanScreen.open);
+
+  Future<void> _pair(
+    Future<PairingCode?> Function(BuildContext) resolve,
+  ) async {
     final confirmation = PairingConfirmation(context.read<AppState>());
-    final scan = widget.scanPairingCode ?? PairScanScreen.open;
-    final code = await scan(context);
+    final code = await resolve(context);
     if (code == null || !mounted) return;
     if (!await confirmation.confirm(context, code) || !mounted) return;
     // The filled form, so a refused sign-in says why next to what the code
@@ -459,6 +461,14 @@ class _AddServerScreenState extends State<AddServerScreen> {
                         FormErrorBox(error),
                       ],
                     ] else ...[
+                      if (DesktopPairingButton.isSupported) ...[
+                        DesktopPairingButton(
+                          onPressed: _busy
+                              ? null
+                              : () => _pair(DesktopPairingDialog.open),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
                       TextFormField(
                         controller: _server,
                         decoration: accountField(
