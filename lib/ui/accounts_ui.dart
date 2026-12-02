@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../api/server_address.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import '../state/credentials_store.dart';
@@ -21,11 +22,13 @@ String accountLine(ServerAccount a) =>
 String? validateServerUrl(String? value, Strings s) {
   final text = (value ?? '').trim();
   if (text.isEmpty) return s.fieldRequired;
-  final u = Uri.tryParse(text);
-  if (u == null ||
-      !(u.scheme == 'https' || u.scheme == 'http') ||
-      u.host.isEmpty) {
-    return s.serverInvalid;
+  try {
+    parseServerAddress(text);
+  } on ServerAddressProblem catch (problem) {
+    return switch (problem) {
+      ServerAddressProblem.invalid => s.serverInvalid,
+      ServerAddressProblem.insecure => s.serverRequiresHttps,
+    };
   }
   return null;
 }

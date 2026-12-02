@@ -385,9 +385,8 @@ means updating the form and sending it for review.
     None is processed ephemerally: the Hermes server keeps it.
     The QR scanner (1.0.2) reads camera frames on the device and keeps none,
     so it adds nothing here.
-  - Encrypted in transit: No. The app connects to the address the user
-    enters, which may be `http://` (Dart's HTTP client ignores Android's
-    cleartext block); it is encrypted only on `https://`.
+  - Encrypted in transit: Yes. Connections to users' Hermes servers require
+    HTTPS. The bundled demo exchanges only sample data on the device.
   - Accounts: the app does not create accounts. Users sign in with accounts
     created outside the app, "Other": by the operator of their own Hermes
     Agent server.

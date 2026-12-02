@@ -151,6 +151,24 @@ void main() {
     }
   });
 
+  test('rejects a QR code with a remote HTTP server', () {
+    expect(
+      failureOf(
+        code({
+          'v': 1,
+          'url': 'http://crew.example.com',
+          'user': 'u',
+          'password': 'p',
+        }),
+      ),
+      PairingFailure.insecureServer,
+    );
+    expect(
+      validateServerUrl('http://crew.example.com', const StringsCs()),
+      const StringsCs().serverRequiresHttps,
+    );
+  });
+
   test('a newer format asks for an update, whatever else it holds', () {
     expect(
       failureOf(code({'v': 2, 'url': 'https://a.example', 'token': 't'})),
