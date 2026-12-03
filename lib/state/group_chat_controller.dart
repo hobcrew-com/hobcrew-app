@@ -95,6 +95,7 @@ class GroupChatController extends ChangeNotifier {
   /// A message on its way: shown until the log carries it.
   String? pendingText;
   String? _pendingThread;
+  final _queuedThreads = <String>{};
   List<GroupAttachment> pendingAttachments = const [];
   String? sendError;
   ({String id, String text, List<String> attachments})? _lastSubmission;
@@ -123,6 +124,16 @@ class GroupChatController extends ChangeNotifier {
   ConnectionStatus get connection => rpc.status;
   bool get busy => driver?.busy ?? false;
   int get lastSeq => log.isEmpty ? 0 : log.last.seq;
+
+  bool isQueued(GroupEvent message) {
+    final thread = message.threadId;
+    if (thread.isEmpty) return false;
+    final tasks = driver?.activity.where((task) => task.threadId == thread);
+    if (tasks != null && tasks.isNotEmpty) {
+      return tasks.every((task) => task.queued);
+    }
+    return _queuedThreads.contains(thread);
+  }
 
   Map<String, dynamic> _params([Map<String, dynamic>? extra]) => {
     'profile': profile,
@@ -194,6 +205,18 @@ class GroupChatController extends ChangeNotifier {
         if (grew || showingSavedHistory) unawaited(saveHistory?.call(log));
         _savedLog = const [];
       }
+      _queuedThreads.removeWhere(
+        (thread) =>
+            _hasMessage(thread) &&
+            (!busy ||
+                (driver?.activity.any(
+                      (task) => task.threadId == thread && !task.queued,
+                    ) ??
+                    false) ||
+                log.any(
+                  (event) => event.threadId == thread && !event.isUserMessage,
+                )),
+      );
       if (_pendingThread != null && _hasMessage(_pendingThread!)) {
         _clearPending();
       }
@@ -401,6 +424,7 @@ class GroupChatController extends ChangeNotifier {
     pendingText = body;
     pendingAttachments = List.unmodifiable(attachments);
     _pendingThread = eventId;
+    if (busy) _queuedThreads.add(eventId);
     acting = true;
     _notify();
     onSent?.call();
@@ -433,6 +457,7 @@ class GroupChatController extends ChangeNotifier {
     } catch (_) {
       await refresh();
       if (!_hasMessage(eventId)) {
+        _queuedThreads.remove(eventId);
         _clearPending();
         sendError = s.groupSendUnconfirmed;
         return false;

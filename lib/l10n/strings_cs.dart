@@ -550,6 +550,41 @@ class StringsCs extends Strings {
   @override
   String get send => 'Odeslat';
 
+  @override
+  String get queueSend => 'Do fronty';
+
+  @override
+  String get queueSendFull => 'Zařadit do fronty';
+
+  @override
+  String get queueSendHint => 'Bot zprávu vezme po dokončení odpovědi.';
+
+  @override
+  String get sendOptions => 'Možnosti odeslání';
+
+  @override
+  String get queuedMessage => 'Ve frontě';
+
+  @override
+  String get queueUnconfirmed => 'Zařazení zprávy se nepodařilo potvrdit.';
+
+  @override
+  String get steerReply => 'Doplnit aktuální odpověď';
+
+  @override
+  String get steerReplyHint => 'Předat text do rozpracované odpovědi.';
+
+  @override
+  String get steerUnavailable =>
+      'Aktuální odpověď už nelze doplnit. Zkus zprávu zařadit do fronty.';
+
+  @override
+  String get steerUnconfirmed =>
+      'Doplnění se nepodařilo potvrdit. Zkontroluj chat před dalším odesláním.';
+
+  @override
+  String steerAccepted(String text) => 'Doplněno do odpovědi: $text';
+
   // Attachments and sharing
   @override
   String get addAttachment => 'Přidat přílohu';

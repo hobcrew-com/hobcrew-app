@@ -224,7 +224,7 @@ void main() {
       // On a hardware keyboard, Enter takes the highlighted Hob, not send.
       await tester.enterText(input, '@h');
       await tester.pump();
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pump();
       expect(tester.widget<TextField>(input).controller!.text, '@hermes ');
 

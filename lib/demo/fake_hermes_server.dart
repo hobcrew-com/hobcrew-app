@@ -23,6 +23,11 @@ class FakeHermesServer {
   /// Speak the canonical session-authority dialect (gateway Webapp): strict
   /// params, prompts as events, generation-fenced controls.
   bool canonical = false;
+  bool simulateBusyInput = false;
+  final _turnQueues = <String, List<Map<String, dynamic>>>{};
+  final _runningTurns = <String, int>{};
+  final _turnReceipts = <(String, String), Map<String, dynamic>>{};
+  int _nextTurnGeneration = 10;
   final List<Map<String, dynamic>> calls = [];
 
   /// Canonical: runtime session id -> profile whose owner holds the
@@ -32,6 +37,7 @@ class FakeHermesServer {
     'prompt.submit',
     'file.attach',
     'session.interrupt',
+    'session.steer',
     'session.mutate',
     'approval.respond',
     'clarify.respond',
@@ -76,6 +82,7 @@ class FakeHermesServer {
       'queued',
       'attachments',
     },
+    'session.steer': {'profile', 'session_id', 'text', 'execution_generation'},
     'file.attach': {
       'session_id',
       'profile',
@@ -689,6 +696,72 @@ class FakeHermesServer {
           'params': {'type': type, 'session_id': sid, 'payload': ?payload},
         });
 
+    void turnEvent(
+      String type,
+      String stored,
+      Map<String, dynamic> payload, {
+      String? admission,
+      int? generation,
+    }) {
+      for (final entry in _storedOf.entries) {
+        if (entry.value != stored) continue;
+        _sessionSockets[entry.key]?.call({
+          'method': 'event',
+          'params': {
+            'type': type,
+            'session_id': entry.key,
+            'admission_id': ?admission,
+            'execution_generation': ?generation,
+            'payload': payload,
+          },
+        });
+      }
+    }
+
+    void publishQueue(String stored) => turnEvent('session.info', stored, {
+      'pending': _turnQueues[stored] ?? const [],
+      'running': _runningTurns.containsKey(stored),
+    });
+
+    Future<void> drainTurns(String stored) async {
+      final queued = _turnQueues[stored]!;
+      while (queued.isNotEmpty) {
+        final next = queued.removeAt(0);
+        final generation = _runningTurns[stored] = _nextTurnGeneration++;
+        final admission = next['admission_id'] as String;
+        _turnReceipts[(stored, next['input_id'] as String)] = {
+          'admission_id': admission,
+          'status': 'started',
+        };
+        turnEvent(
+          'message.start',
+          stored,
+          {},
+          admission: admission,
+          generation: generation,
+        );
+        publishQueue(stored);
+        await Future<void>.delayed(replyDelay);
+        final interrupted = _runningTurns[stored] != generation;
+        turnEvent(
+          'message.complete',
+          stored,
+          {
+            'status': interrupted ? 'interrupted' : 'complete',
+            if (!interrupted) 'text': replyText,
+          },
+          admission: admission,
+          generation: generation,
+        );
+        _turnReceipts[(stored, next['input_id'] as String)] = {
+          'admission_id': admission,
+          'status': 'terminal',
+        };
+      }
+      _runningTurns.remove(stored);
+      publishQueue(stored);
+    }
+
     send({
       'method': 'event',
       'params': {
@@ -722,6 +795,7 @@ class FakeHermesServer {
         final missing = switch (method) {
           'prompt.submit' => params['submission_id'] == null,
           'session.interrupt' ||
+          'session.steer' ||
           'approval.respond' => params['execution_generation'] == null,
           _ => false,
         };
@@ -762,6 +836,9 @@ class FakeHermesServer {
             'result': {'status': 'resolved', 'prompt_id': params['prompt_id']},
           });
         case 'session.interrupt':
+          if (simulateBusyInput) {
+            _runningTurns[_storedOf[params['session_id']]!] = -1;
+          }
           send({
             'id': id,
             'result': {'status': 'interrupted'},
@@ -1000,14 +1077,22 @@ class FakeHermesServer {
               'session_id': 'rt$sessionCounter',
               'stored_session_id': params['session_id'],
               // A prompt waiting for an answer means the turn is not over.
-              'running': canonical && pendingPrompts.isNotEmpty,
+              'running':
+                  canonical &&
+                  (pendingPrompts.isNotEmpty ||
+                      (simulateBusyInput &&
+                          _runningTurns.containsKey(params['session_id']))),
+              if (simulateBusyInput)
+                'pending': _turnQueues[params['session_id']] ?? const [],
               'messages': omit ? <Object>[] : history,
               'messages_omitted': ?(omit ? true : null),
               'display_messages':
                   ?(canonical && params['display_projection'] == true
                   ? (omit ? <Object>[] : history)
                   : null),
-              'execution_generation': ?(canonical ? 3 : null),
+              'execution_generation': ?(canonical
+                  ? (_runningTurns[params['session_id']] ?? 3)
+                  : null),
               'revision': ?(canonical ? 1 : null),
               'prompts': ?(canonical ? pendingPrompts : null),
               'info': {'model': 'hermes-4', 'reasoning_effort': 'high'},
@@ -1340,18 +1425,22 @@ class FakeHermesServer {
           changed();
           final members = (rooms[rid]!['members'] as List).cast<Map>();
           final hold = groupHold;
-          if (hold != null) {
-            groupActivity
-              ..clear()
-              ..add({
-                'member_id': members.first['member_id'],
-                'status': 'running',
-                'started_at': 1795205957,
-                'tool': 'web_search',
-              });
+          if (hold != null || simulateBusyInput) {
+            final activity = {
+              'member_id': members.first['member_id'],
+              'thread_id': payload['thread_id'],
+              'status': groupActivity.isEmpty ? 'running' : 'queued',
+              'started_at': 1795205957,
+              'tool': 'web_search',
+            };
+            groupActivity.add(activity);
             changed();
-            await hold.future;
-            groupActivity.clear();
+            if (hold != null) {
+              await hold.future;
+            } else {
+              await Future<void>.delayed(replyDelay);
+            }
+            groupActivity.remove(activity);
           }
           for (final m in members) {
             final mid = m['member_id'] as String;
@@ -1389,6 +1478,34 @@ class FakeHermesServer {
             'id': id,
             'result': {'closed': true},
           });
+        case 'session.steer' when simulateBusyInput:
+          final stored = _storedOf[params['session_id']];
+          final generation = _runningTurns[stored];
+          send({
+            'id': id,
+            'result': {
+              'status':
+                  generation != null &&
+                      generation == params['execution_generation']
+                  ? 'queued'
+                  : 'rejected',
+            },
+          });
+        case 'prompt.submit' when simulateBusyInput && canonical:
+          final stored = _storedOf[params['session_id']]!;
+          final input = params['submission_id'] as String;
+          if (_turnReceipts[(stored, input)] case final receipt?) {
+            send({'id': id, 'result': receipt});
+            break;
+          }
+          final queue = _turnQueues.putIfAbsent(stored, () => []);
+          final admission = 'admission:$input';
+          final receipt = {'admission_id': admission, 'status': 'queued'};
+          _turnReceipts[(stored, input)] = receipt;
+          queue.add({...receipt, 'input_id': input, 'text': params['text']});
+          publishQueue(stored);
+          send({'id': id, 'result': receipt});
+          if (!_runningTurns.containsKey(stored)) unawaited(drainTurns(stored));
         case 'prompt.submit':
           final sid = params['session_id'] as String;
           send({

@@ -307,6 +307,17 @@ abstract class Strings {
   String get messageHint;
   String get stop;
   String get send;
+  String get queueSend;
+  String get queueSendFull;
+  String get queueSendHint;
+  String get sendOptions;
+  String get queuedMessage;
+  String get queueUnconfirmed;
+  String get steerReply;
+  String get steerReplyHint;
+  String get steerUnavailable;
+  String get steerUnconfirmed;
+  String steerAccepted(String text);
 
   // Attachments and sharing
   String get addAttachment;

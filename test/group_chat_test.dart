@@ -376,6 +376,52 @@ void main() {
       }),
     );
 
+    testWidgets('a working group accepts a queued message', (tester) async {
+      final hold = server.groupHold = Completer<void>();
+      addTearDown(() {
+        if (!hold.isCompleted) hold.complete();
+      });
+      final chat = (await tester.runAsync(() async {
+        final room = await app.createGroup([
+          app.hobNamed('cto')!,
+          app.hobNamed('posta')!,
+        ]);
+        final c = app.groupChatFor(room);
+        await waitFor(() => !c.loading);
+        expect(await c.send('První zpráva'), isTrue);
+        await waitFor(() => c.busy);
+        return c;
+      }))!;
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: app,
+          child: MaterialApp(home: GroupChatScreen(room: chat.room)),
+        ),
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('group-input')),
+        'Další zpráva',
+      );
+      await tester.runAsync(() async {
+        await tester.tap(find.text(const StringsCs().queueSend));
+        await waitFor(
+          () => chat.log.any(
+            (event) => event.text == 'Další zpráva' && chat.isQueued(event),
+          ),
+        );
+      });
+      await tester.pump();
+      expect(
+        find.textContaining(const StringsCs().queuedMessage),
+        findsOneWidget,
+      );
+      expect(lastCall('groups.send')['payload']['text'], 'Další zpráva');
+      expect(find.text(const StringsCs().stop), findsOneWidget);
+      hold.complete();
+      await tester.runAsync(() => waitFor(() => !chat.busy));
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('group composer shows a file before and after sending', (
       tester,
     ) async {

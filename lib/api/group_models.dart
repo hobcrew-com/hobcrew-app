@@ -213,12 +213,14 @@ class GroupActivity {
   const GroupActivity({
     required this.memberId,
     required this.queued,
+    this.threadId,
     this.startedAt,
     this.tool,
   });
 
   final String memberId;
   final bool queued;
+  final String? threadId;
   final DateTime? startedAt;
   final String? tool;
 
@@ -230,6 +232,7 @@ class GroupActivity {
     return GroupActivity(
       memberId: id,
       queued: j['status'] == 'queued',
+      threadId: j['thread_id'] as String?,
       startedAt: epochToDate(j['started_at']),
       tool: tool.isEmpty ? null : tool,
     );

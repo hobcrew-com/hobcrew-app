@@ -540,6 +540,42 @@ class StringsEn extends Strings {
   @override
   String get send => 'Send';
 
+  @override
+  String get queueSend => 'Queue';
+
+  @override
+  String get queueSendFull => 'Add to queue';
+
+  @override
+  String get queueSendHint => 'The Hob will read it after its current reply.';
+
+  @override
+  String get sendOptions => 'Send options';
+
+  @override
+  String get queuedMessage => 'Queued';
+
+  @override
+  String get queueUnconfirmed =>
+      'Could not confirm that the message was queued.';
+
+  @override
+  String get steerReply => 'Add to current reply';
+
+  @override
+  String get steerReplyHint => 'Pass the text to the Hob while it is replying.';
+
+  @override
+  String get steerUnavailable =>
+      'The current reply can no longer be updated. Try adding your message to the queue.';
+
+  @override
+  String get steerUnconfirmed =>
+      'Could not confirm the update. Check the chat before sending it again.';
+
+  @override
+  String steerAccepted(String text) => 'Added to the current reply: $text';
+
   // Attachments and sharing
   @override
   String get addAttachment => 'Add attachment';

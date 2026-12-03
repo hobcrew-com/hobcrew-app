@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart'
     show LogicalKeyboardKey, MethodChannel, TextInputAction;
@@ -396,6 +396,65 @@ void main() {
         TargetPlatform.windows,
       }),
     );
+
+    testWidgets('busy Hob offers the queue and a fenced reply update', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 740);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      server
+        ..canonical = true
+        ..simulateBusyInput = true
+        ..replyDelay = const Duration(seconds: 3);
+      final app = await signIn(tester);
+      final hob = app.hobNamed('cto')!;
+      final chat = (await tester.runAsync(() async => app.chatFor(hob)))!;
+
+      try {
+        await tester.pumpWidget(wrap(app, ChatScreen(hob: hob)));
+        await pumpUntil(tester, () => chat.phase == ChatPhase.idle);
+        final input = find.byType(TextField);
+        await tester.enterText(input, 'First message');
+        await tester.tap(find.byTooltip('Send'));
+        await pumpUntil(tester, () => chat.canSteer);
+        expect(find.text('Stop'), findsOneWidget);
+
+        await tester.enterText(input, 'Next message');
+        await tester.tap(find.text('Queue'));
+        await pumpUntil(
+          tester,
+          () => chat.queuedMessages.isNotEmpty && !chat.sendingFollowUp,
+        );
+        expect(chat.queuedMessages.single.text, 'Next message');
+        expect(find.text('Queued'), findsOneWidget);
+
+        await tester.enterText(input, 'Please keep it short');
+        await tester.tap(find.byTooltip('Send options'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.tap(find.text('Add to current reply'));
+        await pumpUntil(
+          tester,
+          () => chat.messages.any(
+            (m) => m.text.contains(
+              'Added to the current reply: Please keep it short',
+            ),
+          ),
+        );
+        final steer = server.calls.singleWhere(
+          (c) => c['method'] == 'session.steer',
+        );
+        expect(steer['params']['execution_generation'], isA<int>());
+        expect(steer['params']['profile'], 'cto');
+        expect(chat.busy, isTrue);
+        expect(chat.queuedMessages.single.text, 'Next message');
+      } finally {
+        await tester.pumpWidget(const SizedBox());
+        await tester.runAsync(() async => app.dispose());
+      }
+    });
 
     testWidgets('chat history links have separate screen reader actions', (
       tester,

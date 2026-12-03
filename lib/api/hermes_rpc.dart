@@ -49,6 +49,7 @@ class GatewayEvent {
     this.payload,
     this.seq, {
     this.generation,
+    this.admissionId,
   });
 
   final String type;
@@ -58,6 +59,7 @@ class GatewayEvent {
 
   /// Canonical dialect: the turn's `execution_generation` (fences controls).
   final int? generation;
+  final String? admissionId;
 }
 
 /// Random RFC 4122 v4 id (submission / request ids for the canonical dialect).
@@ -187,7 +189,9 @@ class HermesRpc {
       _ws = ws;
       _lastFrame = DateTime.now();
       ws.listen(
-        _onFrame,
+        (data) {
+          if (identical(_ws, ws)) _onFrame(data);
+        },
         onDone: () => _onClosed(ws, ws.closeCode, ws.closeReason),
         onError: (Object e) => _onClosed(ws, null, e.toString()),
         cancelOnError: true,
@@ -334,6 +338,7 @@ class HermesRpc {
         params['session_id'] as String?,
         p,
         (params['seq'] as num?)?.toInt(),
+        admissionId: params['admission_id'] as String?,
         generation:
             ((params['execution_generation'] ?? p['execution_generation'])
                     as num?)
@@ -346,18 +351,7 @@ class HermesRpc {
     if (!identical(ws, _ws)) return;
     _ws = null;
     _pingTimer?.cancel();
-    for (final c in _pending.values) {
-      if (!c.isCompleted) {
-        c.completeError(
-          RpcException.local(
-            RpcLocalFailure.connectionClosed,
-            -1,
-            'Connection closed',
-          ),
-        );
-      }
-    }
-    _pending.clear();
+    _failPending();
     if (_ready != null && !_ready!.isCompleted) {
       _ready!.completeError(
         reason == null || reason.isEmpty
@@ -393,12 +387,28 @@ class HermesRpc {
     connect().catchError((_) {});
   }
 
+  void _failPending() {
+    for (final c in _pending.values) {
+      if (!c.isCompleted) {
+        c.completeError(
+          RpcException.local(
+            RpcLocalFailure.connectionClosed,
+            -1,
+            'Connection closed',
+          ),
+        );
+      }
+    }
+    _pending.clear();
+  }
+
   Future<void> close() async {
     _closedByUser = true;
     _reconnectTimer?.cancel();
     _pingTimer?.cancel();
     final ws = _ws;
     _ws = null;
+    _failPending();
     await ws?.close();
     _setStatus(ConnectionStatus.disconnected);
   }
