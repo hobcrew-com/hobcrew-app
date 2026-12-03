@@ -349,7 +349,10 @@ void main() {
 
         try {
           await tester.pumpWidget(wrap(app, ChatScreen(hob: hob)));
-          await pumpUntil(tester, () => chat.phase == ChatPhase.idle);
+          await pumpUntil(
+            tester,
+            () => chat.phase == ChatPhase.idle && chat.importantMessages.loaded,
+          );
           final input = find.byType(TextField);
           expect(
             tester.widget<TextField>(input).textInputAction,
@@ -414,7 +417,10 @@ void main() {
 
       try {
         await tester.pumpWidget(wrap(app, ChatScreen(hob: hob)));
-        await pumpUntil(tester, () => chat.phase == ChatPhase.idle);
+        await pumpUntil(
+          tester,
+          () => chat.phase == ChatPhase.idle && chat.importantMessages.loaded,
+        );
         final input = find.byType(TextField);
         await tester.enterText(input, 'First message');
         await tester.tap(find.byTooltip('Send'));
@@ -620,7 +626,10 @@ void main() {
         final app = await signIn(tester);
         final cto = app.hobs.firstWhere((h) => h.name == 'cto');
         final chat = (await tester.runAsync(() async => app.chatFor(cto)))!;
-        await pumpUntil(tester, () => chat.phase == ChatPhase.idle);
+        await pumpUntil(
+          tester,
+          () => chat.phase == ChatPhase.idle && chat.importantMessages.loaded,
+        );
         final source = FakeShareSource();
         final inbox = ShareInbox(source: source);
         await tester.runAsync(inbox.start);
