@@ -314,44 +314,67 @@ void main() {
       expect(chat.log.first.text, 'Hello');
     });
 
-    testWidgets('group chat sends multiline text only from the send button', (
-      tester,
-    ) async {
-      final chat = (await tester.runAsync(() async {
-        final room = await app.createGroup([
-          app.hobNamed('cto')!,
-          app.hobNamed('posta')!,
-        ]);
-        final c = app.groupChatFor(room);
-        await waitFor(() => !c.loading);
-        return c;
-      }))!;
-      await tester.pumpWidget(
-        ChangeNotifierProvider.value(
-          value: app,
-          child: MaterialApp(home: GroupChatScreen(room: chat.room)),
-        ),
-      );
-      final input = find.byKey(const ValueKey('group-input'));
-      expect(
-        tester.widget<TextField>(input).textInputAction,
-        TextInputAction.newline,
-      );
-      await tester.enterText(input, 'První řádek');
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pump();
-      expect(chat.acting, isFalse);
-      expect(server.calls.where((c) => c['method'] == 'groups.send'), isEmpty);
+    testWidgets(
+      'group chat supports the send button and desktop send shortcut',
+      (tester) async {
+        final chat = (await tester.runAsync(() async {
+          final room = await app.createGroup([
+            app.hobNamed('cto')!,
+            app.hobNamed('posta')!,
+          ]);
+          final c = app.groupChatFor(room);
+          await waitFor(() => !c.loading);
+          return c;
+        }))!;
+        await tester.pumpWidget(
+          ChangeNotifierProvider.value(
+            value: app,
+            child: MaterialApp(home: GroupChatScreen(room: chat.room)),
+          ),
+        );
+        final input = find.byKey(const ValueKey('group-input'));
+        expect(
+          tester.widget<TextField>(input).textInputAction,
+          TextInputAction.newline,
+        );
+        await tester.enterText(input, 'První řádek');
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        expect(chat.acting, isFalse);
+        expect(
+          server.calls.where((c) => c['method'] == 'groups.send'),
+          isEmpty,
+        );
 
-      const message = 'První řádek\nDruhý řádek';
-      await tester.enterText(input, message);
-      await tester.runAsync(() async {
-        await tester.tap(find.byTooltip(const StringsCs().send));
-        await waitFor(() => !chat.acting);
-      });
-      expect(lastCall('groups.send')['payload']['text'], message);
-      await tester.pumpWidget(const SizedBox());
-    });
+        const message = 'První řádek\nDruhý řádek';
+        await tester.enterText(input, message);
+        await tester.runAsync(() async {
+          final platform = defaultTargetPlatform;
+          final modifier = platform == TargetPlatform.macOS
+              ? LogicalKeyboardKey.metaLeft
+              : LogicalKeyboardKey.controlLeft;
+          await tester.sendKeyDownEvent(modifier);
+          await tester.sendKeyEvent(
+            platform == TargetPlatform.macOS
+                ? LogicalKeyboardKey.numpadEnter
+                : LogicalKeyboardKey.enter,
+          );
+          await tester.sendKeyUpEvent(modifier);
+          if (platform == TargetPlatform.android) {
+            expect(chat.acting, isFalse);
+            await tester.tap(find.byTooltip(const StringsCs().send));
+          }
+          await waitFor(() => !chat.acting);
+        });
+        expect(lastCall('groups.send')['payload']['text'], message);
+        await tester.pumpWidget(const SizedBox());
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+      }),
+    );
 
     testWidgets('group composer shows a file before and after sending', (
       tester,

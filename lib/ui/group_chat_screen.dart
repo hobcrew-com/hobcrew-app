@@ -14,6 +14,7 @@ import '../state/app_state.dart';
 import '../state/group_chat_controller.dart';
 import 'attachments_ui.dart';
 import 'chat_search_bar.dart';
+import 'chat_send_shortcut.dart';
 import 'placeholders.dart';
 import 'prompt_card.dart';
 import 'sheets.dart';
@@ -1272,24 +1273,27 @@ class _GroupComposer extends StatelessWidget {
                         maxItems: maxGroupAttachments,
                       ),
                     Expanded(
-                      child: TextField(
-                        key: const ValueKey('group-input'),
-                        controller: controller,
-                        readOnly: chat.acting,
-                        focusNode: focusNode,
-                        minLines: 1,
-                        maxLines: 6,
-                        textInputAction: TextInputAction.newline,
-                        decoration: InputDecoration(
-                          hintText: ready ? s.groupMessageHint : s.connecting,
-                          filled: false,
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          disabledBorder: InputBorder.none,
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            vertical: 12,
+                      child: ChatSendShortcut(
+                        onSend: onSend,
+                        child: TextField(
+                          key: const ValueKey('group-input'),
+                          controller: controller,
+                          readOnly: chat.acting,
+                          focusNode: focusNode,
+                          minLines: 1,
+                          maxLines: 6,
+                          textInputAction: TextInputAction.newline,
+                          decoration: InputDecoration(
+                            hintText: ready ? s.groupMessageHint : s.connecting,
+                            filled: false,
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            disabledBorder: InputBorder.none,
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              vertical: 12,
+                            ),
                           ),
                         ),
                       ),

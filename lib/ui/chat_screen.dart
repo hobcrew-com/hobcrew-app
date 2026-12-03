@@ -15,6 +15,7 @@ import 'prompt_card.dart';
 import 'sheets.dart';
 import 'attachments_ui.dart';
 import 'chat_search_bar.dart';
+import 'chat_send_shortcut.dart';
 import '../state/mentions.dart';
 import 'hob_avatar.dart';
 import 'offline_bar.dart';
@@ -1547,39 +1548,42 @@ class _Composer extends StatelessWidget {
                     child: AttachButton(draft: draft, enabled: canType),
                   ),
                   Expanded(
-                    child: TextField(
-                      controller: controller,
-                      focusNode: focusNode,
-                      enabled: canType,
-                      minLines: 1,
-                      maxLines: 6,
-                      textInputAction: TextInputAction.newline,
-                      // Android keyboards insert clipboard images and GIFs.
-                      contentInsertionConfiguration:
-                          ContentInsertionConfiguration(
-                            onContentInserted: (content) {
-                              final data = content.data;
-                              if (data == null || data.isEmpty) return;
-                              draft.addImage(
-                                data,
-                                Uri.tryParse(content.uri)
-                                        ?.pathSegments
-                                        .lastOrNull ??
-                                    'pasted-image',
-                                mime: content.mimeType,
-                              );
-                            },
+                    child: ChatSendShortcut(
+                      onSend: onSend,
+                      child: TextField(
+                        controller: controller,
+                        focusNode: focusNode,
+                        enabled: canType,
+                        minLines: 1,
+                        maxLines: 6,
+                        textInputAction: TextInputAction.newline,
+                        // Android keyboards insert clipboard images and GIFs.
+                        contentInsertionConfiguration:
+                            ContentInsertionConfiguration(
+                              onContentInserted: (content) {
+                                final data = content.data;
+                                if (data == null || data.isEmpty) return;
+                                draft.addImage(
+                                  data,
+                                  Uri.tryParse(content.uri)
+                                          ?.pathSegments
+                                          .lastOrNull ??
+                                      'pasted-image',
+                                  mime: content.mimeType,
+                                );
+                              },
+                            ),
+                        decoration: InputDecoration(
+                          hintText: chat.ready ? s.messageHint : s.connecting,
+                          filled: false,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          disabledBorder: InputBorder.none,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 12,
                           ),
-                      decoration: InputDecoration(
-                        hintText: chat.ready ? s.messageHint : s.connecting,
-                        filled: false,
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        disabledBorder: InputBorder.none,
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          vertical: 12,
                         ),
                       ),
                     ),

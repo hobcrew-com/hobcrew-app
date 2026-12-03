@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart'
     show LogicalKeyboardKey, MethodChannel, TextInputAction;
@@ -339,46 +340,62 @@ void main() {
       return app;
     }
 
-    testWidgets('Hob chat sends multiline text only from the send button', (
-      tester,
-    ) async {
-      final app = await signIn(tester);
-      final hob = app.hobNamed('cto')!;
-      final chat = (await tester.runAsync(() async => app.chatFor(hob)))!;
+    testWidgets(
+      'Hob chat supports the send button and desktop send shortcut',
+      (tester) async {
+        final app = await signIn(tester);
+        final hob = app.hobNamed('cto')!;
+        final chat = (await tester.runAsync(() async => app.chatFor(hob)))!;
 
-      try {
-        await tester.pumpWidget(wrap(app, ChatScreen(hob: hob)));
-        await pumpUntil(tester, () => chat.phase == ChatPhase.idle);
-        final input = find.byType(TextField);
-        expect(
-          tester.widget<TextField>(input).textInputAction,
-          TextInputAction.newline,
-        );
-        await tester.enterText(input, 'First line');
-        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-        await tester.pump();
-        expect(chat.busy, isFalse);
-        expect(
-          server.calls.where((c) => c['method'] == 'prompt.submit'),
-          isEmpty,
-        );
+        try {
+          await tester.pumpWidget(wrap(app, ChatScreen(hob: hob)));
+          await pumpUntil(tester, () => chat.phase == ChatPhase.idle);
+          final input = find.byType(TextField);
+          expect(
+            tester.widget<TextField>(input).textInputAction,
+            TextInputAction.newline,
+          );
+          await tester.enterText(input, 'First line');
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pump();
+          expect(chat.busy, isFalse);
+          expect(
+            server.calls.where((c) => c['method'] == 'prompt.submit'),
+            isEmpty,
+          );
 
-        const message = 'First line\nSecond line';
-        await tester.enterText(input, message);
-        await tester.tap(find.byTooltip('Send'));
-        await pumpUntil(
-          tester,
-          () => server.calls.any((c) => c['method'] == 'prompt.submit'),
-        );
-        final sent = server.calls
-            .where((c) => c['method'] == 'prompt.submit')
-            .single;
-        expect(sent['params']['text'], message);
-      } finally {
-        await tester.pumpWidget(const SizedBox());
-        await tester.runAsync(() async => app.dispose());
-      }
-    });
+          const message = 'First line\nSecond line';
+          await tester.enterText(input, message);
+          final platform = defaultTargetPlatform;
+          final modifier = platform == TargetPlatform.macOS
+              ? LogicalKeyboardKey.metaLeft
+              : LogicalKeyboardKey.controlLeft;
+          await tester.sendKeyDownEvent(modifier);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.sendKeyUpEvent(modifier);
+          if (platform == TargetPlatform.android) {
+            expect(chat.busy, isFalse);
+            await tester.tap(find.byTooltip('Send'));
+          }
+          await pumpUntil(
+            tester,
+            () => server.calls.any((c) => c['method'] == 'prompt.submit'),
+          );
+          final sent = server.calls
+              .where((c) => c['method'] == 'prompt.submit')
+              .single;
+          expect(sent['params']['text'], message);
+        } finally {
+          await tester.pumpWidget(const SizedBox());
+          await tester.runAsync(() async => app.dispose());
+        }
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+      }),
+    );
 
     testWidgets('chat history links have separate screen reader actions', (
       tester,
