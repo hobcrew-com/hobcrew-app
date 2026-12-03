@@ -626,10 +626,7 @@ void main() {
         final app = await signIn(tester);
         final cto = app.hobs.firstWhere((h) => h.name == 'cto');
         final chat = (await tester.runAsync(() async => app.chatFor(cto)))!;
-        await pumpUntil(
-          tester,
-          () => chat.phase == ChatPhase.idle && chat.importantMessages.loaded,
-        );
+        await pumpUntil(tester, () => chat.phase == ChatPhase.idle);
         final source = FakeShareSource();
         final inbox = ShareInbox(source: source);
         await tester.runAsync(inbox.start);
