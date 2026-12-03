@@ -3,7 +3,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/services.dart'
+    show LogicalKeyboardKey, MethodChannel, TextInputAction;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -337,6 +338,47 @@ void main() {
       );
       return app;
     }
+
+    testWidgets('Hob chat sends multiline text only from the send button', (
+      tester,
+    ) async {
+      final app = await signIn(tester);
+      final hob = app.hobNamed('cto')!;
+      final chat = (await tester.runAsync(() async => app.chatFor(hob)))!;
+
+      try {
+        await tester.pumpWidget(wrap(app, ChatScreen(hob: hob)));
+        await pumpUntil(tester, () => chat.phase == ChatPhase.idle);
+        final input = find.byType(TextField);
+        expect(
+          tester.widget<TextField>(input).textInputAction,
+          TextInputAction.newline,
+        );
+        await tester.enterText(input, 'First line');
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        expect(chat.busy, isFalse);
+        expect(
+          server.calls.where((c) => c['method'] == 'prompt.submit'),
+          isEmpty,
+        );
+
+        const message = 'First line\nSecond line';
+        await tester.enterText(input, message);
+        await tester.tap(find.byTooltip('Send'));
+        await pumpUntil(
+          tester,
+          () => server.calls.any((c) => c['method'] == 'prompt.submit'),
+        );
+        final sent = server.calls
+            .where((c) => c['method'] == 'prompt.submit')
+            .single;
+        expect(sent['params']['text'], message);
+      } finally {
+        await tester.pumpWidget(const SizedBox());
+        await tester.runAsync(() async => app.dispose());
+      }
+    });
 
     testWidgets('chat history links have separate screen reader actions', (
       tester,

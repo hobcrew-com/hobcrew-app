@@ -271,7 +271,7 @@ class _ChatViewState extends State<ChatView> {
   }
 
   void _send(ChatController c) {
-    // Enter while picking a Hob takes the highlighted one.
+    // Finish picking the highlighted Hob before sending.
     if (_mentionOpen) {
       _pickMention(_mentionOptions[_mentionIndex]);
       return;
@@ -1547,45 +1547,39 @@ class _Composer extends StatelessWidget {
                     child: AttachButton(draft: draft, enabled: canType),
                   ),
                   Expanded(
-                    child: CallbackShortcuts(
-                      bindings: {
-                        // Enter sends, Shift+Enter adds a newline (desktop keyboards).
-                        const SingleActivator(LogicalKeyboardKey.enter): onSend,
-                      },
-                      child: TextField(
-                        controller: controller,
-                        focusNode: focusNode,
-                        enabled: canType,
-                        minLines: 1,
-                        maxLines: 6,
-                        textInputAction: TextInputAction.newline,
-                        // Android keyboards insert clipboard images and GIFs.
-                        contentInsertionConfiguration:
-                            ContentInsertionConfiguration(
-                              onContentInserted: (content) {
-                                final data = content.data;
-                                if (data == null || data.isEmpty) return;
-                                draft.addImage(
-                                  data,
-                                  Uri.tryParse(content.uri)
-                                          ?.pathSegments
-                                          .lastOrNull ??
-                                      'pasted-image',
-                                  mime: content.mimeType,
-                                );
-                              },
-                            ),
-                        decoration: InputDecoration(
-                          hintText: chat.ready ? s.messageHint : s.connecting,
-                          filled: false,
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          disabledBorder: InputBorder.none,
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            vertical: 12,
+                    child: TextField(
+                      controller: controller,
+                      focusNode: focusNode,
+                      enabled: canType,
+                      minLines: 1,
+                      maxLines: 6,
+                      textInputAction: TextInputAction.newline,
+                      // Android keyboards insert clipboard images and GIFs.
+                      contentInsertionConfiguration:
+                          ContentInsertionConfiguration(
+                            onContentInserted: (content) {
+                              final data = content.data;
+                              if (data == null || data.isEmpty) return;
+                              draft.addImage(
+                                data,
+                                Uri.tryParse(content.uri)
+                                        ?.pathSegments
+                                        .lastOrNull ??
+                                    'pasted-image',
+                                mime: content.mimeType,
+                              );
+                            },
                           ),
+                      decoration: InputDecoration(
+                        hintText: chat.ready ? s.messageHint : s.connecting,
+                        filled: false,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        disabledBorder: InputBorder.none,
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          vertical: 12,
                         ),
                       ),
                     ),

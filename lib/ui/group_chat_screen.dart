@@ -1272,30 +1272,24 @@ class _GroupComposer extends StatelessWidget {
                         maxItems: maxGroupAttachments,
                       ),
                     Expanded(
-                      child: CallbackShortcuts(
-                        bindings: {
-                          const SingleActivator(LogicalKeyboardKey.enter):
-                              onSend,
-                        },
-                        child: TextField(
-                          key: const ValueKey('group-input'),
-                          controller: controller,
-                          readOnly: chat.acting,
-                          focusNode: focusNode,
-                          minLines: 1,
-                          maxLines: 6,
-                          textInputAction: TextInputAction.newline,
-                          decoration: InputDecoration(
-                            hintText: ready ? s.groupMessageHint : s.connecting,
-                            filled: false,
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            disabledBorder: InputBorder.none,
-                            isDense: true,
-                            contentPadding: const EdgeInsets.symmetric(
-                              vertical: 12,
-                            ),
+                      child: TextField(
+                        key: const ValueKey('group-input'),
+                        controller: controller,
+                        readOnly: chat.acting,
+                        focusNode: focusNode,
+                        minLines: 1,
+                        maxLines: 6,
+                        textInputAction: TextInputAction.newline,
+                        decoration: InputDecoration(
+                          hintText: ready ? s.groupMessageHint : s.connecting,
+                          filled: false,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          disabledBorder: InputBorder.none,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 12,
                           ),
                         ),
                       ),
