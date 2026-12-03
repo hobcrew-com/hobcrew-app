@@ -4,21 +4,12 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:url_launcher/url_launcher.dart';
 
+import '../api/web_links.dart';
 import '../l10n/strings.dart';
 
-/// Accept only absolute web addresses from chat messages.
-Uri? messageLinkUri(String? destination) {
-  final uri = destination == null ? null : Uri.tryParse(destination);
-  if (uri == null ||
-      (uri.scheme != 'https' && uri.scheme != 'http') ||
-      uri.host.isEmpty ||
-      uri.authority.contains('@')) {
-    return null;
-  }
-  return uri;
-}
+export '../api/web_links.dart' show messageLinkUri;
 
-Future<void> _openMessageLink(BuildContext context, String? href) async {
+Future<void> openMessageLink(BuildContext context, String? href) async {
   final messenger = ScaffoldMessenger.of(context);
   final failure = Strings.of(context).linkOpenFailed;
   final uri = messageLinkUri(href);
@@ -173,9 +164,62 @@ class MessageMarkdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MarkdownBody(
     data: data,
+    imageBuilder: (uri, _, alt) {
+      final source = messageLinkUri(uri.toString());
+      return source == null
+          ? Text(alt ?? '')
+          : _RemoteImageButton(source: source, alt: alt);
+    },
     extensionSet: _chatMarkdown,
     styleSheet: styleSheet,
-    onTapLink: (_, href, _) => _openMessageLink(context, href),
+    onTapLink: (_, href, _) => openMessageLink(context, href),
+  );
+}
+
+class _RemoteImageButton extends StatelessWidget {
+  const _RemoteImageButton({required this.source, this.alt});
+
+  final Uri source;
+  final String? alt;
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    onPressed: () => showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(source.authority),
+        content: SizedBox(
+          width: 440,
+          height: MediaQuery.sizeOf(context).height * 0.45,
+          child: Image.network(
+            source.toString(),
+            fit: BoxFit.contain,
+            semanticLabel: alt,
+            frameBuilder: (context, child, frame, synchronouslyLoaded) =>
+                frame != null || synchronouslyLoaded
+                ? child
+                : const Center(child: CircularProgressIndicator()),
+            errorBuilder: (context, _, _) =>
+                Center(child: Text(Strings.of(context).remoteImageLoadFailed)),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(MaterialLocalizations.of(context).closeButtonLabel),
+          ),
+        ],
+      ),
+    ),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (alt case final description? when description.trim().isNotEmpty)
+          Text(description, maxLines: 2, overflow: TextOverflow.ellipsis),
+        Text(Strings.of(context).loadRemoteImageFrom(source.authority)),
+      ],
+    ),
   );
 }
 
@@ -216,7 +260,7 @@ class _MessageTextState extends State<MessageText> {
       final href = node.attributes['href'];
       if (messageLinkUri(href) != null) {
         _recognizers[node] = TapGestureRecognizer()
-          ..onTap = () => _openMessageLink(context, href);
+          ..onTap = () => openMessageLink(context, href);
       }
     }
   }

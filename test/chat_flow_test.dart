@@ -205,6 +205,52 @@ void main() {
     http.close();
   });
 
+  for (final canonical in [true, false]) {
+    test('busy submissions run in order (canonical: $canonical)', () async {
+      server
+        ..canonical = canonical
+        ..simulateBusyInput = canonical
+        ..replyDelay = const Duration(milliseconds: 350);
+      final http = await signedIn();
+      final rpc = HermesRpc(http);
+      final chat = ChatController(
+        rpc: rpc,
+        hob: Hob(name: 'default', displayName: 'Hermes'),
+      );
+      addTearDown(() async {
+        chat.dispose();
+        await rpc.dispose();
+        http.close();
+      });
+      await chat.start();
+      await chat.send('First');
+      expect(await chat.sendFollowUp('Second'), isTrue);
+      expect(await chat.sendFollowUp('Third'), isTrue);
+      expect(
+        chat.messages.where((m) => m.role == ChatRole.user).single.text,
+        'First',
+      );
+      expect(chat.queuedMessages.map((m) => m.text), ['Second', 'Third']);
+      await waitFor(() => !chat.busy && chat.queuedMessages.isEmpty);
+      expect(
+        chat.messages.where((m) => m.role == ChatRole.user).map((m) => m.text),
+        ['First', 'Second', 'Third'],
+      );
+      final inputs = server.calls
+          .where((c) => c['method'] == 'prompt.submit')
+          .toList();
+      expect(inputs.map((c) => c['params']['text']), [
+        'First',
+        'Second',
+        'Third',
+      ]);
+      expect(
+        inputs.skip(1).every((c) => c['params']['queued'] == true),
+        isTrue,
+      );
+    });
+  }
+
   test('streamed turn: text, activity row, text, final', () async {
     final http = await signedIn();
     final rpc = HermesRpc(http);

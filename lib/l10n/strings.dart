@@ -55,6 +55,7 @@ abstract class Strings {
   String get welcomeStart;
   String get serverLabel;
   String get serverInvalid;
+  String get serverRequiresHttps;
   String get usernameLabel;
   String get passwordLabel;
   String get showPassword;
@@ -113,8 +114,20 @@ abstract class Strings {
   String get enterManually;
   String get back;
   String get mobilePairingTitle;
+  String get signInInterrupted;
   String get mobilePairingUnavailable;
   String get mobilePairingSignInFailed;
+  String get desktopPairingStart;
+  String get desktopPairingTitle;
+  String get desktopPairingPasteTitle;
+  String get desktopPairingInstructions;
+  String get desktopPairingCopyCode;
+  String get desktopPairingCopyFailed;
+  String get desktopPairingVerificationCode;
+  String get desktopPairingCompare;
+  String get desktopPairingCheck;
+  String get desktopPairingPending;
+  String get desktopPairingCheckFailed;
   String get scanTitle;
   String get scanInstruction;
   String get scanNotPairing;
@@ -294,6 +307,17 @@ abstract class Strings {
   String get messageHint;
   String get stop;
   String get send;
+  String get queueSend;
+  String get queueSendFull;
+  String get queueSendHint;
+  String get sendOptions;
+  String get queuedMessage;
+  String get queueUnconfirmed;
+  String get steerReply;
+  String get steerReplyHint;
+  String get steerUnavailable;
+  String get steerUnconfirmed;
+  String steerAccepted(String text);
 
   // Attachments and sharing
   String get addAttachment;
@@ -317,6 +341,8 @@ abstract class Strings {
   String pickFailed(Object error);
   String get waitForUploads;
   String get linkOpenFailed;
+  String loadRemoteImageFrom(String source);
+  String get remoteImageLoadFailed;
   String get shareTitle;
   String shareSummary(int count);
   String get shareNoHobs;
@@ -337,6 +363,9 @@ abstract class Strings {
   String approvalModeLabel(String mode);
   String approvalModeHint(String mode);
   String approvalTitle(String? tool);
+  String get approvalFullCommand;
+  String get approvalShowFullCommand;
+  String get approvalCommandHiddenCharacters;
   String get allowOnce;
   String get allowSession;
   String get allowAlways;

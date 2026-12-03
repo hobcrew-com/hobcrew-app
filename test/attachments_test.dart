@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/services.dart'
+    show LogicalKeyboardKey, MethodChannel, TextInputAction;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -84,6 +86,23 @@ void main() {
       expect(r.text, isEmpty);
       expect(r.attachments, hasLength(1));
     });
+
+    test(
+      'invalid link references are removed even without other attachments',
+      () {
+        const invalid =
+            '@url:attachment-test:example\n'
+            '@url:`file:///example`\n'
+            '@url:https:///missing-host\n'
+            '@url:https://user@example.com';
+        final withoutCaption = parseAttachmentRefs(invalid);
+        expect(withoutCaption.attachments, isEmpty);
+        expect(withoutCaption.text, isEmpty);
+        final withCaption = parseAttachmentRefs('$invalid\n\nSee the notes');
+        expect(withCaption.attachments, isEmpty);
+        expect(withCaption.text, 'See the notes');
+      },
+    );
 
     test('plain text and inline mentions stay text', () {
       const t = 'see @file:foo.txt here\nand more';
@@ -321,6 +340,122 @@ void main() {
       return app;
     }
 
+    testWidgets(
+      'Hob chat supports the send button and desktop send shortcut',
+      (tester) async {
+        final app = await signIn(tester);
+        final hob = app.hobNamed('cto')!;
+        final chat = (await tester.runAsync(() async => app.chatFor(hob)))!;
+
+        try {
+          await tester.pumpWidget(wrap(app, ChatScreen(hob: hob)));
+          await pumpUntil(tester, () => chat.phase == ChatPhase.idle);
+          final input = find.byType(TextField);
+          expect(
+            tester.widget<TextField>(input).textInputAction,
+            TextInputAction.newline,
+          );
+          await tester.enterText(input, 'First line');
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pump();
+          expect(chat.busy, isFalse);
+          expect(
+            server.calls.where((c) => c['method'] == 'prompt.submit'),
+            isEmpty,
+          );
+
+          const message = 'First line\nSecond line';
+          await tester.enterText(input, message);
+          final platform = defaultTargetPlatform;
+          final modifier = platform == TargetPlatform.macOS
+              ? LogicalKeyboardKey.metaLeft
+              : LogicalKeyboardKey.controlLeft;
+          await tester.sendKeyDownEvent(modifier);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.sendKeyUpEvent(modifier);
+          if (platform == TargetPlatform.android) {
+            expect(chat.busy, isFalse);
+            await tester.tap(find.byTooltip('Send'));
+          }
+          await pumpUntil(
+            tester,
+            () => server.calls.any((c) => c['method'] == 'prompt.submit'),
+          );
+          final sent = server.calls
+              .where((c) => c['method'] == 'prompt.submit')
+              .single;
+          expect(sent['params']['text'], message);
+        } finally {
+          await tester.pumpWidget(const SizedBox());
+          await tester.runAsync(() async => app.dispose());
+        }
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+      }),
+    );
+
+    testWidgets('busy Hob offers the queue and a fenced reply update', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 740);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      server
+        ..canonical = true
+        ..simulateBusyInput = true
+        ..replyDelay = const Duration(seconds: 3);
+      final app = await signIn(tester);
+      final hob = app.hobNamed('cto')!;
+      final chat = (await tester.runAsync(() async => app.chatFor(hob)))!;
+
+      try {
+        await tester.pumpWidget(wrap(app, ChatScreen(hob: hob)));
+        await pumpUntil(tester, () => chat.phase == ChatPhase.idle);
+        final input = find.byType(TextField);
+        await tester.enterText(input, 'First message');
+        await tester.tap(find.byTooltip('Send'));
+        await pumpUntil(tester, () => chat.canSteer);
+        expect(find.text('Stop'), findsOneWidget);
+
+        await tester.enterText(input, 'Next message');
+        await tester.tap(find.text('Queue'));
+        await pumpUntil(
+          tester,
+          () => chat.queuedMessages.isNotEmpty && !chat.sendingFollowUp,
+        );
+        expect(chat.queuedMessages.single.text, 'Next message');
+        expect(find.text('Queued'), findsOneWidget);
+
+        await tester.enterText(input, 'Please keep it short');
+        await tester.tap(find.byTooltip('Send options'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.tap(find.text('Add to current reply'));
+        await pumpUntil(
+          tester,
+          () => chat.messages.any(
+            (m) => m.text.contains(
+              'Added to the current reply: Please keep it short',
+            ),
+          ),
+        );
+        final steer = server.calls.singleWhere(
+          (c) => c['method'] == 'session.steer',
+        );
+        expect(steer['params']['execution_generation'], isA<int>());
+        expect(steer['params']['profile'], 'cto');
+        expect(chat.busy, isTrue);
+        expect(chat.queuedMessages.single.text, 'Next message');
+      } finally {
+        await tester.pumpWidget(const SizedBox());
+        await tester.runAsync(() async => app.dispose());
+      }
+    });
+
     testWidgets('chat history links have separate screen reader actions', (
       tester,
     ) async {
@@ -362,10 +497,12 @@ void main() {
       }
     });
 
-    testWidgets('history shows images, files and links of user messages', (
+    testWidgets('history shows images, files and only web links', (
       tester,
     ) async {
       const shot = '/srv/hermes/profiles/cto/cache/images/cat.png';
+      const webUrl = 'https://example.com/a';
+      const nonWebUrl = 'attachment-test:example';
       server.images[shot] = png;
       server.history = [
         {
@@ -376,7 +513,9 @@ void main() {
         {'role': 'assistant', 'text': 'Kočka.', 'timestamp': 1795186010},
         {
           'role': 'user',
-          'text': '@file:attachments/report.pdf\n@url:https://example.com/a\n\nShrň to',
+          'text':
+              '@file:attachments/report.pdf\n'
+              '@url:$webUrl\n@url:$nonWebUrl\n\nShrň to',
           'timestamp': 1795186100,
         },
         {'role': 'assistant', 'text': 'Hotovo.', 'timestamp': 1795186110},
@@ -391,6 +530,14 @@ void main() {
         () => RemoteImageCache.load(app.http!, shot, 'cto'),
       );
       expect(server.downloads, [shot]);
+      const launcher = MethodChannel('plugins.flutter.io/url_launcher');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final opened = <String>[];
+      messenger.setMockMethodCallHandler(launcher, (call) async {
+        opened.add(call.arguments['url'] as String);
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(launcher, null));
       await tester.pumpWidget(wrap(app, ChatScreen(hob: cto)));
       await pumpUntil(tester, () => chat.phase == ChatPhase.idle);
       await tester.pump();
@@ -398,7 +545,12 @@ void main() {
       expect(find.text('Co je na fotce?'), findsOneWidget);
       expect(find.byType(MessageAttachments), findsNWidgets(2));
       expect(find.text('report.pdf'), findsOneWidget);
-      expect(find.text('https://example.com/a'), findsOneWidget);
+      expect(find.text(webUrl), findsOneWidget);
+      expect(find.text(nonWebUrl), findsNothing);
+      expect(find.byIcon(Icons.open_in_new), findsOneWidget);
+      await tester.tap(find.text(webUrl));
+      await tester.pump();
+      expect(opened, [webUrl]);
       // The bubble only: the question is on screen, so it is not pinned.
       expect(find.text('Shrň to'), findsOneWidget);
       expect(find.text('@file:attachments/report.pdf'), findsNothing);
@@ -414,6 +566,46 @@ void main() {
       );
       await tester.pumpWidget(const SizedBox());
       await tester.runAsync(() async => app.dispose());
+    });
+
+    testWidgets('attachment launcher checks the destination again', (
+      tester,
+    ) async {
+      const blocked = 'attachment-test:example';
+      const launcher = MethodChannel('plugins.flutter.io/url_launcher');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final opened = <String>[];
+      messenger.setMockMethodCallHandler(launcher, (call) async {
+        opened.add(call.arguments['url'] as String);
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(launcher, null));
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: const [Strings.delegate],
+          home: Scaffold(
+            body: MessageAttachments(
+              profile: 'cto',
+              attachments: [
+                ChatAttachment(
+                  kind: AttachmentKind.url,
+                  name: blocked,
+                  url: blocked,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      final target = find.text(blocked);
+      await tester.tap(target);
+      await tester.pump();
+      expect(opened, isEmpty);
+      expect(
+        find.text(Strings.of(tester.element(target)).linkOpenFailed),
+        findsOneWidget,
+      );
     });
 
     testWidgets(
@@ -441,6 +633,9 @@ void main() {
             mime: 'image/png',
           ),
           const SharedItem(SharedKind.text, 'https://example.com/post'),
+          const SharedItem(SharedKind.url, ' http://example.com/shared '),
+          const SharedItem(SharedKind.url, 'attachment-test:example'),
+          const SharedItem(SharedKind.text, 'https://user@example.com'),
           const SharedItem(SharedKind.text, 'Podívej se na tohle'),
         ]);
         await pumpUntil(tester, () => inbox.pending != null);
@@ -451,14 +646,14 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Send to a Hob'), findsOneWidget);
         expect(
-          find.text('3 items go into the chat; you send them yourself.'),
+          find.text('6 items go into the chat; you send them yourself.'),
           findsOneWidget,
         );
 
         await tester.tap(find.byKey(const ValueKey('share-to-cto')));
         await tester.pumpAndSettle();
         final draft = app.draftFor(cto);
-        await pumpUntil(tester, () => draft.items.length == 2 && draft.ready);
+        await pumpUntil(tester, () => draft.items.length == 3 && draft.ready);
         await tester.pump();
 
         expect(find.byType(ChatScreen), findsOneWidget);
@@ -467,7 +662,14 @@ void main() {
         expect(draft.items.map((a) => a.kind), [
           AttachmentKind.image,
           AttachmentKind.url,
+          AttachmentKind.url,
         ]);
+        expect(
+          draft.items
+              .where((a) => a.kind == AttachmentKind.url)
+              .map((a) => a.url),
+          ['https://example.com/post', 'http://example.com/shared'],
+        );
         expect(server.uploads.single['name'], 'beach.png');
         expect(find.byType(DraftStrip), findsOneWidget);
         final field = tester.widget<TextField>(
@@ -476,7 +678,10 @@ void main() {
             matching: find.byType(TextField),
           ),
         );
-        expect(field.controller!.text, 'Podívej se na tohle');
+        expect(
+          field.controller!.text,
+          'https://user@example.com\n\nPodívej se na tohle',
+        );
         expect(
           server.calls.where((c) => c['method'] == 'prompt.submit'),
           isEmpty,

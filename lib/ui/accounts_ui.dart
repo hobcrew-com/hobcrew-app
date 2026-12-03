@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../api/server_address.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import '../state/credentials_store.dart';
 import '../state/pairing.dart';
+import 'desktop_pairing.dart';
 import 'pair_scan_screen.dart';
+import 'pairing_confirmation.dart';
 import 'sheets.dart';
 
 Color accountColor(String hex) {
@@ -21,11 +24,13 @@ String accountLine(ServerAccount a) =>
 String? validateServerUrl(String? value, Strings s) {
   final text = (value ?? '').trim();
   if (text.isEmpty) return s.fieldRequired;
-  final u = Uri.tryParse(text);
-  if (u == null ||
-      !(u.scheme == 'https' || u.scheme == 'http') ||
-      u.host.isEmpty) {
-    return s.serverInvalid;
+  try {
+    parseServerAddress(text);
+  } on ServerAddressProblem catch (problem) {
+    return switch (problem) {
+      ServerAddressProblem.invalid => s.serverInvalid,
+      ServerAddressProblem.insecure => s.serverRequiresHttps,
+    };
   }
   return null;
 }
@@ -275,7 +280,7 @@ class _AddServerScreenState extends State<AddServerScreen> {
   /// Where a camera can read the server's pairing code, the server is
   /// scanned or typed in; the address fields open for the second, or filled
   /// by the scan.
-  late bool _choosing = _canScan;
+  late bool _choosing = _canScan || DesktopPairingButton.isSupported;
 
   bool get _canScan => widget.scanPairingCode != null || PairScanScreen.canScan;
 
@@ -324,12 +329,15 @@ class _AddServerScreenState extends State<AddServerScreen> {
     }
   }
 
-  /// Scans the server's pairing code and signs in with what it carries,
-  /// under the name and color already chosen.
-  Future<void> _scan() async {
-    final scan = widget.scanPairingCode ?? PairScanScreen.open;
-    final code = await scan(context);
+  Future<void> _scan() => _pair(widget.scanPairingCode ?? PairScanScreen.open);
+
+  Future<void> _pair(
+    Future<PairingCode?> Function(BuildContext) resolve,
+  ) async {
+    final confirmation = PairingConfirmation(context.read<AppState>());
+    final code = await resolve(context);
     if (code == null || !mounted) return;
+    if (!await confirmation.confirm(context, code) || !mounted) return;
     // The filled form, so a refused sign-in says why next to what the code
     // carried.
     setState(() {
@@ -340,7 +348,7 @@ class _AddServerScreenState extends State<AddServerScreen> {
       _pass.text = code.password;
     });
     await WidgetsBinding.instance.endOfFrame;
-    if (!mounted) return;
+    if (!mounted || !confirmation.canContinue) return;
     await _submit(
       crewName: code.crewName,
       retryTransient: code.fromHobCrewLink,
@@ -402,38 +410,47 @@ class _AddServerScreenState extends State<AddServerScreen> {
                       ),
                     ),
                     const SizedBox(height: 24),
-                    TextFormField(
-                      controller: _name,
-                      decoration: accountField(
-                        context,
-                        s.accountName,
-                        Icons.label_outline,
-                        hint: s.accountNameHint,
-                      ),
-                      textCapitalization: TextCapitalization.sentences,
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      s.accountColor,
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    AccountColorPicker(
-                      value: _color,
-                      onChanged: (c) => setState(() => _color = c),
-                    ),
-                    const SizedBox(height: 16),
-                    if (_choosing) ...[
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size.fromHeight(52),
+                    if (!_choosing || !DesktopPairingButton.isSupported) ...[
+                      TextFormField(
+                        controller: _name,
+                        decoration: accountField(
+                          context,
+                          s.accountName,
+                          Icons.label_outline,
+                          hint: s.accountNameHint,
                         ),
-                        onPressed: _busy ? null : _scan,
-                        icon: const Icon(Icons.qr_code_scanner),
-                        label: Text(s.scanQr),
+                        textCapitalization: TextCapitalization.sentences,
                       ),
+                      const SizedBox(height: 16),
+                      Text(
+                        s.accountColor,
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      AccountColorPicker(
+                        value: _color,
+                        onChanged: (c) => setState(() => _color = c),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                    if (_choosing) ...[
+                      if (DesktopPairingButton.isSupported)
+                        DesktopPairingButton(
+                          onPressed: _busy
+                              ? null
+                              : () => _pair(DesktopPairingDialog.open),
+                        )
+                      else
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size.fromHeight(52),
+                          ),
+                          onPressed: _busy ? null : _scan,
+                          icon: const Icon(Icons.qr_code_scanner),
+                          label: Text(s.scanQr),
+                        ),
                       const SizedBox(height: 12),
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
@@ -446,13 +463,31 @@ class _AddServerScreenState extends State<AddServerScreen> {
                                 _error = null;
                               }),
                         icon: const Icon(Icons.keyboard_outlined),
-                        label: Text(s.enterManually),
+                        label: Text(
+                          DesktopPairingButton.isSupported
+                              ? s.signInWithPassword
+                              : s.enterManually,
+                        ),
                       ),
                       if (error != null) ...[
                         const SizedBox(height: 12),
                         FormErrorBox(error),
                       ],
                     ] else ...[
+                      if (DesktopPairingButton.isSupported)
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: TextButton.icon(
+                            onPressed: _busy
+                                ? null
+                                : () => setState(() {
+                                    _choosing = true;
+                                    _error = null;
+                                  }),
+                            icon: const Icon(Icons.arrow_back),
+                            label: Text(s.back),
+                          ),
+                        ),
                       TextFormField(
                         controller: _server,
                         decoration: accountField(

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +19,11 @@ import 'notifications_test.dart' show FakeNotifier, FakeBackgroundTime;
 class _PairingApp extends AppState {
   bool loginStarted = false;
   final finishLogin = Completer<void>();
+
+  void changeActiveAccount(String id) {
+    activeId = id;
+    notifyListeners();
+  }
 
   @override
   Future<void> login({
@@ -38,6 +44,17 @@ class _PairingApp extends AppState {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = null;
+
+  const origin = String.fromEnvironment(
+    'HOBCREW_PAIRING_ORIGIN',
+    defaultValue: 'https://hobcrew.com',
+  );
+  const crew = PairingCode(
+    serverUrl: 'https://example.apps.hobcrew.com',
+    username: 'admin',
+    password: 'test-only',
+    crewName: 'Žlutá ponorka',
+  );
 
   // Run with --dart-define=HOBCREW_PAIRING_ORIGIN=http://127.0.0.1:38192.
   const configured = String.fromEnvironment('HOBCREW_PAIRING_ORIGIN');
@@ -106,11 +123,13 @@ void main() {
   );
 
   testWidgets(
-    'app links are exchanged only once, during and after login',
+    'a signed-out app confirms the destination and exchanges each link once',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       final links = StreamController<Uri>(sync: true);
-      final app = _PairingApp()..phase = AuthPhase.signedOut;
+      final app = _PairingApp()
+        ..phase = AuthPhase.signedOut
+        ..locked = true; // An idle biometric preference is not a session lock.
       final firstToken = List.filled(43, 'a').join();
       final nextToken = List.filled(43, 'b').join();
       final requests = <String>[];
@@ -123,22 +142,33 @@ void main() {
             pairingLinks: links.stream,
             redeemPairingLink: (link) async {
               requests.add(link.token);
-              return const PairingCode(
-                serverUrl: 'https://example.apps.hobcrew.com',
-                username: 'admin',
-                password: 'test-only',
-                crewName: 'Žlutá ponorka',
-              );
+              return crew;
             },
           ),
         ),
       );
       Future<void> open(String token) async {
-        links.add(Uri.parse('hobcrew://pair/$token'));
+        links.add(Uri.parse('$origin/pair#$token'));
         await tester.pump();
       }
 
+      links.add(Uri.parse('hobcrew://pair/$firstToken'));
+      await tester.pumpAndSettle();
+      final isAndroid = defaultTargetPlatform == TargetPlatform.android;
+      expect(requests, isAndroid ? [firstToken] : isEmpty);
       await open(firstToken);
+      await tester.pumpAndSettle();
+      expect(app.loginStarted, isFalse);
+      expect(find.text(crew.crewName), findsOneWidget);
+      expect(find.text(crew.serverUrl), findsOneWidget);
+      expect(find.text(crew.password), findsNothing);
+      await open(firstToken);
+      expect(requests, [firstToken]);
+      final dialog = find.byType(AlertDialog);
+      await tester.tap(
+        find.descendant(of: dialog, matching: find.byType(FilledButton)),
+      );
+      await tester.pumpAndSettle();
       expect(app.loginStarted, isTrue);
       await open(firstToken);
       await tester.pump(const Duration(seconds: 1));
@@ -159,9 +189,68 @@ void main() {
     },
     variant: const TargetPlatformVariant({
       TargetPlatform.android,
+      TargetPlatform.iOS,
       TargetPlatform.macOS,
     }),
   );
+
+  testWidgets('a signed-in app keeps its account on cancel or stale consent', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({'welcomeSeen': true});
+    final links = StreamController<Uri>(sync: true);
+    final app = _PairingApp()
+      ..phase = AuthPhase.signedIn
+      ..activeId = 'original';
+    final exchanges = <String>[];
+    addTearDown(app.dispose);
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppState>.value(
+        value: app,
+        child: HobsApp(
+          pairingLinks: links.stream,
+          redeemPairingLink: (link) async {
+            exchanges.add(link.token);
+            return crew;
+          },
+        ),
+      ),
+    );
+    Future<void> open(String token) async {
+      links.add(Uri.parse('$origin/pair#$token'));
+      await tester.pumpAndSettle();
+    }
+
+    final canceledToken = List.filled(43, 'c').join();
+    final dialog = find.byType(AlertDialog);
+    await open(canceledToken);
+    expect(find.text(crew.serverUrl), findsOneWidget);
+    expect(app.loginStarted, isFalse);
+    await tester.tap(
+      find.descendant(of: dialog, matching: find.byType(TextButton)),
+    );
+    await tester.pumpAndSettle();
+    expect(app.loginStarted, isFalse);
+    expect(app.activeId, 'original');
+
+    await open(canceledToken);
+    expect(exchanges, [canceledToken]);
+    expect(dialog, findsNothing);
+
+    await open(List.filled(43, 's').join());
+    expect(dialog, findsOneWidget);
+    app.changeActiveAccount('other');
+    app.changeActiveAccount('original');
+    await tester.tap(
+      find.descendant(of: dialog, matching: find.byType(FilledButton)),
+    );
+    await tester.pumpAndSettle();
+    expect(app.loginStarted, isFalse);
+    expect(app.activeId, 'original');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    unawaited(links.close());
+  });
 
   for (final status in [502, 401]) {
     test('paired sign-in handles HTTP $status while the crew starts', () async {
@@ -195,6 +284,7 @@ void main() {
       );
       addTearDown(app.dispose);
       await app.init();
+      app.locked = true;
       final login = app.login(
         serverUrl: 'http://127.0.0.1:${server.port}',
         username: 'admin',

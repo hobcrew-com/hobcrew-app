@@ -70,15 +70,17 @@ The in-app demo (*Try the demo* on the sign-in screen) runs a stand-in Hermes
 server on the phone itself. Google Play's reviewers use it too. See
 [how-it-works.md](how-it-works.md#demo-mode) for details.
 
-To use the same data from another device, `tool/demo_server.dart` serves it
-on your machine:
+To use the same data from a local development build, run
+`tool/demo_server.dart` on the same machine as the client:
 
 ```bash
 dart run tool/demo_server.dart
 ```
 
 Sign in to `http://127.0.0.1:8765` as `u` / `p`. Pass a port as the first
-argument to use another one.
+argument to use another one. Development builds allow HTTP only on
+`127.0.0.1` or `::1`. Serve the dashboard over HTTPS to sign in from another
+device.
 
 ## Test
 

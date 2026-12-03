@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'server_address.dart';
+
 /// Thrown for any non-2xx response from the Hermes dashboard.
 class HermesHttpException implements Exception {
   HermesHttpException(this.statusCode, this.message, {this.body});
@@ -54,8 +56,20 @@ class UploadCancel {
 /// headers into one comma-joined string, which breaks on `Expires=` dates.
 class HermesHttp {
   HermesHttp({required Uri baseUrl, Map<String, String>? cookies})
+    : this._(requireServerAddress(baseUrl), cookies);
+
+  /// The bundled demo uses a fake server bound to the device's loopback.
+  HermesHttp.demo({required Uri baseUrl, Map<String, String>? cookies})
+    : this._(requireServerAddress(baseUrl, allowLoopbackHttp: true), cookies);
+
+  HermesHttp._(Uri baseUrl, Map<String, String>? cookies)
     : baseUrl = _normalizeBase(baseUrl),
-      cookies = {...?cookies};
+      cookies = {...?cookies} {
+    if (baseUrl.scheme == 'http') {
+      // The loopback exception must never route through an HTTP proxy.
+      _client.findProxy = null;
+    }
+  }
 
   final Uri baseUrl;
   final Map<String, String> cookies;
@@ -81,12 +95,18 @@ class HermesHttp {
   }
 
   /// Origin the dashboard expects on same-origin requests and WS upgrades.
-  String get origin {
-    final defaultPort = baseUrl.scheme == 'https' ? 443 : 80;
-    final port = baseUrl.hasPort && baseUrl.port != defaultPort
-        ? ':${baseUrl.port}'
-        : '';
-    return '${baseUrl.scheme}://${baseUrl.host}$port';
+  String get origin => baseUrl.origin;
+
+  Future<WebSocket> connectSocket(String ticket) {
+    final address = resolve('/api/ws', {'ticket': ticket}).replace(
+      scheme: baseUrl.scheme == 'https' ? 'wss' : 'ws',
+      port: baseUrl.port,
+    );
+    // No Origin header: the dashboard accepts native clients without one.
+    return WebSocket.connect(
+      address.toString(),
+      customClient: _WebSocketHttpClient(_client),
+    );
   }
 
   String get cookieHeader =>
@@ -269,4 +289,22 @@ class HermesHttp {
   }
 
   void close() => _client.close(force: true);
+}
+
+// WebSocket.connect delegates its upgrade request to HttpClient.openUrl.
+// Disable redirects on that request as on the dashboard's REST calls.
+class _WebSocketHttpClient implements HttpClient {
+  _WebSocketHttpClient(this._client);
+
+  final HttpClient _client;
+
+  @override
+  Future<HttpClientRequest> openUrl(String method, Uri url) async {
+    final request = await _client.openUrl(method, url);
+    request.followRedirects = false;
+    return request;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

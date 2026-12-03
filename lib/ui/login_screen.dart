@@ -7,8 +7,10 @@ import '../state/biometrics.dart';
 import '../state/credentials_store.dart';
 import '../state/pairing.dart';
 import 'accounts_ui.dart';
+import 'desktop_pairing.dart';
 import 'lock_screen.dart';
 import 'pair_scan_screen.dart';
+import 'pairing_confirmation.dart';
 import 'splash_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -45,6 +47,7 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _choosing = false;
 
   bool get _canScan => widget.scanPairingCode != null || LoginScreen.canScan;
+  bool get _canChoose => _canScan || DesktopPairingButton.isSupported;
 
   /// The account being signed in from the list.
   String? _opening;
@@ -60,7 +63,7 @@ class _LoginScreenState extends State<LoginScreen> {
     if (app.authError != null) _error = () => app.authError;
     // A failed sign-in says why next to the form it came from.
     _picking = app.accounts.isNotEmpty && app.authError == null;
-    _choosing = !_picking && app.authError == null && _canScan;
+    _choosing = !_picking && app.authError == null && _canChoose;
   }
 
   void _fillFrom(AppState app) {
@@ -115,7 +118,7 @@ class _LoginScreenState extends State<LoginScreen> {
   void _otherServer() {
     setState(() {
       _picking = false;
-      _choosing = _canScan;
+      _choosing = _canChoose;
       _error = null;
       _server.text = 'https://';
       _user.clear();
@@ -156,21 +159,26 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  /// Scans the server's pairing code and signs in with what it carries.
-  Future<void> _scan() async {
-    final scan = widget.scanPairingCode ?? PairScanScreen.open;
-    final code = await scan(context);
+  Future<void> _scan() => _pair(widget.scanPairingCode ?? PairScanScreen.open);
+
+  Future<void> _pair(
+    Future<PairingCode?> Function(BuildContext) resolve,
+  ) async {
+    final confirmation = PairingConfirmation(context.read<AppState>());
+    final code = await resolve(context);
     if (code == null || !mounted) return;
+    if (!await confirmation.confirm(context, code) || !mounted) return;
     // The filled form, so a refused sign-in says why next to what the code
     // carried.
     setState(() {
+      _picking = false;
       _choosing = false;
       _server.text = code.serverUrl;
       _user.text = code.username;
       _pass.text = code.password;
     });
     await WidgetsBinding.instance.endOfFrame;
-    if (!mounted) return;
+    if (!mounted || !confirmation.canContinue) return;
     await _submit(
       crewName: code.crewName,
       retryTransient: code.fromHobCrewLink,
@@ -290,12 +298,17 @@ class _LoginScreenState extends State<LoginScreen> {
             label: Text(s.savedAccounts),
           ),
         ),
-      FilledButton.icon(
-        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-        onPressed: _busy ? null : _scan,
-        icon: const Icon(Icons.qr_code_scanner),
-        label: Text(s.scanQr),
-      ),
+      if (DesktopPairingButton.isSupported)
+        DesktopPairingButton(
+          onPressed: _busy ? null : () => _pair(DesktopPairingDialog.open),
+        )
+      else
+        FilledButton.icon(
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+          onPressed: _busy ? null : _scan,
+          icon: const Icon(Icons.qr_code_scanner),
+          label: Text(s.scanQr),
+        ),
       const SizedBox(height: 12),
       OutlinedButton.icon(
         style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
@@ -306,7 +319,11 @@ class _LoginScreenState extends State<LoginScreen> {
                 _error = null;
               }),
         icon: const Icon(Icons.keyboard_outlined),
-        label: Text(s.enterManually),
+        label: Text(
+          DesktopPairingButton.isSupported
+              ? s.signInWithPassword
+              : s.enterManually,
+        ),
       ),
       if (error != null) ...[const SizedBox(height: 12), FormErrorBox(error)],
       const SizedBox(height: 24),
@@ -410,14 +427,14 @@ class _LoginScreenState extends State<LoginScreen> {
                     else ...[
                       // Back to the choice of scanning, or to the saved
                       // accounts where there is no scanner.
-                      if (_canScan || app.accounts.isNotEmpty)
+                      if (_canChoose || app.accounts.isNotEmpty)
                         Align(
                           alignment: AlignmentDirectional.centerStart,
                           child: TextButton.icon(
                             onPressed: _busy
                                 ? null
                                 : () => setState(() {
-                                    if (_canScan) {
+                                    if (_canChoose) {
                                       _choosing = true;
                                     } else {
                                       _picking = true;
@@ -425,7 +442,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                     _error = null;
                                   }),
                             icon: const Icon(Icons.arrow_back),
-                            label: Text(_canScan ? s.back : s.savedAccounts),
+                            label: Text(_canChoose ? s.back : s.savedAccounts),
                           ),
                         ),
                       TextFormField(
@@ -516,7 +533,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ],
                       // With a scanner the demo is offered on the choice
                       // before the form.
-                      if (!_canScan) ...[
+                      if (!_canChoose) ...[
                         const SizedBox(height: 24),
                         _demoButton(s),
                       ],

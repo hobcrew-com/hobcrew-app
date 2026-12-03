@@ -1,6 +1,10 @@
 import 'dart:convert';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart';
 
 import '../api/hermes_http.dart';
+import '../api/server_address.dart';
 
 /// Why a scanned code cannot be used.
 enum PairingFailure {
@@ -9,6 +13,9 @@ enum PairingFailure {
 
   /// A pairing code in a format newer than this app knows.
   newerVersion,
+
+  /// The server in the QR code needs a secure connection.
+  insecureServer,
 
   /// A HobCrew code expired, was already used, or could not be exchanged.
   unavailable,
@@ -73,12 +80,13 @@ class PairingCode {
     if (v != version || user is! String || password is! String) {
       throw notPairing;
     }
-    final uri = Uri.tryParse(url.trim());
-    if (uri == null ||
-        !(uri.scheme == 'https' || uri.scheme == 'http') ||
-        uri.host.isEmpty ||
-        user.trim().isEmpty ||
-        password.isEmpty) {
+    if (user.trim().isEmpty || password.isEmpty) throw notPairing;
+    try {
+      parseServerAddress(url);
+    } on ServerAddressProblem catch (problem) {
+      if (problem == ServerAddressProblem.insecure) {
+        throw const PairingException(PairingFailure.insecureServer);
+      }
       throw notPairing;
     }
     return PairingCode(
@@ -109,7 +117,10 @@ class MobilePairingLink {
 
   final String token;
 
-  static MobilePairingLink? tryParse(Uri uri) {
+  static MobilePairingLink? tryParse(
+    Uri uri, {
+    bool allowAndroidIntent = false,
+  }) {
     if (uri.userInfo.isNotEmpty || uri.hasQuery) return null;
     String? token;
     if (uri.scheme == _origin.scheme &&
@@ -117,7 +128,8 @@ class MobilePairingLink {
         uri.port == _origin.port &&
         uri.path == '/pair') {
       token = uri.fragment;
-    } else if (uri.scheme == 'hobcrew' &&
+    } else if (allowAndroidIntent &&
+        uri.scheme == 'hobcrew' &&
         uri.host == 'pair' &&
         !uri.hasPort &&
         !uri.hasFragment &&
@@ -130,33 +142,95 @@ class MobilePairingLink {
   }
 
   Future<PairingCode> redeem() async {
-    final http = HermesHttp(baseUrl: _origin);
+    HermesHttp? http;
     try {
+      http = HermesHttp(baseUrl: _origin);
       final response = await http.postJson('/api/mobile-pairing/redeem', {
         'token': token,
       });
-      final result = PairingCode.parse(jsonEncode(response));
-      final server = Uri.parse(result.serverUrl);
-      if (server.scheme != 'https' ||
-          !server.host.endsWith('.$_crewDomain') ||
-          server.userInfo.isNotEmpty ||
-          server.port != 443 ||
-          !(server.path.isEmpty || server.path == '/') ||
-          server.hasQuery ||
-          server.hasFragment) {
-        throw const PairingException(PairingFailure.unavailable);
-      }
-      return PairingCode(
-        serverUrl: result.serverUrl,
-        username: result.username,
-        password: result.password,
-        crewName: result.crewName,
-        fromHobCrewLink: true,
-      );
+      return _parseHostedPairing(response);
     } catch (_) {
       throw const PairingException(PairingFailure.unavailable);
     } finally {
-      http.close();
+      http?.close();
     }
   }
+}
+
+/// A request started on this Mac. Only the hash is shown to the user or web
+/// page. The verifier stays in memory and travels only to the exchange API.
+class DesktopPairingRequest {
+  DesktopPairingRequest() : _verifier = _newVerifier();
+
+  static String _newVerifier() {
+    final random = Random.secure();
+    return base64Url
+        .encode(List.generate(32, (_) => random.nextInt(256)))
+        .replaceAll('=', '');
+  }
+
+  final String _verifier;
+  late final String requestCode = sha256
+      .convert(utf8.encode(_verifier))
+      .toString();
+
+  String get verificationCode => [
+    for (
+      var start = requestCode.length - 16;
+      start < requestCode.length;
+      start += 4
+    )
+      requestCode.substring(start, start + 4),
+  ].join('-');
+
+  static Uri get crewsUrl {
+    final origin = MobilePairingLink._origin;
+    return Uri(
+      scheme: origin.scheme,
+      host: origin.host,
+      port: origin.port,
+      path: '/crews',
+    );
+  }
+
+  /// An unapproved or expired request can be checked again after the user
+  /// confirms it in the browser. The server only releases credentials once.
+  Future<PairingCode?> check() async {
+    HermesHttp? http;
+    try {
+      http = HermesHttp(baseUrl: MobilePairingLink._origin);
+      final response = await http.postJson('/api/mobile-pairing/redeem', {
+        'desktopVerifier': _verifier,
+      });
+      return _parseHostedPairing(response);
+    } on HermesHttpException catch (error) {
+      if (error.statusCode == 410) return null;
+      throw const PairingException(PairingFailure.unavailable);
+    } catch (_) {
+      throw const PairingException(PairingFailure.unavailable);
+    } finally {
+      http?.close();
+    }
+  }
+}
+
+PairingCode _parseHostedPairing(Object? response) {
+  final result = PairingCode.parse(jsonEncode(response));
+  final server = Uri.parse(result.serverUrl);
+  if (server.scheme != 'https' ||
+      !server.host.endsWith('.${MobilePairingLink._crewDomain}') ||
+      server.userInfo.isNotEmpty ||
+      server.port != 443 ||
+      !(server.path.isEmpty || server.path == '/') ||
+      server.hasQuery ||
+      server.hasFragment) {
+    throw const PairingException(PairingFailure.unavailable);
+  }
+  return PairingCode(
+    serverUrl: result.serverUrl,
+    username: result.username,
+    password: result.password,
+    crewName: result.crewName,
+    fromHobCrewLink: true,
+  );
 }

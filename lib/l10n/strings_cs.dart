@@ -30,6 +30,9 @@ class StringsCs extends Strings {
   String get serverInvalid =>
       'Zadej adresu serveru, třeba https://posadka.example.com';
   @override
+  String get serverRequiresHttps =>
+      'Použij zabezpečenou adresu serveru začínající https://.';
+  @override
   String get usernameLabel => 'Uživatel';
   @override
   String get passwordLabel => 'Heslo';
@@ -137,13 +140,43 @@ class StringsCs extends Strings {
   @override
   String get back => 'Zpět';
   @override
-  String get mobilePairingTitle => 'Připojit posádku z odkazu?';
+  String get mobilePairingTitle => 'Připojit se k tomuto serveru?';
+  @override
+  String get signInInterrupted => 'Přihlášení bylo přerušeno. Zkus to znovu.';
   @override
   String get mobilePairingUnavailable =>
       'Posádku se nepodařilo připojit. Vytvoř nový kód na webu HobCrew.';
   @override
   String get mobilePairingSignInFailed =>
       'Kód prošel, ale přihlášení k posádce se nepodařilo.';
+  @override
+  String get desktopPairingStart => 'Spárovat přes HobCrew';
+  @override
+  String get desktopPairingTitle => 'Spárovat tento Mac';
+  @override
+  String get desktopPairingPasteTitle => 'Vlož párovací kód na web';
+  @override
+  String get desktopPairingInstructions =>
+      'Na hobcrew.com otevři detail své posádky a rozbal „Připojit HobCrew na Macu“. Kód níže vlož do pole „Párovací kód z aplikace“.';
+  @override
+  String get desktopPairingCopyCode => 'Zkopírovat kód a otevřít web';
+  @override
+  String get desktopPairingCopyFailed =>
+      'Kód se nepodařilo zkopírovat. Označ ho a zkopíruj ručně.';
+  @override
+  String get desktopPairingVerificationCode => 'Kontrolní kód';
+  @override
+  String get desktopPairingCompare =>
+      'Srovnej tento kód s kontrolním kódem na webu. Pokud se shodují, klikni na webu na „Spárovat Mac“ a pak tady na „Dokončit párování“.';
+  @override
+  String get desktopPairingCheck => 'Dokončit párování';
+  @override
+  String get desktopPairingPending =>
+      'Žádost zatím není potvrzená. Po potvrzení na webu to zkus znovu. '
+      'Pokud vypršela, zavři toto okno a začni znovu.';
+  @override
+  String get desktopPairingCheckFailed =>
+      'Párování se nepodařilo ověřit. Zkus to znovu.';
   @override
   String get scanTitle => 'Naskenujte QR kód';
   @override
@@ -517,6 +550,41 @@ class StringsCs extends Strings {
   @override
   String get send => 'Odeslat';
 
+  @override
+  String get queueSend => 'Do fronty';
+
+  @override
+  String get queueSendFull => 'Zařadit do fronty';
+
+  @override
+  String get queueSendHint => 'Bot zprávu vezme po dokončení odpovědi.';
+
+  @override
+  String get sendOptions => 'Možnosti odeslání';
+
+  @override
+  String get queuedMessage => 'Ve frontě';
+
+  @override
+  String get queueUnconfirmed => 'Zařazení zprávy se nepodařilo potvrdit.';
+
+  @override
+  String get steerReply => 'Doplnit aktuální odpověď';
+
+  @override
+  String get steerReplyHint => 'Předat text do rozpracované odpovědi.';
+
+  @override
+  String get steerUnavailable =>
+      'Aktuální odpověď už nelze doplnit. Zkus zprávu zařadit do fronty.';
+
+  @override
+  String get steerUnconfirmed =>
+      'Doplnění se nepodařilo potvrdit. Zkontroluj chat před dalším odesláním.';
+
+  @override
+  String steerAccepted(String text) => 'Doplněno do odpovědi: $text';
+
   // Attachments and sharing
   @override
   String get addAttachment => 'Přidat přílohu';
@@ -565,6 +633,10 @@ class StringsCs extends Strings {
   String get waitForUploads => 'Počkej, až se přílohy nahrají';
   @override
   String get linkOpenFailed => 'Odkaz se nepodařilo otevřít.';
+  @override
+  String loadRemoteImageFrom(String source) => 'Načíst obrázek z $source';
+  @override
+  String get remoteImageLoadFailed => 'Obrázek se nepodařilo načíst.';
   @override
   String get shareTitle => 'Poslat Hobíkovi';
   @override
@@ -626,6 +698,13 @@ class StringsCs extends Strings {
   @override
   String approvalTitle(String? tool) =>
       'Hobík žádá o schválení${tool != null ? ' ($tool)' : ''}';
+  @override
+  String get approvalFullCommand => 'Celý příkaz';
+  @override
+  String get approvalShowFullCommand => 'Zobrazit celý příkaz';
+  @override
+  String get approvalCommandHiddenCharacters =>
+      'Skryté znaky, které mění směr textu, jsou označené v závorkách.';
   @override
   String get allowOnce => 'Povolit jednou';
   @override

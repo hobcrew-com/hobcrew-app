@@ -12,6 +12,7 @@ import '../api/group_models.dart';
 import '../api/hermes_http.dart';
 import '../api/hermes_rpc.dart';
 import '../api/models.dart';
+import '../api/server_address.dart';
 import '../api/team_catalog.dart';
 import '../demo/demo_hermes.dart';
 import '../l10n/strings.dart';
@@ -240,7 +241,11 @@ class AppState extends ChangeNotifier {
     final account = activeAccount;
     serverUrl = account?.serverUrl ?? '';
     username = account?.username ?? '';
-    _password = await _store.password();
+    if (!await _loadSavedPassword()) {
+      phase = AuthPhase.signedOut;
+      notifyListeners();
+      return;
+    }
     await _loadLocal();
     final cookies = await _store.cookies();
     if (cookies.isEmpty || serverUrl.isEmpty) {
@@ -249,7 +254,7 @@ class AppState extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    _setupClients(await _baseUrl(serverUrl), cookies);
+    _setupClients(await _newHttp(serverUrl, cookies));
     final http = _http!;
     try {
       final check = http.getJson('/api/auth/me');
@@ -324,8 +329,7 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  void _setupClients(Uri base, Map<String, String> cookies) {
-    final http = HermesHttp(baseUrl: base, cookies: cookies);
+  void _setupClients(HermesHttp http) {
     // Bound to this account: a late response must not write its cookies
     // into the account switched to meanwhile.
     final account = activeId;
@@ -410,11 +414,28 @@ class AppState extends ChangeNotifier {
     );
   }
 
-  /// The address the clients talk to: the account's server, or the running
-  /// demo server for a demo account.
-  Future<Uri> _baseUrl(String serverUrl) async => DemoHermes.isDemo(serverUrl)
-      ? await DemoHermes.baseUrl()
-      : Uri.parse(serverUrl);
+  Future<HermesHttp> _newHttp(
+    String serverUrl, [
+    Map<String, String>? cookies,
+  ]) async => DemoHermes.isDemo(serverUrl)
+      ? HermesHttp.demo(baseUrl: await DemoHermes.baseUrl(), cookies: cookies)
+      : HermesHttp(baseUrl: parseServerAddress(serverUrl), cookies: cookies);
+
+  /// Keeps an old account visible so the user can enter a secure address,
+  /// without putting its remembered password in the sign-in form.
+  Future<bool> _loadSavedPassword() async {
+    _password = null;
+    try {
+      if (serverUrl.isNotEmpty && !DemoHermes.isDemo(serverUrl)) {
+        parseServerAddress(serverUrl);
+      }
+    } on ServerAddressProblem catch (problem) {
+      _authError = () => describeError(problem);
+      return false;
+    }
+    _password = await _store.password();
+    return true;
+  }
 
   /// Adds a server while signed in to another one, and switches to it once
   /// it signs in. Nothing is saved when the sign-in fails; the current
@@ -473,12 +494,11 @@ class AppState extends ChangeNotifier {
       password,
       retryTransient: retryTransient,
     );
-    if (retryTransient &&
-        (_disposed ||
-            locked ||
-            activeId != previousAccount ||
-            phase != previousPhase)) {
-      throw StateError('The sign-in was interrupted');
+    if (_disposed ||
+        activeId != previousAccount ||
+        phase != previousPhase ||
+        (phase == AuthPhase.signedIn && locked)) {
+      throw StateError(Strings.current.signInInterrupted);
     }
     await _teardown(clearCookies: false);
     if (account.id != activeId) await _leaveAccount();
@@ -499,7 +519,7 @@ class AppState extends ChangeNotifier {
     await _store.savePassword(_password);
     await _store.setAutoLogin(true);
     await _store.saveCookies(cookies);
-    _setupClients(await _baseUrl(serverUrl), cookies);
+    _setupClients(await _newHttp(serverUrl, cookies));
     await _loadLocal();
     _enterSignedIn();
   }
@@ -512,7 +532,6 @@ class AppState extends ChangeNotifier {
     String password, {
     bool retryTransient = false,
   }) async {
-    final base = await _baseUrl(serverUrl);
     final body = {
       'provider': 'basic',
       'username': username,
@@ -531,7 +550,7 @@ class AppState extends ChangeNotifier {
     final elapsed = Stopwatch()..start();
     var retry = 0;
     while (true) {
-      final http = HermesHttp(baseUrl: base);
+      final http = await _newHttp(serverUrl);
       try {
         final login = http.postJson('/auth/password-login', body);
         await (retryTransient
@@ -572,7 +591,7 @@ class AppState extends ChangeNotifier {
     final cookies = await _signIn(serverUrl, username, password);
     await _teardown(clearCookies: true);
     await _store.saveCookies(cookies);
-    _setupClients(await _baseUrl(serverUrl), cookies);
+    _setupClients(await _newHttp(serverUrl, cookies));
   }
 
   // --- accounts --------------------------------------------------------------
@@ -643,7 +662,7 @@ class AppState extends ChangeNotifier {
     final account = activeAccount!;
     serverUrl = account.serverUrl;
     username = account.username;
-    _password = await _store.password();
+    await _loadSavedPassword();
     notifyListeners();
   }
 
@@ -720,17 +739,15 @@ class AppState extends ChangeNotifier {
   Future<void> _signOutQuietly(ServerAccount account) async {
     final cookies = await _store.cookies(account: account.id);
     if (cookies.isEmpty || DemoHermes.isDemo(account.serverUrl)) return;
-    final http = HermesHttp(
-      baseUrl: Uri.parse(account.serverUrl),
-      cookies: cookies,
-    );
+    HermesHttp? http;
     try {
+      http = await _newHttp(account.serverUrl, cookies);
       await http
           .postJson('/auth/logout', null)
           .timeout(const Duration(seconds: 5));
     } catch (_) {
     } finally {
-      http.close();
+      http?.close();
     }
   }
 
@@ -778,6 +795,8 @@ class AppState extends ChangeNotifier {
     http?.onCookiesChanged = null;
     loadingHobs = false;
     _loadingGroups = false;
+    openHob = null;
+    openGroup = null;
     unawaited(_backgroundTime.end());
     _rosterTimer?.cancel();
     _rosterTimer = null;
@@ -2257,6 +2276,11 @@ class AppState extends ChangeNotifier {
 
   // --- notifications -------------------------------------------------------
 
+  // Biometric protection requires approval in the app, even before a resume
+  // updates the lock screen.
+  bool get _canAnswerApprovalFromNotification =>
+      phase == AuthPhase.signedIn && !biometricLock && !locked;
+
   Future<void> _initNotifications() async {
     try {
       final p = await SharedPreferences.getInstance();
@@ -2329,7 +2353,10 @@ class AppState extends ChangeNotifier {
       body: body,
       blocking: alert.blocking,
       face: face,
-      approve: alert.kind == AlertKind.approval ? alert.id : null,
+      approve:
+          alert.kind == AlertKind.approval && _canAnswerApprovalFromNotification
+          ? alert.id
+          : null,
     );
   }
 
@@ -2539,13 +2566,13 @@ class AppState extends ChangeNotifier {
   /// The user tapped a notification ([NotifyTarget.key]): open that Hob's
   /// or group's chat as soon as the app is unlocked.
   /// A tapped notification (`<target>`), or a pressed button on one
-  /// (`<target>#<choice>#<request id>`): the chat opens either way; the
-  /// button also answers that request, if it still waits and the app is
-  /// unlocked (a locked app shows the request once unlocked instead).
+  /// (`<target>#<choice>#<request id>`): the chat opens either way. When
+  /// biometric protection is off, the button can also answer a pending
+  /// request from the signed-in session.
   void openChatFromNotification(String payload) {
     final parts = payload.split('#');
     _setPending(parts.first);
-    if (parts.length == 3 && !locked) {
+    if (parts.length == 3 && _canAnswerApprovalFromNotification) {
       final target = NotifyTarget.parse(parts.first);
       final chat = target == null || target.isGroup ? null : _chats[target.id];
       chat?.answerApprovalFor(parts[2], parts[1]);
@@ -2768,7 +2795,10 @@ class AppState extends ChangeNotifier {
     if (e is SocketException) return s.errorUnreachable(e.message);
     if (e is HandshakeException) return s.errorTls(e.message);
     if (e is TimeoutException) return s.errorTimeout;
-    if (e is FormatException) return s.errorBadServerUrl;
+    if (e == ServerAddressProblem.insecure) return s.serverRequiresHttps;
+    if (e == ServerAddressProblem.invalid || e is FormatException) {
+      return s.errorBadServerUrl;
+    }
     if (e is StateError) return e.message;
     if (e is RpcException) {
       return switch (e.local) {

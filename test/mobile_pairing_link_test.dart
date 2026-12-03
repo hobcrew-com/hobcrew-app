@@ -10,8 +10,10 @@ void main() {
           ?.token,
       token,
     );
+    final intent = Uri.parse('hobcrew://pair/$token');
+    expect(MobilePairingLink.tryParse(intent), isNull);
     expect(
-      MobilePairingLink.tryParse(Uri.parse('hobcrew://pair/$token'))?.token,
+      MobilePairingLink.tryParse(intent, allowAndroidIntent: true)?.token,
       token,
     );
   });
@@ -28,7 +30,10 @@ void main() {
       'hobcrew://pair/extra/$token',
       'hobcrew://other/$token',
     ]) {
-      expect(MobilePairingLink.tryParse(Uri.parse(link)), isNull);
+      expect(
+        MobilePairingLink.tryParse(Uri.parse(link), allowAndroidIntent: true),
+        isNull,
+      );
     }
   });
 }

@@ -30,6 +30,9 @@ class StringsEn extends Strings {
   String get serverInvalid =>
       'Enter a server address, such as https://crew.example.com';
   @override
+  String get serverRequiresHttps =>
+      'Use a secure server address starting with https://.';
+  @override
   String get usernameLabel => 'Username';
   @override
   String get passwordLabel => 'Password';
@@ -133,13 +136,43 @@ class StringsEn extends Strings {
   @override
   String get back => 'Back';
   @override
-  String get mobilePairingTitle => 'Connect a crew from this link?';
+  String get mobilePairingTitle => 'Connect to this server?';
+  @override
+  String get signInInterrupted => 'Sign-in was interrupted. Try again.';
   @override
   String get mobilePairingUnavailable =>
       'Couldn’t connect the crew. Create a new code on the HobCrew website.';
   @override
   String get mobilePairingSignInFailed =>
       'The code worked, but the app couldn’t sign in to the crew.';
+  @override
+  String get desktopPairingStart => 'Pair via HobCrew';
+  @override
+  String get desktopPairingTitle => 'Pair this Mac';
+  @override
+  String get desktopPairingPasteTitle =>
+      'Paste the pairing code on the website';
+  @override
+  String get desktopPairingInstructions =>
+      'On hobcrew.com, open your crew and expand “Connect HobCrew on your Mac”. Paste the code below into “Pairing code from the app”.';
+  @override
+  String get desktopPairingCopyCode => 'Copy code and open website';
+  @override
+  String get desktopPairingCopyFailed =>
+      'Couldn’t copy the code. Select the code and copy it manually.';
+  @override
+  String get desktopPairingVerificationCode => 'Verification code';
+  @override
+  String get desktopPairingCompare =>
+      'Compare this code with the verification code on the website. If they match, select “Pair Mac” on the website, then “Finish pairing” here.';
+  @override
+  String get desktopPairingCheck => 'Finish pairing';
+  @override
+  String get desktopPairingPending =>
+      'No approved request yet. Check again after you approve it on the website. '
+      'If it expired, close this window and start again.';
+  @override
+  String get desktopPairingCheckFailed => 'Couldn’t check pairing. Try again.';
   @override
   String get scanTitle => 'Scan the QR code';
   @override
@@ -507,6 +540,42 @@ class StringsEn extends Strings {
   @override
   String get send => 'Send';
 
+  @override
+  String get queueSend => 'Queue';
+
+  @override
+  String get queueSendFull => 'Add to queue';
+
+  @override
+  String get queueSendHint => 'The Hob will read it after its current reply.';
+
+  @override
+  String get sendOptions => 'Send options';
+
+  @override
+  String get queuedMessage => 'Queued';
+
+  @override
+  String get queueUnconfirmed =>
+      'Could not confirm that the message was queued.';
+
+  @override
+  String get steerReply => 'Add to current reply';
+
+  @override
+  String get steerReplyHint => 'Pass the text to the Hob while it is replying.';
+
+  @override
+  String get steerUnavailable =>
+      'The current reply can no longer be updated. Try adding your message to the queue.';
+
+  @override
+  String get steerUnconfirmed =>
+      'Could not confirm the update. Check the chat before sending it again.';
+
+  @override
+  String steerAccepted(String text) => 'Added to the current reply: $text';
+
   // Attachments and sharing
   @override
   String get addAttachment => 'Add attachment';
@@ -555,6 +624,10 @@ class StringsEn extends Strings {
   String get waitForUploads => 'Wait until the attachments are uploaded';
   @override
   String get linkOpenFailed => 'Could not open the link.';
+  @override
+  String loadRemoteImageFrom(String source) => 'Load image from $source';
+  @override
+  String get remoteImageLoadFailed => 'Could not load the image.';
   @override
   String get shareTitle => 'Send to a Hob';
   @override
@@ -611,6 +684,13 @@ class StringsEn extends Strings {
   @override
   String approvalTitle(String? tool) =>
       'The Hob needs your approval${tool != null ? ' ($tool)' : ''}';
+  @override
+  String get approvalFullCommand => 'Full command';
+  @override
+  String get approvalShowFullCommand => 'Show full command';
+  @override
+  String get approvalCommandHiddenCharacters =>
+      'Hidden characters that change text direction are shown in brackets.';
   @override
   String get allowOnce => 'Allow once';
   @override

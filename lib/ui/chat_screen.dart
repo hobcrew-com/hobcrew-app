@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,6 +17,7 @@ import 'prompt_card.dart';
 import 'sheets.dart';
 import 'attachments_ui.dart';
 import 'chat_search_bar.dart';
+import 'chat_send_shortcut.dart';
 import '../state/mentions.dart';
 import 'hob_avatar.dart';
 import 'offline_bar.dart';
@@ -270,23 +273,38 @@ class _ChatViewState extends State<ChatView> {
     super.dispose();
   }
 
-  void _send(ChatController c) {
-    // Enter while picking a Hob takes the highlighted one.
+  Future<void> _send(ChatController c, {bool steer = false}) async {
+    // Finish picking the highlighted Hob before sending.
     if (_mentionOpen) {
       _pickMention(_mentionOptions[_mentionIndex]);
       return;
     }
     final draft = context.read<ComposerDraft>();
     final text = _input.text;
-    if (c.busy || !c.ready || !draft.ready) return;
+    if (!c.ready || c.sendingFollowUp || !draft.ready) return;
     if (c.needsModel) {
       pickSessionModel(context, c);
       return;
     }
     if (text.trim().isEmpty && draft.isEmpty) return;
-    _input.clear();
     HapticFeedback.lightImpact();
-    c.send(text, attachments: draft.take());
+    if (c.queueMode || steer) {
+      final items = draft.items.toList();
+      final accepted = await c.sendFollowUp(
+        text,
+        attachments: [for (final item in items) ?item.uploaded],
+        steer: steer,
+      );
+      if (!accepted) return;
+      for (final item in items) {
+        draft.remove(item);
+      }
+      if (!mounted) return;
+      if (_input.text == text) _input.clear();
+    } else {
+      _input.clear();
+      unawaited(c.send(text, attachments: draft.take()));
+    }
     _focus.requestFocus();
     if (_scroll.hasClients) _jumpToBottom();
   }
@@ -373,6 +391,11 @@ class _ChatViewState extends State<ChatView> {
                 ],
               ),
               actions: [
+                if (c.busy)
+                  TextButton(
+                    onPressed: c.ready ? c.interrupt : null,
+                    child: Text(s.stop),
+                  ),
                 PopupMenuButton<String>(
                   tooltip: s.chatMenu,
                   position: PopupMenuPosition.under,
@@ -530,6 +553,7 @@ class _ChatViewState extends State<ChatView> {
                 chat: c,
                 draft: draft,
                 onSend: () => _send(c),
+                onSteer: () => _send(c, steer: true),
               ),
             ),
         ],
@@ -569,7 +593,7 @@ class _ChatViewState extends State<ChatView> {
     if (c.phase == ChatPhase.starting && c.messages.isEmpty) {
       return const ChatSkeleton();
     }
-    if (c.messages.isEmpty) {
+    if (c.messages.isEmpty && c.queuedMessages.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(32),
@@ -597,8 +621,9 @@ class _ChatViewState extends State<ChatView> {
         ),
       );
     }
-    final items = c.messages.reversed.toList();
-    final showTyping = c.busy && items.first.role == ChatRole.user;
+    final queued = c.queuedMessages.toSet();
+    final items = [...queued.toList().reversed, ...c.messages.reversed];
+    final showTyping = c.busy && c.messages.lastOrNull?.role == ChatRole.user;
     bool endOfTurn(int i) {
       final m = items[i];
       return m.role == ChatRole.assistant &&
@@ -611,7 +636,9 @@ class _ChatViewState extends State<ChatView> {
     final newestEnd = [for (var i = 0; i < items.length; i++) i]
         .where(endOfTurn)
         .firstOrNull;
-    final newestUser = items.indexWhere((m) => m.role == ChatRole.user);
+    final newestUser = items.indexWhere(
+      (m) => m.role == ChatRole.user && !queued.contains(m),
+    );
     // Rows move as replies stream in: recheck the question after layout.
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkPrompt());
     return SelectionArea(
@@ -631,7 +658,8 @@ class _ChatViewState extends State<ChatView> {
           final current = hit && identical(_matches[_match], m);
           final row = _MessageRow(
             key: i == newestUser ? _lastUserKey : null,
-            message: items[i],
+            message: m,
+            queued: queued.contains(m),
             meta: !endOfTurn(i)
                 ? _Meta.none
                 : i == newestEnd
@@ -830,11 +858,13 @@ class _MessageRow extends StatefulWidget {
   const _MessageRow({
     super.key,
     required this.message,
+    required this.queued,
     required this.meta,
     required this.controller,
   });
 
   final ChatMessage message;
+  final bool queued;
   final _Meta meta;
   final ChatController controller;
 
@@ -927,6 +957,16 @@ class _MessageRowState extends State<_MessageRow> {
                             ),
                             style: theme.textTheme.bodyMedium?.copyWith(
                               color: cs.onPrimaryContainer,
+                            ),
+                          ),
+                        if (widget.queued)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              Strings.of(context).queuedMessage,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: cs.onPrimaryContainer,
+                              ),
                             ),
                           ),
                       ],
@@ -1493,6 +1533,7 @@ class _Composer extends StatelessWidget {
     required this.chat,
     required this.draft,
     required this.onSend,
+    required this.onSteer,
   });
 
   final TextEditingController controller;
@@ -1500,6 +1541,7 @@ class _Composer extends StatelessWidget {
   final ChatController chat;
   final ComposerDraft draft;
   final VoidCallback onSend;
+  final VoidCallback onSteer;
 
   static const _effortLabels = {
     'minimal': 'Min',
@@ -1521,6 +1563,7 @@ class _Composer extends StatelessWidget {
     final cs = theme.colorScheme;
     final s = Strings.of(context);
     final canType = chat.ready || chat.busy;
+    final canSend = chat.ready && draft.ready && !chat.sendingFollowUp;
     final chipStyle = theme.textTheme.labelSmall?.copyWith(
       color: cs.onSurfaceVariant,
     );
@@ -1547,15 +1590,13 @@ class _Composer extends StatelessWidget {
                     child: AttachButton(draft: draft, enabled: canType),
                   ),
                   Expanded(
-                    child: CallbackShortcuts(
-                      bindings: {
-                        // Enter sends, Shift+Enter adds a newline (desktop keyboards).
-                        const SingleActivator(LogicalKeyboardKey.enter): onSend,
-                      },
+                    child: ChatSendShortcut(
+                      onSend: onSend,
                       child: TextField(
                         controller: controller,
                         focusNode: focusNode,
                         enabled: canType,
+                        readOnly: chat.sendingFollowUp,
                         minLines: 1,
                         maxLines: 6,
                         textInputAction: TextInputAction.newline,
@@ -1592,11 +1633,12 @@ class _Composer extends StatelessWidget {
                   ),
                   Padding(
                     padding: const EdgeInsets.all(4),
-                    child: chat.busy
-                        ? IconButton.filledTonal(
-                            tooltip: s.stop,
-                            onPressed: chat.interrupt,
-                            icon: const Icon(Icons.stop, size: 20),
+                    child: chat.queueMode
+                        ? _BusySendButton(
+                            onSend: canSend ? onSend : null,
+                            onSteer: canSend && draft.isEmpty ? onSteer : null,
+                            showOptions: chat.canSteer,
+                            controller: controller,
                           )
                         : IconButton.filled(
                             tooltip: !draft.ready
@@ -1604,9 +1646,7 @@ class _Composer extends StatelessWidget {
                                 : chat.needsModel
                                 ? s.chooseModel
                                 : s.send,
-                            onPressed: chat.ready && draft.ready
-                                ? onSend
-                                : null,
+                            onPressed: canSend ? onSend : null,
                             icon: Icon(
                               chat.needsModel
                                   ? Icons.memory_outlined
@@ -1630,6 +1670,89 @@ class _Composer extends StatelessWidget {
   }
 }
 
+class _BusySendButton extends StatelessWidget {
+  const _BusySendButton({
+    required this.onSend,
+    required this.onSteer,
+    required this.showOptions,
+    required this.controller,
+  });
+
+  final VoidCallback? onSend;
+  final VoidCallback? onSteer;
+  final bool showOptions;
+  final TextEditingController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    final cs = Theme.of(context).colorScheme;
+    if (!showOptions || onSend == null) {
+      return FilledButton(onPressed: onSend, child: Text(s.queueSend));
+    }
+    return Material(
+      color: cs.primary,
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextButton(
+            onPressed: onSend,
+            style: TextButton.styleFrom(
+              foregroundColor: cs.onPrimary,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+            ),
+            child: Text(s.queueSend),
+          ),
+          SizedBox(
+            height: 20,
+            width: 1,
+            child: ColoredBox(color: cs.onPrimary.withValues(alpha: 0.45)),
+          ),
+          PopupMenuButton<bool>(
+            tooltip: s.sendOptions,
+            iconColor: cs.onPrimary,
+            icon: const Icon(Icons.expand_more),
+            onSelected: (steer) => steer ? onSteer?.call() : onSend?.call(),
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: false,
+                child: _SendMenuLabel(s.queueSendFull, s.queueSendHint),
+              ),
+              PopupMenuItem(
+                value: true,
+                enabled: onSteer != null && controller.text.trim().isNotEmpty,
+                child: _SendMenuLabel(s.steerReply, s.steerReplyHint),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SendMenuLabel extends StatelessWidget {
+  const _SendMenuLabel(this.label, this.hint);
+
+  final String label;
+  final String hint;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label),
+        Text(hint, style: Theme.of(context).textTheme.bodySmall),
+      ],
+    ),
+  );
+}
+
 class _ApprovalCard extends StatelessWidget {
   const _ApprovalCard({required this.controller});
 
@@ -1646,11 +1769,15 @@ class _ApprovalCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final a = controller.approval!;
+    final ref = controller.approvalRef;
     final s = Strings.of(context);
     final cs = Theme.of(context).colorScheme;
     void answer(String choice) {
-      HapticFeedback.selectionClick();
-      controller.answerApproval(choice);
+      if (ref != null &&
+          identical(controller.approval, a) &&
+          controller.answerApprovalFor(ref, choice)) {
+        HapticFeedback.selectionClick();
+      }
     }
 
     // Deny and allow-once are the main pair; any other choice the server

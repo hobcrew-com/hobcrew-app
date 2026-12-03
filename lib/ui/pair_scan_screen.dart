@@ -59,7 +59,8 @@ class _PairScanScreenState extends State<PairScanScreen> {
         return;
       } on PairingException catch (e) {
         // A newer format says more than "not a pairing code".
-        if (e.failure == PairingFailure.unavailable) {
+        if (e.failure == PairingFailure.unavailable ||
+            e.failure == PairingFailure.insecureServer) {
           failure = e.failure;
           break;
         }
@@ -74,6 +75,7 @@ class _PairScanScreenState extends State<PairScanScreen> {
       () => _refused = (s) => switch (shown) {
         PairingFailure.newerVersion => s.scanNewerVersion,
         PairingFailure.unavailable => s.mobilePairingUnavailable,
+        PairingFailure.insecureServer => s.serverRequiresHttps,
         PairingFailure.notPairing => s.scanNotPairing,
       },
     );

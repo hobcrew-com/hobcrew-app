@@ -154,6 +154,24 @@ class ChatController extends ChangeNotifier {
   late final StreamSubscription<ConnectionStatus> _statusSub;
 
   final List<ChatMessage> messages = [];
+  final _serverQueue = <String, ChatMessage>{};
+  final _legacyQueue = <ChatMessage>[];
+  Iterable<ChatMessage> get queuedMessages =>
+      rpc.canonical ? _serverQueue.values : _legacyQueue;
+
+  bool sendingFollowUp = false;
+  bool get queueMode => busy || queuedMessages.isNotEmpty || _followUp != null;
+  bool get canSteer => rpc.canonical && busy && _startedGeneration != null;
+
+  Completer<void>? _submittingTurn;
+  int? _startedGeneration;
+
+  // A retry after a lost response must use the same prepared input and identity.
+  _FollowUpSubmission? _followUp;
+  String? _lastStartedAdmission;
+  String? _directSubmissionId;
+  int _queueRevision = 0;
+
   ChatPhase phase = ChatPhase.starting;
   String? error;
   String? statusText;
@@ -331,6 +349,7 @@ class ChatController extends ChangeNotifier {
     _sessionId = res['session_id'] as String?;
     _storedId = (res['stored_session_id'] as String?) ?? storedId;
     _adoptSnapshot(res);
+    _adoptQueue(res['pending']);
     messages
       ..clear()
       ..addAll(historyToMessages(res['display_messages'] ?? res['messages']));
@@ -341,6 +360,7 @@ class ChatController extends ChangeNotifier {
     _current = null;
     final running = res['running'] == true || res['inflight'] == true;
     phase = running ? ChatPhase.running : ChatPhase.idle;
+    _startedGeneration = running ? _generation : null;
     _clearPrompts();
     final prompts = res['prompts'];
     if (prompts is List) {
@@ -448,7 +468,7 @@ class ChatController extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> _reattach() async {
+  Future<void> _reattach({bool drainQueued = true}) async {
     final stored = _storedId;
     if (stored == null || _disposed) return;
     final wasRunning = phase == ChatPhase.running;
@@ -456,6 +476,7 @@ class ChatController extends ChangeNotifier {
       // A watcher fetches the transcript only when a turn may have ended
       // meanwhile: the reply is in it.
       await _resume(stored, history: !_watchOnly || wasRunning);
+      if (drainQueued) _drainLegacyQueue();
       if (wasRunning &&
           phase != ChatPhase.running &&
           approval == null &&
@@ -592,6 +613,20 @@ class ChatController extends ChangeNotifier {
       _notify();
       return;
     }
+    if (queueMode) {
+      await sendFollowUp(trimmed, attachments: attachments);
+      return;
+    }
+    await _sendTurn(trimmed, attachments);
+  }
+
+  Future<void> _sendTurn(
+    String trimmed,
+    List<ChatAttachment> attachments, {
+    bool fromLegacyQueue = false,
+  }) async {
+    final submitting = _submittingTurn = Completer<void>();
+    final submissionId = _directSubmissionId = uuidV4();
     _turnStart = messages.length;
     messages.add(
       ChatMessage(role: ChatRole.user, text: trimmed)
@@ -611,12 +646,22 @@ class ChatController extends ChangeNotifier {
     _notify();
     onPromptSent?.call();
     try {
-      await _submit(prompt, attachments);
+      await _submit(
+        prompt,
+        attachments,
+        submissionId: submissionId,
+        queued: fromLegacyQueue,
+      );
     } on RpcException catch (e) {
       if (e.isSessionGone && _storedId != null) {
-        await _reattach();
+        await _reattach(drainQueued: false);
         try {
-          await _submit(prompt, attachments);
+          await _submit(
+            prompt,
+            attachments,
+            submissionId: submissionId,
+            queued: fromLegacyQueue,
+          );
           return;
         } catch (e2) {
           _failTurn('$e2');
@@ -626,30 +671,213 @@ class ChatController extends ChangeNotifier {
       _failTurn(e.message);
     } catch (e) {
       _failTurn('$e');
+    } finally {
+      if (identical(_submittingTurn, submitting)) _submittingTurn = null;
+      submitting.complete();
     }
   }
 
-  Future<void> _submit(String text, List<ChatAttachment> attachments) async {
-    final turn = attachments.isEmpty
-        ? PreparedTurn(text, const [])
-        : await prepareTurn(
-            rpc,
-            sessionId: _sessionId!,
-            text: text,
-            attachments: attachments,
-            scoped: _scoped,
-          );
-    await rpc.requestWith(
-      'prompt.submit',
+  Future<PreparedTurn> _prepare(
+    String text,
+    List<ChatAttachment> attachments,
+  ) async => attachments.isEmpty
+      ? PreparedTurn(text, const [])
+      : await prepareTurn(
+          rpc,
+          sessionId: _sessionId!,
+          text: text,
+          attachments: attachments,
+          scoped: _scoped,
+        );
+
+  Future<void> _submit(
+    String text,
+    List<ChatAttachment> attachments, {
+    required String submissionId,
+    bool queued = false,
+  }) async {
+    final turn = await _prepare(text, attachments);
+    await _submitPrepared(turn, submissionId: submissionId, queued: queued);
+  }
+
+  Future<dynamic> _submitPrepared(
+    PreparedTurn turn, {
+    required String submissionId,
+    bool queued = false,
+  }) => rpc.requestWith(
+    'prompt.submit',
+    _scoped({
+      'session_id': _sessionId,
+      'text': turn.text,
+      if (turn.images.isNotEmpty) 'attachments': turn.images,
+      // The canonical owner admits identified input only.
+      if (rpc.canonical) 'submission_id': submissionId,
+      if (queued) 'queued': true,
+    }),
+    timeout: queued ? const Duration(seconds: 15) : const Duration(minutes: 5),
+  );
+
+  Future<bool> sendFollowUp(
+    String text, {
+    List<ChatAttachment> attachments = const [],
+    bool steer = false,
+  }) async {
+    final body = text.trim();
+    if (!ready || sendingFollowUp || (body.isEmpty && attachments.isEmpty)) {
+      return false;
+    }
+    if (steer && (!canSteer || attachments.isNotEmpty)) {
+      error = Strings.current.steerUnavailable;
+      _notify();
+      return false;
+    }
+    final generation = steer ? _startedGeneration : null;
+    sendingFollowUp = true;
+    error = null;
+    _notify();
+    try {
+      final current = _submittingTurn;
+      if (current != null) await current.future;
+      if (_disposed || !ready || (steer && generation != _startedGeneration)) {
+        error = steer
+            ? Strings.current.steerUnavailable
+            : Strings.current.chatNotReady;
+        return false;
+      }
+      if (generation != null) return await _steer(body, generation);
+      final message = ChatMessage(role: ChatRole.user, text: body)
+        ..attachments.addAll(attachments);
+      if (!rpc.canonical) {
+        _legacyQueue.add(message);
+        _drainLegacyQueue();
+        return true;
+      }
+
+      final target = _storedId;
+      final previous = _followUp;
+      final submission =
+          previous != null &&
+              previous.session == target &&
+              previous.text == body &&
+              listEquals(previous.attachments, attachments)
+          ? previous
+          : _FollowUpSubmission(
+              target,
+              body,
+              List.of(attachments),
+              uuidV4(),
+              await _prepare(
+                Mentions.annotate(body, roster?.call() ?? const [], _hob.name),
+                attachments,
+              ),
+            );
+      if (!ready || !rpc.canonical || _storedId != target) {
+        error = Strings.current.chatNotReady;
+        return false;
+      }
+      _followUp = submission;
+      final revision = _queueRevision;
+      final reply = await _submitPrepared(
+        submission.turn,
+        submissionId: submission.id,
+        queued: true,
+      );
+      if (reply is! Map ||
+          reply['admission_id'] is! String ||
+          !const {'queued', 'started', 'terminal'}.contains(reply['status'])) {
+        error = Strings.current.queueUnconfirmed;
+        return false;
+      }
+      final id = reply['admission_id'] as String;
+      if (reply['status'] == 'queued' &&
+          revision == _queueRevision &&
+          id != _lastStartedAdmission) {
+        _serverQueue[id] = message;
+      }
+      _followUp = null;
+      onPromptSent?.call();
+      return true;
+    } on RpcException catch (e) {
+      if (!steer && e.local == null) _followUp = null;
+      error = steer && e.local == null
+          ? Strings.current.steerUnavailable
+          : steer
+          ? Strings.current.steerUnconfirmed
+          : Strings.current.queueUnconfirmed;
+      return false;
+    } catch (_) {
+      error = steer
+          ? Strings.current.steerUnconfirmed
+          : Strings.current.queueUnconfirmed;
+      return false;
+    } finally {
+      sendingFollowUp = false;
+      _notify();
+    }
+  }
+
+  Future<bool> _steer(String body, int generation) async {
+    final result = await rpc.request(
+      'session.steer',
       _scoped({
         'session_id': _sessionId,
-        'text': turn.text,
-        if (turn.images.isNotEmpty) 'attachments': turn.images,
-        // The canonical owner admits identified input only.
-        if (rpc.canonical) 'submission_id': uuidV4(),
+        'execution_generation': generation,
+        'text': Mentions.annotate(body, roster?.call() ?? const [], _hob.name),
       }),
-      timeout: const Duration(minutes: 5),
     );
+    if (result is! Map || result['status'] != 'queued') {
+      error = result is Map && result['delivered'] == false
+          ? Strings.current.steerUnavailable
+          : Strings.current.steerUnconfirmed;
+      return false;
+    }
+    messages.add(
+      ChatMessage(
+        role: ChatRole.notice,
+        text: Strings.current.steerAccepted(body),
+      ),
+    );
+    return true;
+  }
+
+  void _adoptQueue(Object? pending) {
+    if (pending is! List) return;
+    _queueRevision++;
+    final rows = <String, ChatMessage>{};
+    for (final item in pending.whereType<Map>()) {
+      if (item['status'] != 'queued' ||
+          (_directSubmissionId != null &&
+              item['input_id'] == _directSubmissionId)) {
+        continue;
+      }
+      final id = item['admission_id'];
+      final text = item['text'];
+      if (id is! String || text is! String) continue;
+      final local = _followUp;
+      if (local != null && item['input_id'] == local.id) {
+        rows[id] = ChatMessage(role: ChatRole.user, text: local.text)
+          ..attachments.addAll(local.attachments);
+      } else {
+        final parsed = parseAttachmentRefs(text);
+        rows[id] =
+            _serverQueue[id] ??
+            (ChatMessage(
+              role: ChatRole.user,
+              text: Mentions.stripNote(parsed.text),
+            )..attachments.addAll(parsed.attachments));
+      }
+    }
+    _serverQueue
+      ..clear()
+      ..addAll(rows);
+  }
+
+  void _drainLegacyQueue() {
+    if (_disposed || rpc.canonical || !ready || busy || _legacyQueue.isEmpty) {
+      return;
+    }
+    final next = _legacyQueue.removeAt(0);
+    unawaited(_sendTurn(next.text, next.attachments, fromLegacyQueue: true));
   }
 
   /// Canonical dialect: the gateway routes every frame by its `profile` to
@@ -1174,7 +1402,17 @@ class ChatController extends ChangeNotifier {
         final id = p['prompt_id']?.toString();
         if (id != null) _onPromptSettled(id);
       case 'message.start':
+        _startedGeneration = gen;
         _turnStart ??= messages.length;
+        final admission = ev.admissionId;
+        if (admission != null && admission != _lastStartedAdmission) {
+          _lastStartedAdmission = admission;
+          final queued = _serverQueue.remove(admission);
+          if (queued != null) {
+            messages.add(queued);
+            _ownTurn = true;
+          }
+        }
         phase = ChatPhase.running;
       case 'message.delta':
         final t = p['text'];
@@ -1235,6 +1473,7 @@ class ChatController extends ChangeNotifier {
         final t = p['text']?.toString();
         if (t != null && t.trim().isNotEmpty) statusText = t.trim();
       case 'session.info':
+        _adoptQueue(p['pending']);
         _applyInfo(p);
       case 'message.complete':
         // A complete without a running turn is a replay (or a turn this
@@ -1254,6 +1493,7 @@ class ChatController extends ChangeNotifier {
             unawaited(_alertUnlessForHob(check, stored, reply, key));
           }
         }
+        _drainLegacyQueue();
       case 'request.cancel':
         final id = p['id'];
         if (_approvalRequest?.id == id) {
@@ -1428,6 +1668,8 @@ class ChatController extends ChangeNotifier {
     _forgetRequestAlerts();
     statusText = null;
     phase = ChatPhase.idle;
+    _startedGeneration = null;
+    _directSubmissionId = null;
     // A watcher keeps only the tail: nobody reads its transcript.
     if (_watchOnly && messages.length > 4) {
       messages.removeRange(0, messages.length - 4);
@@ -1486,6 +1728,22 @@ class ChatController extends ChangeNotifier {
     // reaps the idle runtime after its grace period).
     super.dispose();
   }
+}
+
+class _FollowUpSubmission {
+  const _FollowUpSubmission(
+    this.session,
+    this.text,
+    this.attachments,
+    this.id,
+    this.turn,
+  );
+
+  final String? session;
+  final String text;
+  final List<ChatAttachment> attachments;
+  final String id;
+  final PreparedTurn turn;
 }
 
 /// Outcome of a session model switch.

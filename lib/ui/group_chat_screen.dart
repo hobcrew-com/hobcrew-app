@@ -14,6 +14,7 @@ import '../state/app_state.dart';
 import '../state/group_chat_controller.dart';
 import 'attachments_ui.dart';
 import 'chat_search_bar.dart';
+import 'chat_send_shortcut.dart';
 import 'placeholders.dart';
 import 'prompt_card.dart';
 import 'sheets.dart';
@@ -159,7 +160,6 @@ class _GroupChatViewState extends State<_GroupChatView> {
     final draft = c.draft;
     if (c.loading ||
         c.acting ||
-        c.busy ||
         c.disbanded ||
         c.connection != ConnectionStatus.connected ||
         !draft.ready ||
@@ -307,6 +307,11 @@ class _GroupChatViewState extends State<_GroupChatView> {
                 ],
               ),
               actions: [
+                if (c.busy && !readingSaved)
+                  TextButton(
+                    onPressed: c.acting || offline ? null : c.stop,
+                    child: Text(s.stop),
+                  ),
                 IconButton(
                   tooltip: s.searchInChat,
                   icon: const Icon(Icons.search),
@@ -508,6 +513,7 @@ class _GroupChatViewState extends State<_GroupChatView> {
         message = _UserBubble(
           text: e.text,
           time: e.createdAt,
+          queued: c.isQueued(e),
           attachments: attachments,
         );
       } else if (e.isMemberMessage) {
@@ -839,11 +845,13 @@ class _UserBubble extends StatelessWidget {
     required this.attachments,
     this.time,
     this.pending = false,
+    this.queued = false,
   });
 
   final String text;
   final DateTime? time;
   final bool pending;
+  final bool queued;
   final Widget attachments;
 
   @override
@@ -895,11 +903,14 @@ class _UserBubble extends StatelessWidget {
                   ),
                 ),
               ),
-              if (t != null)
+              if (t != null || queued)
                 Padding(
                   padding: const EdgeInsets.only(top: 4, right: 4),
                   child: Text(
-                    clockTime(t),
+                    [
+                      if (queued) Strings.of(context).queuedMessage,
+                      if (t != null) clockTime(t),
+                    ].join(' · '),
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: cs.outline,
                     ),
@@ -1272,11 +1283,8 @@ class _GroupComposer extends StatelessWidget {
                         maxItems: maxGroupAttachments,
                       ),
                     Expanded(
-                      child: CallbackShortcuts(
-                        bindings: {
-                          const SingleActivator(LogicalKeyboardKey.enter):
-                              onSend,
-                        },
+                      child: ChatSendShortcut(
+                        onSend: onSend,
                         child: TextField(
                           key: const ValueKey('group-input'),
                           controller: controller,
@@ -1303,10 +1311,11 @@ class _GroupComposer extends StatelessWidget {
                     Padding(
                       padding: const EdgeInsets.all(4),
                       child: chat.busy
-                          ? IconButton.filledTonal(
-                              tooltip: s.stop,
-                              onPressed: chat.acting ? null : chat.stop,
-                              icon: const Icon(Icons.stop, size: 20),
+                          ? FilledButton(
+                              onPressed: ready && !chat.acting && draft.ready
+                                  ? onSend
+                                  : null,
+                              child: Text(s.queueSend),
                             )
                           : IconButton.filled(
                               tooltip: draft.uploading

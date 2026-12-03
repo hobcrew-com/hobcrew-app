@@ -27,7 +27,12 @@ class DemoHermes {
   }
 
   static Future<FakeHermesServer> _start() async {
-    final server = seedDemo(FakeHermesServer());
+    final server = seedDemo(
+      FakeHermesServer()
+        ..canonical = true
+        ..simulateBusyInput = true
+        ..replyDelay = const Duration(seconds: 3),
+    );
     await server.start();
     return server;
   }

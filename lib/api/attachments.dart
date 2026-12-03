@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'group_attachments.dart';
 import 'hermes_rpc.dart';
+import 'web_links.dart';
 
 /// What a chat attachment is, as the dashboard composer models it.
 enum AttachmentKind { image, file, url }
@@ -93,7 +94,7 @@ final _imageHint = RegExp(r'^\[Image attached at: ([^\n\]]+)\]$');
 /// Splits a transcript user row into its caption and attachments.
 ///
 /// Reference lines can sit before the text (files, links) or after it
-/// (images); every line that is one whole reference becomes an attachment.
+/// (images). Invalid link references are discarded.
 /// The placeholder caption the dashboard sends for an image-only turn is
 /// dropped.
 ({String text, List<ChatAttachment> attachments}) parseAttachmentRefs(
@@ -101,7 +102,8 @@ final _imageHint = RegExp(r'^\[Image attached at: ([^\n\]]+)\]$');
 ) {
   final atts = <ChatAttachment>[];
   final kept = <String>[];
-  for (final line in raw.split('\n')) {
+  final lines = raw.split('\n');
+  for (final line in lines) {
     final t = line.trim();
     final m = _refLine.firstMatch(t);
     final hint = m == null ? _imageHint.firstMatch(t) : null;
@@ -117,6 +119,7 @@ final _imageHint = RegExp(r'^\[Image attached at: ([^\n\]]+)\]$');
             ),
           );
         case 'url':
+          if (messageLinkUri(value) == null) break;
           atts.add(
             ChatAttachment(kind: AttachmentKind.url, name: value, url: value),
           );
@@ -139,7 +142,7 @@ final _imageHint = RegExp(r'^\[Image attached at: ([^\n\]]+)\]$');
       kept.add(line);
     }
   }
-  if (atts.isEmpty) return (text: raw, attachments: atts);
+  if (kept.length == lines.length) return (text: raw, attachments: atts);
   var text = kept.join('\n').trim();
   if (text == imageOnlyPrompt &&
       atts.any((a) => a.kind == AttachmentKind.image)) {

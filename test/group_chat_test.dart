@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -37,7 +38,7 @@ void main() {
   test(
     'group search matches message text newest first and skips notices',
     () async {
-      final http = HermesHttp(baseUrl: Uri.parse('http://localhost'));
+      final http = HermesHttp(baseUrl: Uri.parse('http://127.0.0.1'));
       final rpc = HermesRpc(http);
       final chat = GroupChatController(
         rpc: rpc,
@@ -311,6 +312,114 @@ void main() {
       expect(await chat.send('Hello'), isTrue);
       await waitFor(() => chat.log.isNotEmpty);
       expect(chat.log.first.text, 'Hello');
+    });
+
+    testWidgets(
+      'group chat supports the send button and desktop send shortcut',
+      (tester) async {
+        final chat = (await tester.runAsync(() async {
+          final room = await app.createGroup([
+            app.hobNamed('cto')!,
+            app.hobNamed('posta')!,
+          ]);
+          final c = app.groupChatFor(room);
+          await waitFor(() => !c.loading);
+          return c;
+        }))!;
+        await tester.pumpWidget(
+          ChangeNotifierProvider.value(
+            value: app,
+            child: MaterialApp(home: GroupChatScreen(room: chat.room)),
+          ),
+        );
+        final input = find.byKey(const ValueKey('group-input'));
+        expect(
+          tester.widget<TextField>(input).textInputAction,
+          TextInputAction.newline,
+        );
+        await tester.enterText(input, 'První řádek');
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        expect(chat.acting, isFalse);
+        expect(
+          server.calls.where((c) => c['method'] == 'groups.send'),
+          isEmpty,
+        );
+
+        const message = 'První řádek\nDruhý řádek';
+        await tester.enterText(input, message);
+        await tester.runAsync(() async {
+          final platform = defaultTargetPlatform;
+          final modifier = platform == TargetPlatform.macOS
+              ? LogicalKeyboardKey.metaLeft
+              : LogicalKeyboardKey.controlLeft;
+          await tester.sendKeyDownEvent(modifier);
+          await tester.sendKeyEvent(
+            platform == TargetPlatform.macOS
+                ? LogicalKeyboardKey.numpadEnter
+                : LogicalKeyboardKey.enter,
+          );
+          await tester.sendKeyUpEvent(modifier);
+          if (platform == TargetPlatform.android) {
+            expect(chat.acting, isFalse);
+            await tester.tap(find.byTooltip(const StringsCs().send));
+          }
+          await waitFor(() => !chat.acting);
+        });
+        expect(lastCall('groups.send')['payload']['text'], message);
+        await tester.pumpWidget(const SizedBox());
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+      }),
+    );
+
+    testWidgets('a working group accepts a queued message', (tester) async {
+      final hold = server.groupHold = Completer<void>();
+      addTearDown(() {
+        if (!hold.isCompleted) hold.complete();
+      });
+      final chat = (await tester.runAsync(() async {
+        final room = await app.createGroup([
+          app.hobNamed('cto')!,
+          app.hobNamed('posta')!,
+        ]);
+        final c = app.groupChatFor(room);
+        await waitFor(() => !c.loading);
+        expect(await c.send('První zpráva'), isTrue);
+        await waitFor(() => c.busy);
+        return c;
+      }))!;
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: app,
+          child: MaterialApp(home: GroupChatScreen(room: chat.room)),
+        ),
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('group-input')),
+        'Další zpráva',
+      );
+      await tester.runAsync(() async {
+        await tester.tap(find.text(const StringsCs().queueSend));
+        await waitFor(
+          () => chat.log.any(
+            (event) => event.text == 'Další zpráva' && chat.isQueued(event),
+          ),
+        );
+      });
+      await tester.pump();
+      expect(
+        find.textContaining(const StringsCs().queuedMessage),
+        findsOneWidget,
+      );
+      expect(lastCall('groups.send')['payload']['text'], 'Další zpráva');
+      expect(find.text(const StringsCs().stop), findsOneWidget);
+      hold.complete();
+      await tester.runAsync(() => waitFor(() => !chat.busy));
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('group composer shows a file before and after sending', (
