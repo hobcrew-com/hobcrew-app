@@ -21,6 +21,7 @@ import 'chat_controller.dart';
 import 'composer_draft.dart';
 import 'credentials_store.dart';
 import 'group_chat_controller.dart';
+import 'important_messages.dart';
 import 'notifications.dart';
 import 'offline_history.dart';
 
@@ -1677,10 +1678,29 @@ class AppState extends ChangeNotifier {
   }
 
   ChatController _newChat(Hob hob, {bool watchOnly = false}) {
+    final rpc = _rpc!;
+    String importantChat(String session) =>
+        jsonEncode(['sync-v1', serverUrl, username, hob.name, session]);
     final account = _historyAccount;
     final history = _offlineHistory;
     return ChatController(
-      rpc: _rpc!,
+      importantMessages: ImportantMessages(
+        http: _http,
+        canSync: () => rpc.status == ConnectionStatus.connected,
+        profile: hob.name,
+        readCache: account == null
+            ? null
+            : (session) =>
+                  _store.readImportantMessages(account, importantChat(session)),
+        writeCache: account == null
+            ? null
+            : (session, value) => _store.writeImportantMessages(
+                account,
+                importantChat(session),
+                value,
+              ),
+      ),
+      rpc: rpc,
       hob: hob,
       findCanonical: _findCanonical,
       roster: () => hobs,

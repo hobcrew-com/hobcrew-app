@@ -422,6 +422,14 @@ class FakeHermesServer {
   /// When true, the next prompt triggers an approval request before replying.
   bool askApproval = false;
 
+  bool importantMessagesOffline = false;
+  final _importantMessages =
+      <(String, String), Map<int, Map<String, Object?>>>{};
+
+  List<Map<String, dynamic>> get _historyWithIds => [
+    for (final (index, row) in history.indexed) {'row_id': index + 1, ...row},
+  ];
+
   /// Pause between `message.start` and the rest of a turn (manual runs).
   Duration replyDelay = Duration.zero;
 
@@ -504,6 +512,45 @@ class FakeHermesServer {
     }
     final profile = r.uri.queryParameters['profile'] ?? 'default';
     final home = '/srv/hermes/profiles/$profile';
+    if (path == '/api/hobs/important-messages') {
+      r.response.persistentConnection = false;
+      if (importantMessagesOffline) return _json(r, 503, {'detail': 'Offline'});
+      final session = r.uri.queryParameters['session_id']!;
+      final entries = _importantMessages.putIfAbsent((
+        profile,
+        session,
+      ), () => {});
+      if (r.method == 'GET') {
+        return _json(r, 200, {'entries': entries.values.toList()});
+      }
+      final change = jsonDecode(await utf8.decodeStream(r)) as Map;
+      final id = change['row_id'] as int;
+      final marked = change['marked'] as bool;
+      final row = _historyWithIds
+          .where((row) => row['row_id'] == id)
+          .firstOrNull;
+      final previous = entries[id];
+      if (row == null) return _json(r, 404, {'detail': 'Message not found'});
+      final current = previous?['marked'] == true;
+      final version = previous?['version'] as int? ?? 0;
+      final accepted =
+          marked == current || change['expected_version'] == version;
+      if (accepted && marked != current) {
+        entries[id] = {
+          'row_id': id,
+          'target_id': id,
+          'marked': marked,
+          'version': version + 1,
+          'preview': (row['text'] ?? row['content'])?.toString(),
+          'role': row['role'],
+          'time': ((row['timestamp'] as num) * 1000).toInt(),
+        };
+      }
+      return _json(r, 200, {
+        'accepted': accepted,
+        'entries': entries.values.toList(),
+      });
+    }
     if (path == '/api/chat/image-upload' && r.method == 'POST') {
       final body = jsonDecode(await utf8.decodeStream(r)) as Map;
       await holdUploads?.future;
@@ -1062,6 +1109,11 @@ class FakeHermesServer {
             'id': id,
             'result': {'title': params['title']},
           });
+        case 'session.transcript':
+          send({
+            'id': id,
+            'result': {'rows': _historyWithIds},
+          });
         case 'session.resume':
           resumed.add(params['session_id'] as String);
           resumeParams.add(params);
@@ -1084,11 +1136,11 @@ class FakeHermesServer {
                           _runningTurns.containsKey(params['session_id']))),
               if (simulateBusyInput)
                 'pending': _turnQueues[params['session_id']] ?? const [],
-              'messages': omit ? <Object>[] : history,
+              'messages': omit ? <Object>[] : _historyWithIds,
               'messages_omitted': ?(omit ? true : null),
               'display_messages':
                   ?(canonical && params['display_projection'] == true
-                  ? (omit ? <Object>[] : history)
+                  ? (omit ? <Object>[] : _historyWithIds)
                   : null),
               'execution_generation': ?(canonical
                   ? (_runningTurns[params['session_id']] ?? 3)

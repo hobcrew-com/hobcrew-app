@@ -508,6 +508,31 @@ class StringsEn extends Strings {
   @override
   String get toolsUsed => 'Tools used';
   @override
+  String get importantMessages => 'Important messages';
+  @override
+  String get markImportant => 'Mark as important';
+  @override
+  String get removeImportant => 'Remove from important messages';
+  @override
+  String get noImportantMessages =>
+      'There are no important messages in this chat yet.';
+  @override
+  String get importantMessageUnavailable =>
+      'The original message is currently unavailable.';
+  @override
+  String get importantMessagesLoadFailed =>
+      'Could not load important messages.';
+  @override
+  String get importantMessageSaveFailed => 'Could not save the change.';
+  @override
+  String get importantMessagesPending => 'Waiting to sync';
+  @override
+  String get importantMessagesConflict =>
+      'A mark changed in the meantime. You are seeing the current server state.';
+  @override
+  String get importantMessagesNeedsServer =>
+      'Important messages require a newer version of HobCrew Box.';
+  @override
   String get searchInChat => 'Search this chat';
   @override
   String get searchNone => 'None';

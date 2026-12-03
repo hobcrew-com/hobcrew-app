@@ -529,10 +529,14 @@ class ChatMessage {
     required this.role,
     this.text = '',
     this.streaming = false,
+    this.rowId,
+    this.messageUid,
     DateTime? time,
   }) : time = time ?? DateTime.now();
 
   final ChatRole role;
+  int? rowId;
+  String? messageUid;
   String text;
   bool streaming;
   DateTime time;

@@ -518,6 +518,30 @@ class StringsCs extends Strings {
   @override
   String get toolsUsed => 'Použité nástroje';
   @override
+  String get importantMessages => 'Důležité zprávy';
+  @override
+  String get markImportant => 'Označit jako důležitou';
+  @override
+  String get removeImportant => 'Odebrat z důležitých';
+  @override
+  String get noImportantMessages =>
+      'V tomhle chatu zatím nejsou žádné důležité zprávy.';
+  @override
+  String get importantMessageUnavailable => 'Původní zpráva teď není dostupná.';
+  @override
+  String get importantMessagesLoadFailed =>
+      'Důležité zprávy se nepodařilo načíst.';
+  @override
+  String get importantMessageSaveFailed => 'Změnu se nepodařilo uložit.';
+  @override
+  String get importantMessagesPending => 'Čeká na synchronizaci';
+  @override
+  String get importantMessagesConflict =>
+      'Označení se mezitím změnilo. Zobrazuje se aktuální stav ze serveru.';
+  @override
+  String get importantMessagesNeedsServer =>
+      'Důležité zprávy vyžadují novější verzi HobCrew Boxu.';
+  @override
   String get searchInChat => 'Hledat v konverzaci';
   @override
   String get searchNone => 'Nic';

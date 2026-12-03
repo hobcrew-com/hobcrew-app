@@ -483,7 +483,10 @@ void main() {
 
       try {
         await tester.pumpWidget(wrap(app, ChatScreen(hob: cto)));
-        await pumpUntil(tester, () => chat.phase == ChatPhase.idle);
+        await pumpUntil(
+          tester,
+          () => chat.phase == ChatPhase.idle && chat.importantMessages.loaded,
+        );
         await tester.pumpAndSettle();
 
         tester.semantics.tap(find.semantics.byLabel('Guide'));
@@ -539,7 +542,10 @@ void main() {
       });
       addTearDown(() => messenger.setMockMethodCallHandler(launcher, null));
       await tester.pumpWidget(wrap(app, ChatScreen(hob: cto)));
-      await pumpUntil(tester, () => chat.phase == ChatPhase.idle);
+      await pumpUntil(
+        tester,
+        () => chat.phase == ChatPhase.idle && chat.importantMessages.loaded,
+      );
       await tester.pump();
 
       expect(find.text('Co je na fotce?'), findsOneWidget);

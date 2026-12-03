@@ -20,6 +20,7 @@ import 'chat_search_bar.dart';
 import 'chat_send_shortcut.dart';
 import '../state/mentions.dart';
 import 'hob_avatar.dart';
+import 'important_messages_sheet.dart';
 import 'offline_bar.dart';
 import 'message_links.dart';
 import 'model_picker.dart';
@@ -45,7 +46,7 @@ class ChatScreen extends StatelessWidget {
       value: controller,
       child: ChangeNotifierProvider.value(
         value: app.draftFor(hob),
-        child: ChatView(embedded: embedded),
+        child: ChatView(key: ObjectKey(controller), embedded: embedded),
       ),
     );
   }
@@ -83,9 +84,16 @@ class _ChatViewState extends State<ChatView> {
   List<ChatMessage> _matches = const [];
   int _match = 0;
   final _matchKeys = Expando<GlobalKey>();
+  ChatMessage? _importantTarget;
+  final _importantFocus = FocusNode();
+  int _revealRequest = 0;
+  late final ChatController _importantChat;
+  late final AppLifecycleListener _importantLifecycle;
+  late final Timer _importantPoll;
 
   void _openSearch() {
     setState(() {
+      _importantTarget = null;
       _searching = true;
       _query.clear();
       _matches = const [];
@@ -97,11 +105,13 @@ class _ChatViewState extends State<ChatView> {
   }
 
   void _closeSearch() => setState(() {
+    _revealRequest++;
     _searching = false;
     _matches = const [];
   });
 
   void _runSearch(ChatController c) {
+    _revealRequest++;
     final q = _query.text.trim().toLowerCase();
     final found = q.isEmpty
         ? const <ChatMessage>[]
@@ -130,9 +140,11 @@ class _ChatViewState extends State<ChatView> {
   /// Scrolls until [m] is built, then brings it into view. The list builds
   /// rows lazily, so a far one is reached a screen at a time.
   Future<void> _reveal(ChatMessage m, {required bool older}) async {
+    final request = ++_revealRequest;
     final key = _matchKeys[m] ??= GlobalKey();
     final still = MediaQuery.disableAnimationsOf(context);
-    for (var i = 0; i < 80 && mounted; i++) {
+    var changedDirection = false;
+    while (mounted && request == _revealRequest) {
       final ctx = key.currentContext;
       if (ctx != null && ctx.mounted) {
         await Scrollable.ensureVisible(
@@ -147,9 +159,39 @@ class _ChatViewState extends State<ChatView> {
       // The list is reversed: older messages lie at larger offsets.
       final next = (pos.pixels + (older ? 1 : -1) * pos.viewportDimension * 0.8)
           .clamp(pos.minScrollExtent, pos.maxScrollExtent);
-      if (next == pos.pixels) older = !older;
+      if (next == pos.pixels) {
+        if (changedDirection) return;
+        changedDirection = true;
+        older = !older;
+        continue;
+      }
       _scroll.jumpTo(next);
       await WidgetsBinding.instance.endOfFrame;
+    }
+  }
+
+  Future<void> _openImportantMessages(ChatController c) async {
+    final entry = await showImportantMessages(context, c);
+    if (!mounted || entry == null) return;
+    final message = c.importantMessages.resolve(
+      c.importantMessageSession,
+      c.messages,
+    )[entry];
+    if (message == null) {
+      showToast(
+        context,
+        Strings.of(context).importantMessageUnavailable,
+        icon: Icons.error_outline,
+      );
+      return;
+    }
+    setState(() => _importantTarget = message);
+    await WidgetsBinding.instance.endOfFrame;
+    if (mounted && identical(_importantTarget, message)) {
+      await _reveal(message, older: true);
+      if (mounted && _importantFocus.context?.mounted == true) {
+        _importantFocus.requestFocus();
+      }
     }
   }
 
@@ -165,6 +207,17 @@ class _ChatViewState extends State<ChatView> {
   @override
   void initState() {
     super.initState();
+    _importantChat = context.read<ChatController>()..openImportantSync();
+    _importantLifecycle = AppLifecycleListener(
+      onResume: () => unawaited(_importantChat.importantMessages.load()),
+    );
+    _importantPoll = Timer.periodic(const Duration(seconds: 5), (_) {
+      final lifecycle = WidgetsBinding.instance.lifecycleState;
+      if ((lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
+          !_importantChat.importantMessages.unavailable) {
+        unawaited(_importantChat.importantMessages.load());
+      }
+    });
     _scroll.addListener(_onScroll);
     _input.addListener(_onInputChanged);
   }
@@ -265,6 +318,10 @@ class _ChatViewState extends State<ChatView> {
 
   @override
   void dispose() {
+    _importantPoll.cancel();
+    _importantLifecycle.dispose();
+    _importantChat.closeImportantSync();
+    _importantFocus.dispose();
     _input.dispose();
     _query.dispose();
     _queryFocus.dispose();
@@ -404,6 +461,7 @@ class _ChatViewState extends State<ChatView> {
                   ),
                   onSelected: (v) {
                     if (v == 'search') _openSearch();
+                    if (v == 'important') unawaited(_openImportantMessages(c));
                     if (v == 'cron') showCronSheet(context, c.hob);
                     if (v == 'profile') HobDetailScreen.open(context, c.hob);
                   },
@@ -413,6 +471,13 @@ class _ChatViewState extends State<ChatView> {
                       child: _MenuLine(
                         icon: Icons.search,
                         label: s.searchInChat,
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'important',
+                      child: _MenuLine(
+                        icon: Icons.star_outline,
+                        label: s.importantMessages,
                       ),
                     ),
                     if (!readingSaved)
@@ -623,6 +688,10 @@ class _ChatViewState extends State<ChatView> {
     }
     final queued = c.queuedMessages.toSet();
     final items = [...queued.toList().reversed, ...c.messages.reversed];
+    final marked = c.importantMessages
+        .resolve(c.importantMessageSession, c.messages)
+        .values
+        .toSet();
     final showTyping = c.busy && c.messages.lastOrNull?.role == ChatRole.user;
     bool endOfTurn(int i) {
       final m = items[i];
@@ -655,6 +724,8 @@ class _ChatViewState extends State<ChatView> {
           }
           final m = items[i];
           final hit = _matches.contains(m);
+          final importantTarget =
+              identical(_importantTarget, m) && marked.contains(m);
           final current = hit && identical(_matches[_match], m);
           final row = _MessageRow(
             key: i == newestUser ? _lastUserKey : null,
@@ -668,6 +739,8 @@ class _ChatViewState extends State<ChatView> {
                 ? _Meta.onHover
                 : _Meta.none,
             controller: c,
+            important: marked.contains(m),
+            importantFocus: importantTarget ? _importantFocus : null,
           );
           // Just written or just started: it slides in. Older rows built
           // again by scrolling stay put.
@@ -677,7 +750,7 @@ class _ChatViewState extends State<ChatView> {
               : row;
           // A search hit: keyed so the search can scroll to it, and lit
           // while it is the current one.
-          final shown = !hit
+          final shown = !hit && !importantTarget
               ? fresh
               : KeyedSubtree(
                   key: _matchKeys[m] ??= GlobalKey(),
@@ -691,6 +764,12 @@ class _ChatViewState extends State<ChatView> {
                               alpha: 0.7,
                             )
                           : Colors.transparent,
+                      border: importantTarget
+                          ? Border.all(
+                              color: theme.colorScheme.tertiary,
+                              width: 2,
+                            )
+                          : null,
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: fresh,
@@ -861,12 +940,16 @@ class _MessageRow extends StatefulWidget {
     required this.queued,
     required this.meta,
     required this.controller,
+    required this.important,
+    this.importantFocus,
   });
 
   final ChatMessage message;
   final bool queued;
   final _Meta meta;
   final ChatController controller;
+  final bool important;
+  final FocusNode? importantFocus;
 
   @override
   State<_MessageRow> createState() => _MessageRowState();
@@ -884,6 +967,55 @@ class _MessageRowState extends State<_MessageRow> {
         child: child,
       );
 
+  Widget? _importantButton(ColorScheme cs) {
+    final chat = widget.controller;
+    final session = chat.importantMessageSession;
+    if (session == null ||
+        widget.queued ||
+        !chat.canMarkImportant(widget.message)) {
+      return null;
+    }
+    final s = Strings.of(context);
+    final state = chat.importantMessages;
+    return IconButton(
+      focusNode: widget.importantFocus,
+      tooltip: state.pendingFor(widget.message)
+          ? s.importantMessagesPending
+          : widget.important
+          ? s.removeImportant
+          : s.markImportant,
+      isSelected: widget.important,
+      iconSize: 17,
+      color: widget.important ? cs.tertiary : cs.outline,
+      visualDensity: _ChatViewState._pointer ? VisualDensity.compact : null,
+      icon: const Icon(Icons.star_outline),
+      selectedIcon: const Icon(Icons.star),
+      onPressed: !state.loaded || state.unavailable
+          ? null
+          : () async {
+              final message = widget.message;
+              if (message.rowId == null) await chat.loadImportantMessageIds();
+              if (!mounted) return;
+              if (message.rowId == null) {
+                showToast(
+                  context,
+                  s.importantMessageUnavailable,
+                  icon: Icons.error_outline,
+                );
+                return;
+              }
+              final saved = await state.toggle(session, message, chat.messages);
+              if (!saved && mounted) {
+                showToast(
+                  context,
+                  s.importantMessageSaveFailed,
+                  icon: Icons.error_outline,
+                );
+              }
+            },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final message = widget.message;
@@ -892,6 +1024,7 @@ class _MessageRowState extends State<_MessageRow> {
         widget.meta == _Meta.shown || (widget.meta == _Meta.onHover && _hover);
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final important = _importantButton(cs);
     switch (message.role) {
       case ChatRole.user when message.system != null:
         return _SystemTurnRow(
@@ -916,62 +1049,72 @@ class _MessageRowState extends State<_MessageRow> {
             child: LayoutBuilder(
               builder: (context, box) => Align(
                 alignment: Alignment.centerRight,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: (box.maxWidth * 0.82).clamp(0, 620),
-                  ),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: cs.primaryContainer,
-                      borderRadius: const BorderRadius.only(
-                        topLeft: Radius.circular(18),
-                        topRight: Radius.circular(18),
-                        bottomLeft: Radius.circular(18),
-                        bottomRight: Radius.circular(6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ?important,
+                    Flexible(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: (box.maxWidth * 0.82).clamp(0, 620),
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: cs.primaryContainer,
+                            borderRadius: const BorderRadius.only(
+                              topLeft: Radius.circular(18),
+                              topRight: Radius.circular(18),
+                              bottomLeft: Radius.circular(18),
+                              bottomRight: Radius.circular(6),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (message.attachments.isNotEmpty)
+                                Padding(
+                                  padding: EdgeInsets.only(
+                                    bottom: message.text.isEmpty ? 0 : 8,
+                                  ),
+                                  child: MessageAttachments(
+                                    attachments: message.attachments,
+                                    profile: controller.hob.name,
+                                  ),
+                                ),
+                              if (message.text.isNotEmpty)
+                                MessageText(
+                                  message.text,
+                                  plainSpan: (text) => _withMentions(
+                                    text,
+                                    controller,
+                                    const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: cs.onPrimaryContainer,
+                                  ),
+                                ),
+                              if (widget.queued)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Text(
+                                    Strings.of(context).queuedMessage,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: cs.onPrimaryContainer,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (message.attachments.isNotEmpty)
-                          Padding(
-                            padding: EdgeInsets.only(
-                              bottom: message.text.isEmpty ? 0 : 8,
-                            ),
-                            child: MessageAttachments(
-                              attachments: message.attachments,
-                              profile: controller.hob.name,
-                            ),
-                          ),
-                        if (message.text.isNotEmpty)
-                          MessageText(
-                            message.text,
-                            plainSpan: (text) => _withMentions(
-                              text,
-                              controller,
-                              const TextStyle(fontWeight: FontWeight.w600),
-                            ),
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: cs.onPrimaryContainer,
-                            ),
-                          ),
-                        if (widget.queued)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 4),
-                            child: Text(
-                              Strings.of(context).queuedMessage,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: cs.onPrimaryContainer,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
+                  ],
                 ),
               ),
             ),
@@ -1007,37 +1150,45 @@ class _MessageRowState extends State<_MessageRow> {
                     ),
                   ),
                 ),
-              if (widget.meta != _Meta.none)
-                // Keeps its height while hidden, so hovering never moves
-                // the messages below.
-                Visibility.maintain(
-                  visible: showMeta,
-                  child: Row(
-                    children: [
-                      Text(
-                        clockTime(message.time),
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: cs.outline,
+              if (widget.meta != _Meta.none || important != null)
+                Row(
+                  children: [
+                    if (widget.meta != _Meta.none)
+                      // Keep the star in place while time and copy appear.
+                      Visibility.maintain(
+                        visible: showMeta,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              clockTime(message.time),
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: cs.outline,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            IconButton(
+                              tooltip: Strings.of(context).copy,
+                              visualDensity: VisualDensity.compact,
+                              iconSize: 16,
+                              color: cs.outline,
+                              onPressed: () {
+                                Clipboard.setData(
+                                  ClipboardData(text: message.text),
+                                );
+                                showToast(
+                                  context,
+                                  Strings.of(context).copied,
+                                  icon: Icons.content_copy,
+                                );
+                              },
+                              icon: const Icon(Icons.copy_outlined),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 4),
-                      IconButton(
-                        tooltip: Strings.of(context).copy,
-                        visualDensity: VisualDensity.compact,
-                        iconSize: 16,
-                        color: cs.outline,
-                        onPressed: () {
-                          Clipboard.setData(ClipboardData(text: message.text));
-                          showToast(
-                            context,
-                            Strings.of(context).copied,
-                            icon: Icons.content_copy,
-                          );
-                        },
-                        icon: const Icon(Icons.copy_outlined),
-                      ),
-                    ],
-                  ),
+                    ?important,
+                  ],
                 ),
             ],
           ),

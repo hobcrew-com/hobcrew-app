@@ -289,6 +289,16 @@ abstract class Strings {
   String get chatMenu;
   String get a11yPinned;
   String get a11yUnread;
+  String get importantMessages;
+  String get markImportant;
+  String get removeImportant;
+  String get noImportantMessages;
+  String get importantMessageUnavailable;
+  String get importantMessagesLoadFailed;
+  String get importantMessageSaveFailed;
+  String get importantMessagesPending;
+  String get importantMessagesConflict;
+  String get importantMessagesNeedsServer;
   String messageFrom(String who);
   String get toolsUsed;
   String get searchInChat;

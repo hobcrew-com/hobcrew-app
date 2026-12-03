@@ -93,6 +93,7 @@ class CredentialsStore {
   static const _kPassword = 'password';
   static const _kAutoLogin = 'auto_login';
   static const _kBiometricLock = 'biometric_lock';
+  static const _kImportant = 'important_messages_v1';
 
   final FlutterSecureStorage _secure;
 
@@ -175,7 +176,47 @@ class CredentialsStore {
         await _secure.delete(key: _k(key, id));
       } catch (_) {}
     }
+    try {
+      await _queueImportant(() => _secure.delete(key: _k(_kImportant, id)));
+    } catch (_) {}
   }
+
+  Future<void> _importantWrites = Future.value();
+
+  Future<void> _queueImportant(Future<void> Function() action) {
+    final result = _importantWrites.then((_) => action());
+    _importantWrites = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  Future<Map<String, dynamic>> _importantByChat(String account) async {
+    final raw = await _secure.read(key: _k(_kImportant, account));
+    return raw == null ? {} : jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  Future<String?> readImportantMessages(String account, String hob) async {
+    await _importantWrites;
+    return (await _importantByChat(account))[hob] as String?;
+  }
+
+  Future<void> writeImportantMessages(
+    String account,
+    String hob,
+    String? entries,
+  ) => _queueImportant(() async {
+    final byChat = await _importantByChat(account);
+    if (entries == null) {
+      byChat.remove(hob);
+    } else {
+      byChat[hob] = entries;
+    }
+    final key = _k(_kImportant, account);
+    if (byChat.isEmpty) {
+      await _secure.delete(key: key);
+    } else {
+      await _secure.write(key: key, value: jsonEncode(byChat));
+    }
+  });
 
   /// Secrets that secure storage refused, kept only for this run.
   final Map<String, String> _memory = {};

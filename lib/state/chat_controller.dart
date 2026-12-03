@@ -6,6 +6,7 @@ import '../api/attachments.dart';
 import '../api/hermes_rpc.dart';
 import '../api/models.dart';
 import '../l10n/strings.dart';
+import 'important_messages.dart';
 import 'mentions.dart';
 import 'notifications.dart';
 
@@ -37,8 +38,10 @@ class ChatController extends ChangeNotifier {
     this.queue,
     this.loadHistory,
     this.saveHistory,
-  }) {
+    ImportantMessages? importantMessages,
+  }) : importantMessages = importantMessages ?? ImportantMessages() {
     _hob = hob;
+    this.importantMessages.addListener(_notify);
     _eventSub = rpc.events.listen(_onEvent);
     _requestSub = rpc.serverRequests.listen(_onServerRequest);
     _reconnectSub = rpc.onReconnected.listen((_) {
@@ -63,6 +66,98 @@ class ChatController extends ChangeNotifier {
 
   final Future<List<ChatMessage>> Function()? loadHistory;
   final Future<void> Function(Iterable<ChatMessage>)? saveHistory;
+  final ImportantMessages importantMessages;
+  String? _importantSession;
+  bool _importantActive = false;
+  Future<void>? _readingImportantIds;
+  String? get importantMessageSession =>
+      _importantSession ?? _hob.canonical?.id;
+
+  void openImportantSync() {
+    _importantActive = true;
+    importantMessages.useSession(importantMessageSession);
+    unawaited(importantMessages.load());
+  }
+
+  void closeImportantSync() => _importantActive = false;
+
+  Future<void> loadImportantMessageIds() {
+    if (_disposed ||
+        !_importantActive ||
+        !rpc.canonical ||
+        importantMessages.unavailable ||
+        _storedId == null ||
+        connection != ConnectionStatus.connected) {
+      return Future.value();
+    }
+    return _readingImportantIds ??= _readImportantMessageIds().whenComplete(
+      () => _readingImportantIds = null,
+    );
+  }
+
+  Future<void> _readImportantMessageIds() async {
+    final session = _storedId;
+    try {
+      final result = await rpc.requestWith('session.transcript', {
+        'session_id': session,
+        'order': 'latest',
+        'limit': 80,
+        'inline_images': false,
+      }, timeout: const Duration(seconds: 5)) as Map;
+      if (_disposed || session != _storedId) return;
+      if (bindImportantMessageIds(
+        messages,
+        historyToMessages(result['rows']),
+      )) {
+        _saveHistory();
+        _notify();
+      }
+    } catch (_) {
+      // The next refresh can retry after the turn is durably stored.
+    }
+  }
+
+  /// Bind only a matching, ordered suffix of the persisted transcript.
+  @visibleForTesting
+  static bool bindImportantMessageIds(
+    List<ChatMessage> live,
+    List<ChatMessage> history,
+  ) {
+    final visible = live.where(ImportantMessages.canMark).toList();
+    final stored = history.where(ImportantMessages.canMark).toList();
+    final known = {for (final message in visible) ?message.rowId};
+    final bound = <ChatMessage, ChatMessage>{};
+    var i = visible.length - 1;
+    var j = stored.length - 1;
+    while (i >= 0 && j >= 0) {
+      final message = visible[i--];
+      final original = stored[j--];
+      final id = original.rowId;
+      if (id == null ||
+          message.role != original.role ||
+          message.text.trim() != original.text.trim() ||
+          message.attachments.map((a) => a.name).join('\n') !=
+              original.attachments.map((a) => a.name).join('\n')) {
+        return false;
+      }
+      if (message.rowId != null) {
+        if (message.rowId != id) return false;
+        break;
+      }
+      if (!known.add(id)) return false;
+      bound[message] = original;
+    }
+    for (final entry in bound.entries) {
+      entry.key.rowId = entry.value.rowId;
+      entry.key.messageUid = entry.value.messageUid;
+    }
+    return bound.isNotEmpty;
+  }
+
+  bool canMarkImportant(ChatMessage message) =>
+      ImportantMessages.canMark(message) &&
+      !_failedMessages.contains(message) &&
+      (_turnStart == null || messages.indexOf(message) < _turnStart!);
   bool showingSavedHistory = false;
   bool _readSavedHistory = false;
   final _failedMessages = <ChatMessage>{};
@@ -347,8 +442,20 @@ class ChatController extends ChangeNotifier {
     ) as Map;
     if (_disposed) return;
     _sessionId = res['session_id'] as String?;
+    final previous = _storedId;
     _storedId = (res['stored_session_id'] as String?) ?? storedId;
     _adoptSnapshot(res);
+    final canonical = _hob.canonical;
+    if (canonical != null &&
+        (canonical.id == storedId || canonical.resumeId == storedId)) {
+      _importantSession = canonical.id;
+    } else if (previous != storedId || _importantSession == null) {
+      _importantSession = storedId;
+    }
+    if (_importantActive) {
+      importantMessages.useSession(importantMessageSession);
+      unawaited(importantMessages.load());
+    }
     _adoptQueue(res['pending']);
     messages
       ..clear()
@@ -460,6 +567,8 @@ class ChatController extends ChangeNotifier {
     if (_disposed) return;
     messages.clear();
     showingSavedHistory = false;
+    _importantSession = _storedId;
+    if (_importantActive) importantMessages.useSession(importantMessageSession);
     _failedMessages.clear();
     _turnStart = null;
     _saveHistory();
@@ -508,6 +617,10 @@ class ChatController extends ChangeNotifier {
       final role = r['role']?.toString();
       final time = epochToDate(r['timestamp']);
       final text = (r['text'] ?? r['content'])?.toString() ?? '';
+      final rawId = r['row_id'] ?? r['id'];
+      final rowId = rawId is int && rawId > 0 ? rawId : null;
+      final uid = r['message_uid'];
+      final messageUid = uid is String && uid.isNotEmpty ? uid : null;
       if (role == 'user') answering = null;
       // Model scaffolding the dashboard keeps out of sight (a compaction
       // summary).
@@ -565,13 +678,24 @@ class ChatController extends ChangeNotifier {
           final typed = Mentions.stripNote(parsed.text);
           if (typed.trim().isEmpty && parsed.attachments.isEmpty) continue;
           out.add(
-            ChatMessage(role: ChatRole.user, text: typed, time: time)
-              ..attachments.addAll(parsed.attachments),
+            ChatMessage(
+              role: ChatRole.user,
+              text: typed,
+              time: time,
+              rowId: rowId,
+              messageUid: messageUid,
+            )..attachments.addAll(parsed.attachments),
           );
         case 'assistant':
           if (text.trim().isEmpty) continue;
           out.add(
-            ChatMessage(role: ChatRole.assistant, text: text, time: time),
+            ChatMessage(
+              role: ChatRole.assistant,
+              text: text,
+              time: time,
+              rowId: rowId,
+              messageUid: messageUid,
+            ),
           );
         case 'tool':
           final last = out.isNotEmpty ? out.last : null;
@@ -1579,6 +1703,7 @@ class ChatController extends ChangeNotifier {
     _turnStart = null;
     if (status != 'error') _saveHistory();
     onTurnSettled?.call(_hob);
+    if (status == 'complete') unawaited(loadImportantMessageIds());
     if (_deferredModel != null) {
       _deferredModel = null;
       unawaited(loadModels());
@@ -1721,6 +1846,7 @@ class ChatController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _eventSub.cancel();
+    importantMessages.dispose();
     _requestSub.cancel();
     _reconnectSub.cancel();
     _statusSub.cancel();
