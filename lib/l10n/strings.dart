@@ -593,7 +593,17 @@ abstract class Strings {
 
   // --- ready-made teams ----------------------------------------------------
   String get newTeam;
-  String get marketplaceIntro;
+  String get marketplaceLoadFailed;
+  String get marketplaceTaskHeading;
+  String get marketplaceTrySample;
+  String get marketplaceHideSample;
+  String get marketplaceSampleOutput;
+  String get marketplaceAddHob;
+  String get marketplaceOpenChat;
+  String get marketplaceAccessNote;
+  String get marketplaceWebAccessNote;
+  String get marketplaceAddFailed;
+  String get marketplaceInsertSample;
   String get teamsSection;
   String get teamsTitle;
   String get teamsIntro;

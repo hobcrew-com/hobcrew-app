@@ -223,13 +223,18 @@ class _HobsScreenState extends State<HobsScreen> {
     await _openGroup(room, wide);
   }
 
-  /// Picks a ready-made team; once it is set up, opens its group chat (or
-  /// its first Hob when the server has no group chats).
+  /// Opens the chat for a Hob or team picked from the marketplace.
   Future<void> _newTeam(bool wide) async {
     final s = Strings.of(context);
     final app = context.read<AppState>();
-    final import = await TeamCatalogScreen.open(context);
-    if (import == null || !mounted) return;
+    final account = app.activeId;
+    final result = await TeamCatalogScreen.open(context);
+    if (result == null || !mounted || app.activeId != account) return;
+    if (result.hob case final hob?) {
+      await _open(hob, wide);
+      return;
+    }
+    final import = result.team!;
     showToast(
       context,
       s.teamReady(import.plan.team.name.pick(import.plan.lang)),

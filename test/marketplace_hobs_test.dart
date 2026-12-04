@@ -1,0 +1,287 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:hobs/api/marketplace_hobs.dart';
+import 'package:hobs/api/team_catalog.dart';
+import 'package:hobs/l10n/strings_cs.dart';
+import 'package:hobs/state/app_state.dart';
+import 'package:hobs/ui/chat_screen.dart';
+import 'package:hobs/ui/hobs_screen.dart';
+import 'package:hobs/ui/team_catalog_screen.dart';
+
+import 'credentials_test.dart' show settle;
+
+import 'fake_hermes_server.dart';
+import 'marketplace_fixture.dart';
+
+void main() {
+  const s = StringsCs();
+  final template = marketplaceFixture('chef');
+
+  Future<void> connect(FakeHermesServer server, AppState app) async {
+    await server.start();
+    await app.login(
+      serverUrl: server.baseUrl.toString(),
+      username: 'u',
+      password: 'p',
+    );
+    await settle(app);
+  }
+
+  setUp(() {
+    HttpOverrides.global = null;
+    FlutterSecureStorage.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'welcomeSeen': true});
+  });
+
+  test('reads active Hobs and loads an older installation by ID', () async {
+    final requests = <Uri>[];
+    final client = marketplaceTestClient(onFetch: requests.add);
+    final hobs = await client.fetchHobs();
+    expect(hobs.map((hob) => hob.id), ['chef', 'weather']);
+    expect(hobs.first.soulFor('cs'), contains('Česky'));
+    expect(hobs.first.soulFor('fr'), hobs.first.soulFor('en'));
+    expect(await client.fetchHob('chef'), same(hobs.first));
+    expect((await client.fetchHob('bara')).name, 'Zápis');
+    await expectLater(
+      client.fetchHob('../chef'),
+      throwsA(isA<TeamCatalogException>()),
+    );
+    expect(requests.map((uri) => uri.pathSegments.last), [
+      'hobs.json',
+      'bara.json',
+    ]);
+  });
+
+  test('long catalog IDs produce distinct valid Hermes profile names', () {
+    final prefix = 'a' * 63;
+    final one = MarketplaceHob.fromJson({
+      ...marketplaceFixtures['chef']!,
+      'id': '${prefix}b',
+    });
+    final two = MarketplaceHob.fromJson({
+      ...marketplaceFixtures['chef']!,
+      'id': '${prefix}c',
+    });
+    for (final hob in [one, two]) {
+      expect(hob.profileName.length, 64);
+      expect(AppState.hobNamePattern.hasMatch(hob.profileName), isTrue);
+    }
+    expect(one.profileName, isNot(two.profileName));
+    expect(template.profileName, 'marketplace-chef');
+  });
+
+  test('rejects an unsupported template response', () async {
+    final client = TeamCatalogClient(
+      fetch: (_) async => '{"schema":2,"hobs":[]}',
+    );
+    await expectLater(client.fetchHobs(), throwsA(isA<TeamCatalogException>()));
+  });
+
+  test(
+    'provisions localized weather instructions without a schedule',
+    () async {
+      final server = FakeHermesServer();
+      final app = AppState();
+      addTearDown(server.stop);
+      addTearDown(app.dispose);
+      await connect(server, app);
+
+      final weather = marketplaceFixture('weather');
+      final hob = await app.addMarketplaceHob(weather, 'en');
+      expect(hob.displayName, weather.nameFor('en'));
+      expect(server.profileCreates.single['soul'], weather.soulFor('en'));
+      expect(server.cronAdds, isEmpty);
+    },
+  );
+
+  test('an existing profile is reused without copying credentials', () async {
+    final server = FakeHermesServer();
+    final app = AppState();
+    addTearDown(server.stop);
+    addTearDown(app.dispose);
+    await connect(server, app);
+
+    final hob = await app.addMarketplaceHob(template, 'cs');
+    expect(hob.displayName, template.name);
+    expect(hob.meta['marketplaceHob'], template.id);
+    expect(await app.addMarketplaceHob(template, 'en'), same(hob));
+    final request = server.profileCreates.single;
+    expect(request['clone_from'], isNull);
+    expect(request['mirror_credentials'], isFalse);
+    expect(request['share_auth'], isFalse);
+    expect(request['no_skills'], isTrue);
+    expect(request['soul'], template.soulFor('cs'));
+    expect(server.cronAdds, isEmpty);
+    expect(server.rooms, isEmpty);
+  });
+
+  test('retries a profile whose appearance was not saved', () async {
+    final server = FakeHermesServer();
+    final app = AppState();
+    addTearDown(server.stop);
+    addTearDown(app.dispose);
+    await connect(server, app);
+    final rpc = app.rpc!;
+    await rpc.request('profiles.create', {
+      'name': template.profileName,
+      'soul': template.soulFor('cs'),
+    });
+    await app.refreshHobs();
+    final hob = await app.addMarketplaceHob(template, 'en');
+    expect(hob.displayName, template.nameFor('en'));
+    expect(server.profileCreates, hasLength(1));
+  });
+
+  test('a name collision cannot overwrite an unrelated profile', () async {
+    final server = FakeHermesServer();
+    server.roster.add({'name': template.profileName, 'description': 'Mine'});
+    final app = AppState();
+    addTearDown(server.stop);
+    addTearDown(app.dispose);
+    await connect(server, app);
+
+    await expectLater(app.addMarketplaceHob(template, 'cs'), throwsStateError);
+    expect(server.configures, isEmpty);
+    expect(server.profileCreates, isEmpty);
+  });
+
+  testWidgets('the standalone catalog can retry a failed request', (
+    tester,
+  ) async {
+    var attempts = 0;
+    final app = AppState()
+      ..teamCatalog = marketplaceTestClient(
+        onFetch: (_) {
+          if (++attempts == 1) throw const TeamCatalogException('Unavailable');
+        },
+      );
+    addTearDown(app.dispose);
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: app,
+        child: const MaterialApp(home: TeamCatalogScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(s.marketplaceLoadFailed), findsOneWidget);
+    await tester.tap(find.text(s.retry));
+    await tester.pumpAndSettle();
+    expect(find.text(template.cs.title), findsOneWidget);
+    expect(attempts, 2);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('an existing chat resolves a retired template directly', (
+    tester,
+  ) async {
+    final retired = marketplaceFixture('bara');
+    final server = FakeHermesServer();
+    server.roster.add({
+      'name': retired.profileName,
+      'ui_meta': {
+        'hermes-bots': {'title': retired.name, 'marketplaceHob': retired.id},
+      },
+    });
+    final requests = <Uri>[];
+    final app = AppState()
+      ..teamCatalog = marketplaceTestClient(onFetch: requests.add);
+    addTearDown(() => tester.runAsync(server.stop));
+    await tester.runAsync(() => connect(server, app));
+    final hob = app.hobNamed(retired.profileName)!;
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: app,
+        child: MaterialApp(home: ChatScreen(hob: hob)),
+      ),
+    );
+    for (var i = 0; i < 80; i++) {
+      if (find.text(retired.cs.greeting).evaluate().isNotEmpty) break;
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text(retired.cs.greeting), findsOneWidget);
+    expect(find.text(s.marketplaceInsertSample), findsOneWidget);
+    expect(requests.map((uri) => uri.pathSegments.last), ['bara.json']);
+    expect(server.profileCreates, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    app.dispose();
+    await tester.pump(const Duration(minutes: 1));
+  });
+
+  testWidgets('catalog sample stays local and adding opens an editable chat', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final server = FakeHermesServer();
+    final app = AppState()..teamCatalog = marketplaceTestClient();
+    addTearDown(() => tester.runAsync(server.stop));
+    await tester.runAsync(() => connect(server, app));
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: app,
+        child: const MaterialApp(home: HobsScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip(s.create));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(s.newTeam));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(template.cs.title));
+    await tester.pumpAndSettle();
+    expect(find.text(template.cs.exampleOutput), findsOneWidget);
+    expect(find.text(template.cs.exampleInput), findsNothing);
+    final add = find.text(s.marketplaceAddHob);
+    expect(add.hitTestable(), findsOneWidget);
+
+    final sample = find.text(s.marketplaceTrySample);
+    await tester.ensureVisible(sample);
+    await tester.pumpAndSettle();
+    await tester.tap(sample);
+    await tester.pumpAndSettle();
+    expect(find.text(template.cs.exampleInput), findsOneWidget);
+    expect(server.profileCreates, isEmpty);
+    expect(add.hitTestable(), findsOneWidget);
+
+    await tester.ensureVisible(add);
+    await tester.tap(add);
+    for (var i = 0; i < 80; i++) {
+      if (find.text(s.marketplaceInsertSample).evaluate().isNotEmpty) break;
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(ChatView), findsOneWidget);
+    expect(app.openHob, template.profileName);
+    expect(server.profileCreates, hasLength(1));
+    expect(find.text(template.cs.greeting), findsOneWidget);
+
+    await tester.tap(find.text(s.marketplaceInsertSample));
+    await tester.pump();
+    final composer = find.byType(EditableText);
+    String composerText() =>
+        tester.widget<EditableText>(composer).controller.text;
+    expect(composerText(), template.cs.exampleInput);
+    await tester.enterText(composer, 'Mám cuketu a rýži');
+    await tester.tap(find.text(s.marketplaceInsertSample));
+    await tester.pump();
+    expect(composerText(), 'Mám cuketu a rýži');
+
+    await tester.pumpWidget(const SizedBox());
+    app.dispose();
+    await tester.pump(const Duration(minutes: 1));
+  });
+}

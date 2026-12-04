@@ -1,9 +1,12 @@
+import '../api/marketplace_hobs.dart';
+import '../api/team_catalog.dart';
 import 'fake_hermes_server.dart';
 
 /// Demo mode: the app's own stand-in for a Hermes dashboard, so people
 /// without a server (and Google Play's reviewers) can try the app. It runs
 /// [FakeHermesServer] on the loopback interface with the demo data from the
-/// README screenshots; nothing leaves the device.
+/// README screenshots. Demo chats stay on the device. The marketplace reads
+/// the public HobCrew catalog.
 ///
 /// A demo account stores [url] as its server address. The port changes on
 /// every start, so the app asks [baseUrl] for the real address each time it
@@ -21,17 +24,18 @@ class DemoHermes {
   static Future<FakeHermesServer>? _starting;
 
   /// The address of the running demo server, starting it on first use.
-  static Future<Uri> baseUrl() async {
-    final server = await (_starting ??= _start());
+  static Future<Uri> baseUrl(TeamCatalogClient catalog) async {
+    final server = await (_starting ??= _start(catalog));
     return server.baseUrl;
   }
 
-  static Future<FakeHermesServer> _start() async {
+  static Future<FakeHermesServer> _start(TeamCatalogClient catalog) async {
     final server = seedDemo(
       FakeHermesServer()
         ..canonical = true
         ..simulateBusyInput = true
         ..replyDelay = const Duration(seconds: 3),
+      findMarketplaceHob: catalog.cachedProfile,
     );
     await server.start();
     return server;
@@ -39,7 +43,10 @@ class DemoHermes {
 }
 
 /// Fills [server] with the demo Hobs, chats and group chat.
-FakeHermesServer seedDemo(FakeHermesServer server) {
+FakeHermesServer seedDemo(
+  FakeHermesServer server, {
+  MarketplaceHob? Function(String id)? findMarketplaceHob,
+}) {
   final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
 
   Map<String, dynamic> hob(
@@ -337,6 +344,21 @@ FakeHermesServer seedDemo(FakeHermesServer server) {
     {'status': 'settled', 'reason_code': 'silent_round'},
   );
 
+  server.demoReply = (profile, text) {
+    final hob = findMarketplaceHob?.call(profile);
+    if (hob == null) return null;
+    if (text.trim() == hob.cs.exampleInput) {
+      return hob.needsWeb
+          ? 'Ukázková odpověď:\n\n${hob.cs.exampleOutput}'
+          : hob.cs.exampleOutput;
+    }
+    if (text.trim() == hob.en.exampleInput) {
+      return hob.needsWeb
+          ? 'In the demo:\n\n${hob.en.exampleOutput}'
+          : hob.en.exampleOutput;
+    }
+    return null;
+  };
   server.replyParts = [
     'This is a demo Hob, ',
     'so the answer is canned. Add your own Hermes server to chat for real.',

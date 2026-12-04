@@ -1157,8 +1157,30 @@ class StringsCs extends Strings {
   @override
   String get newTeam => 'Marketplace';
   @override
-  String get marketplaceIntro =>
-      'Hotové věci pro tvé Hobíky, připravené na jedno klepnutí.';
+  String get marketplaceLoadFailed => 'Hobíky se nepodařilo načíst.';
+  @override
+  String get marketplaceTaskHeading => 'S čím ti má Hobík pomoct?';
+  @override
+  String get marketplaceTrySample => 'Zobrazit vzorové zadání';
+  @override
+  String get marketplaceHideSample => 'Skrýt vzorové zadání';
+  @override
+  String get marketplaceSampleOutput => 'Ukázka výsledku';
+  @override
+  String get marketplaceAddHob => 'Přidat Hobíka';
+  @override
+  String get marketplaceOpenChat => 'Otevřít chat';
+  @override
+  String get marketplaceAccessNote =>
+      'K odpovědi potřebuje Hobík připojenou AI.';
+  @override
+  String get marketplaceWebAccessNote =>
+      'Pro tento úkol potřebuje Hobík také přístup k webu.';
+  @override
+  String get marketplaceAddFailed =>
+      'Hobíka se nepodařilo přidat. Zkus to znovu za chvíli.';
+  @override
+  String get marketplaceInsertSample => 'Vložit vzorový text';
   @override
   String get teamsSection => 'Týmy';
   @override

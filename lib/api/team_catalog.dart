@@ -10,6 +10,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'marketplace_hobs.dart';
+
 /// The catalog format this app reads. Teams with another `schema` are
 /// skipped: they need a newer app.
 const teamSchemaVersion = 1;
@@ -335,7 +337,7 @@ class TeamCatalogException implements Exception {
   String toString() => message;
 }
 
-/// Reads the marketplace: the index, then a team with its SOULs.
+/// Reads Hob templates and teams from the marketplace.
 class TeamCatalogClient {
   /// Without [root], the official catalog is read.
   TeamCatalogClient({Uri? root, CatalogFetch? fetch})
@@ -345,12 +347,46 @@ class TeamCatalogClient {
   /// The official catalog, served by the HobCrew API. Its format version is
   /// in the path.
   static final defaultRoot = Uri.parse(
-    'https://hobcrew.com/api/marketplace/v1/',
+    const String.fromEnvironment(
+      'HOBCREW_MARKETPLACE_URL',
+      defaultValue: 'https://hobcrew.com/api/marketplace/v1/',
+    ),
   );
 
   /// The catalog the teams and covers come from.
   final Uri root;
   final CatalogFetch _fetch;
+
+  final _hobs = <String, MarketplaceHob>{};
+
+  MarketplaceHob? cachedHob(String id) => _hobs[id];
+
+  MarketplaceHob? cachedProfile(String profile) =>
+      _hobs.values.where((hob) => hob.profileName == profile).firstOrNull;
+
+  Future<List<MarketplaceHob>> fetchHobs() async {
+    final json = await _json(root.resolve('hobs.json'));
+    if (json case {'schema': teamSchemaVersion, 'hobs': final List entries}) {
+      final hobs = entries.map(MarketplaceHob.fromJson).toList();
+      _hobs.addEntries(hobs.map((hob) => MapEntry(hob.id, hob)));
+      return hobs;
+    }
+    throw const TeamCatalogException('Unsupported Hob catalog');
+  }
+
+  Future<MarketplaceHob> fetchHob(String id) async {
+    if (!MarketplaceHob.supportsId(id)) {
+      throw const TeamCatalogException('Unsupported Hob template ID');
+    }
+    final cached = cachedHob(id);
+    if (cached != null) return cached;
+    final json = await _json(root.resolve('hobs/$id.json'));
+    if (json case {'schema': teamSchemaVersion, 'hob': final entry}) {
+      final hob = MarketplaceHob.fromJson(entry);
+      if (hob.id == id) return _hobs[id] = hob;
+    }
+    throw const TeamCatalogException('Unsupported Hob template');
+  }
 
   /// A SOUL.md larger than this is refused; the repository's limit is 16 KB.
   static const maxSoulBytes = 64 * 1024;
