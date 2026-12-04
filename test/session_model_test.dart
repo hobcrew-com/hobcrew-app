@@ -259,4 +259,60 @@ void main() {
     expect(picked, _default);
     await tester.runAsync(() => server.dropConnections());
   });
+
+  testWidgets('Hobcrew AI can switch tiers sharing the same model', (
+    tester,
+  ) async {
+    const medium = 'mistralai/mistral-medium-3-5';
+    const large = 'mistralai/mistral-large-4-0';
+    server.canonical = true;
+    server.profileModel = {'provider': 'hobcrew-vyvazeny', 'default': large};
+    await tester.runAsync(open);
+    chat.modelProviders = [
+      ...chat.modelProviders,
+      ModelProvider(slug: 'hobcrew-rychly', models: [medium]),
+      ModelProvider(slug: 'hobcrew-vyvazeny', models: [large]),
+      ModelProvider(slug: 'hobcrew-nejchytrejsi', models: [large]),
+    ];
+
+    ModelChoice? picked;
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        supportedLocales: Strings.supportedLocales,
+        localizationsDelegates: const [Strings.delegate],
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async => picked = await showModalBottomSheet(
+                context: context,
+                isScrollControlled: true,
+                builder: (_) => SessionModelSheet(chat: chat),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fast'), findsOneWidget);
+    expect(find.text('Balanced'), findsOneWidget);
+    expect(find.text('Smartest'), findsOneWidget);
+    expect(find.text('gpt-6.2-sol'), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+
+    await tester.tap(find.text('Smartest'));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      expect((await chat.setSessionModel(picked!)).ok, isTrue);
+      expect(server.sessionModels['botchat-tip'], {
+        'provider': 'hobcrew-nejchytrejsi',
+        'model': large,
+      });
+      expect(server.profileModel['provider'], 'hobcrew-vyvazeny');
+      await server.dropConnections();
+    });
+  });
 }

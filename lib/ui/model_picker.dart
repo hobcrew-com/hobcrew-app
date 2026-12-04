@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../api/hobcrew_ai.dart';
 import '../api/models.dart';
 import '../l10n/strings.dart';
 import '../state/chat_controller.dart';
@@ -46,7 +47,48 @@ Future<void> pickSessionModel(BuildContext context, ChatController chat) async {
   }
   if (result.deferred) {
     messenger.showSnackBar(
-      SnackBar(content: Text(s.modelSwitchDeferred(choice.shortLabel))),
+      SnackBar(
+        content: Text(s.modelSwitchDeferred(modelChoiceLabel(s, choice))),
+      ),
+    );
+  }
+}
+
+String modelChoiceLabel(Strings strings, ModelChoice choice) =>
+    HobcrewAiTier.forProvider(choice.provider)?.label(strings.code) ??
+    choice.shortLabel;
+
+class HobcrewAiChoices extends StatelessWidget {
+  const HobcrewAiChoices({
+    super.key,
+    required this.providers,
+    required this.currentProvider,
+    required this.onPick,
+  });
+
+  final List<ModelProvider> providers;
+  final String? currentProvider;
+  final ValueChanged<ModelChoice> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    final current = HobcrewAiTier.forProvider(currentProvider);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final tier in HobcrewAiTier.values)
+          ListTile(
+            title: Text(tier.label(s.code)),
+            selected: current == tier,
+            trailing: current == tier ? const Icon(Icons.check) : null,
+            enabled: tier.choice(providers) != null,
+            onTap: () {
+              final choice = tier.choice(providers);
+              if (choice != null) onPick(choice);
+            },
+          ),
+      ],
     );
   }
 }
@@ -93,6 +135,32 @@ class SessionModelSheet extends StatelessWidget {
       builder: (context, _) {
         final current = chat.sessionModel;
         final fallback = chat.defaultModel;
+        if (HobcrewAiTier.isAvailable(chat.modelProviders) ||
+            HobcrewAiTier.forProvider(fallback?.provider) != null ||
+            HobcrewAiTier.forProvider(current?.provider) != null) {
+          return ListView(
+            padding: EdgeInsets.fromLTRB(
+              0,
+              isWideWindow(context) ? 24 : sheetHandleGap,
+              0,
+              16,
+            ),
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Text(
+                  'Hobcrew AI',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+              HobcrewAiChoices(
+                providers: chat.modelProviders,
+                currentProvider: current?.provider ?? fallback?.provider,
+                onPick: (choice) => Navigator.pop(context, choice),
+              ),
+            ],
+          );
+        }
         return ModelSearchSheet(
           title: s.sessionModelTitle,
           hint: s.sessionModelHint,
