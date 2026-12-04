@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../api/hobcrew_ai.dart';
 import '../api/models.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
@@ -49,6 +50,7 @@ class _HobDetailScreenState extends State<HobDetailScreen> {
   /// Null while loading. [_setupFailed] when the profile could not be read.
   HobSetup? _saved;
   bool _setupFailed = false;
+  bool _providersFailed = false;
   List<ModelProvider> _providers = const [];
 
   bool _saving = false;
@@ -76,9 +78,9 @@ class _HobDetailScreenState extends State<HobDetailScreen> {
 
   Future<void> _loadSetup() async {
     final app = context.read<AppState>();
-    // The provider list is a convenience: without it the fields are free text.
-    final providers = app.modelProviders().catchError(
-      (_) => const <ModelProvider>[],
+    final providers = app.modelProviders().then<List<ModelProvider>?>(
+      (result) => result,
+      onError: (Object _) => null,
     );
     try {
       final setup = await app.hobSetup(_hob);
@@ -88,12 +90,26 @@ class _HobDetailScreenState extends State<HobDetailScreen> {
       _model.text = setup.model;
       _soul.text = setup.soul;
       setState(() {
-        _providers = list;
+        _providers = list ?? const [];
+        _providersFailed = list == null;
         _saved = setup;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() => _setupFailed = true);
+    }
+  }
+
+  Future<void> _retryModelProviders() async {
+    try {
+      final providers = await context.read<AppState>().modelProviders();
+      if (!mounted) return;
+      setState(() {
+        _providers = providers;
+        _providersFailed = false;
+      });
+    } catch (_) {
+      // Keep the retry visible and preserve the profile draft.
     }
   }
 
@@ -476,6 +492,25 @@ class _HobDetailScreenState extends State<HobDetailScreen> {
   List<Widget> _modelFields(Strings s) {
     final provider = _provider.text.trim();
     final model = _model.text.trim();
+    if (HobcrewAiTier.isAvailable(_providers) ||
+        HobcrewAiTier.forProvider(_saved?.provider) != null) {
+      return [
+        HobcrewAiChoices(
+          providers: _providers,
+          currentProvider: provider,
+          onPick: (choice) {
+            _provider.text = choice.provider;
+            _model.text = choice.model;
+          },
+        ),
+      ];
+    }
+    if (_providersFailed) {
+      return [
+        Text(s.modelsUnavailable),
+        TextButton(onPressed: _retryModelProviders, child: Text(s.retry)),
+      ];
+    }
     if (_providers.isEmpty) {
       return [
         TextField(

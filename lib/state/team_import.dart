@@ -5,6 +5,7 @@ library;
 import 'package:flutter/foundation.dart';
 
 import '../api/group_models.dart';
+import '../api/hobcrew_ai.dart';
 import '../api/models.dart';
 import '../api/team_catalog.dart';
 import 'app_state.dart';
@@ -73,7 +74,9 @@ class TeamPlan {
     final providers = team.members.any((m) => m.preferModels.isNotEmpty)
         ? await app.modelProviders().catchError((_) => <ModelProvider>[])
         : const <ModelProvider>[];
+    final managed = HobcrewAiTier.isAvailable(providers);
     (String, String)? pickModel(List<String> prefer) {
+      if (managed) return null;
       for (final id in prefer) {
         final cut = id.indexOf('/');
         final provider = id.substring(0, cut);

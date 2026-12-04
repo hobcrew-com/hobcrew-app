@@ -1938,7 +1938,8 @@ class _ChatSettingsChip extends StatelessWidget {
     final s = Strings.of(context);
     final cs = Theme.of(context).colorScheme;
     final unasked = chat.approvalMode == 'off';
-    final model = chat.sessionModel?.shortLabel ?? s.chooseModel;
+    final choice = chat.sessionModel;
+    final model = choice == null ? s.chooseModel : modelChoiceLabel(s, choice);
     final effort = _Composer._effortLabels[chat.reasoningEffort];
     final parts = [model, ?effort];
     return Tooltip(
@@ -2005,7 +2006,8 @@ Future<void> showChatSettings(BuildContext context, ChatController chat) {
             ),
           ),
         );
-        final model = chat.sessionModel?.shortLabel;
+        final choice = chat.sessionModel;
+        final model = choice == null ? null : modelChoiceLabel(s, choice);
         return Padding(
           padding: EdgeInsets.only(
             top: isWideWindow(context) ? 16 : sheetHandleGap - 8,
