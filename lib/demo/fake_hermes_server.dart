@@ -131,6 +131,7 @@ class FakeHermesServer {
 
   /// The profile's SOUL.md, as `profiles.describe` reports it.
   String profileSoul = '# CTO\n\nVede vývoj.\n';
+  final _createdSouls = <String, String>{};
 
   /// Switching to this model needs `confirm_expensive_model`.
   String expensiveModel = 'hermes-4-pro';
@@ -430,6 +431,9 @@ class FakeHermesServer {
   List<String> replyParts = ['Ahoj, ', 'svete'];
   String replyText = 'Ahoj, svete!';
 
+  /// Optional reply to a published sample in the built-in demo.
+  String? Function(String profile, String text)? demoReply;
+
   /// What each member of a group chat answers.
   String Function(String memberId) memberReply = (mid) => 'Ahoj od $mid';
   Completer<Map<String, dynamic>> approvalAnswer = Completer();
@@ -565,6 +569,7 @@ class FakeHermesServer {
       if (refuseDelete) return _json(r, 409, {'detail': 'gateway busy'});
       final before = roster.length;
       roster.removeWhere((row) => row['name'] == name);
+      _createdSouls.remove(name);
       if (roster.length == before) {
         return _json(r, 404, {'detail': "Profile '$name' does not exist."});
       }
@@ -748,7 +753,13 @@ class FakeHermesServer {
           stored,
           {
             'status': interrupted ? 'interrupted' : 'complete',
-            if (!interrupted) 'text': replyText,
+            if (!interrupted)
+              'text':
+                  demoReply?.call(
+                    next['profile'] as String,
+                    next['text'] as String,
+                  ) ??
+                  replyText,
           },
           admission: admission,
           generation: generation,
@@ -971,6 +982,7 @@ class FakeHermesServer {
             });
             return;
           }
+          if (params['soul'] case final String soul) _createdSouls[name] = soul;
           roster.add({
             'name': name,
             'display_name': '',
@@ -986,7 +998,7 @@ class FakeHermesServer {
             'result': {
               'name': params['name'],
               'model': profileModel,
-              'soul': profileSoul,
+              'soul': _createdSouls[params['name']] ?? profileSoul,
             },
           });
         case 'model.options':
@@ -1502,7 +1514,13 @@ class FakeHermesServer {
           final admission = 'admission:$input';
           final receipt = {'admission_id': admission, 'status': 'queued'};
           _turnReceipts[(stored, input)] = receipt;
-          queue.add({...receipt, 'input_id': input, 'text': params['text']});
+          queue.add({
+            ...receipt,
+            'input_id': input,
+            'text': params['text'] ?? '',
+            if (demoReply != null)
+              'profile': _subscriptions[params['session_id']] ?? 'default',
+          });
           publishQueue(stored);
           send({'id': id, 'result': receipt});
           if (!_runningTurns.containsKey(stored)) unawaited(drainTurns(stored));

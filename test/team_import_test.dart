@@ -392,6 +392,8 @@ void main() {
       await tester.tap(find.byTooltip(s.create));
       await tester.pumpAndSettle();
       await tester.tap(find.text(s.newTeam));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(s.teamsSection));
       await settleAsync(() => find.text('Vývojový tým').evaluate().isNotEmpty);
       await tester.tap(find.text('Vývojový tým'));
       await settleAsync(
@@ -433,8 +435,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       const s = StringsCs();
+      await tester.tap(find.text(s.teamsSection));
+      await tester.pumpAndSettle();
       expect(find.text(s.teamsTitle), findsOneWidget);
-      expect(find.text(s.teamsSection), findsOneWidget);
+      expect(find.text(s.teamsSection), findsWidgets);
       expect(find.text(s.teamsIntro), findsOneWidget);
       expect(find.text('Vývojový tým'), findsOneWidget);
       // The count is in the row's label; the faces show it.
@@ -460,7 +464,7 @@ void main() {
 
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
-      expect(find.text(s.teamsSection), findsOneWidget);
+      expect(find.text(s.teamsSection), findsWidgets);
     });
 
     testWidgets('five teams fit a narrow phone without overflowing', (
@@ -491,6 +495,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.text(const StringsCs().teamsSection));
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       // All five rows are on the first screen.
       for (var i = 0; i < 5; i++) {
@@ -513,6 +519,8 @@ void main() {
           child: const MaterialApp(home: Scaffold(body: TeamCatalogScreen())),
         ),
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(const StringsCs().teamsSection));
       await tester.pumpAndSettle();
       expect(
         find.textContaining('Katalog týmů se nepodařilo načíst'),

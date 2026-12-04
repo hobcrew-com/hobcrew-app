@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../api/models.dart';
+import '../api/marketplace_hobs.dart';
 import '../api/team_catalog.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import '../state/team_import.dart';
 import 'hob_avatar.dart';
+import 'marketplace_hob_view.dart';
 import 'placeholders.dart';
 import 'sheets.dart';
 
@@ -14,7 +16,11 @@ import 'sheets.dart';
 /// notes. Thumbnails and blocks inside them use 12.
 const _radius = 18.0;
 
-/// The marketplace of ready-made teams: the catalog, a team's members with
+typedef MarketplaceResult = ({TeamImport? team, Hob? hob});
+
+enum _CatalogTab { hobs, teams }
+
+/// The marketplace of ready-made Hobs and teams: the catalog, a team's members with
 /// their instructions and jobs, then the import step by step. A full-screen
 /// sheet on phones, a large dialog on wide screens.
 class TeamCatalogScreen extends StatefulWidget {
@@ -22,8 +28,8 @@ class TeamCatalogScreen extends StatefulWidget {
 
   /// Opens the catalog. Returns the finished import, or null when the user
   /// backed out.
-  static Future<TeamImport?> open(BuildContext context) =>
-      showScreenSheet<TeamImport>(
+  static Future<MarketplaceResult?> open(BuildContext context) =>
+      showScreenSheet<MarketplaceResult>(
         context,
         kind: SheetKind.fullscreen,
         guarded: true,
@@ -35,6 +41,11 @@ class TeamCatalogScreen extends StatefulWidget {
 }
 
 class _TeamCatalogScreenState extends State<TeamCatalogScreen> {
+  _CatalogTab _tab = _CatalogTab.hobs;
+  List<MarketplaceHob>? _hobs;
+  bool _loadingHobs = false;
+  bool _hobsFailed = false;
+  bool _loadingCards = false;
   List<TeamCard>? _cards;
   String? _cardsError;
 
@@ -47,7 +58,23 @@ class _TeamCatalogScreenState extends State<TeamCatalogScreen> {
   @override
   void initState() {
     super.initState();
-    _loadCards();
+    _loadHobs();
+  }
+
+  Future<void> _loadHobs() async {
+    if (_loadingHobs) return;
+    setState(() {
+      _loadingHobs = true;
+      _hobsFailed = false;
+    });
+    try {
+      final hobs = await context.read<AppState>().teamCatalog.fetchHobs();
+      if (mounted) setState(() => _hobs = hobs);
+    } catch (_) {
+      if (mounted) setState(() => _hobsFailed = true);
+    } finally {
+      _loadingHobs = false;
+    }
   }
 
   @override
@@ -59,7 +86,9 @@ class _TeamCatalogScreenState extends State<TeamCatalogScreen> {
   String get _lang => Strings.current.code;
 
   Future<void> _loadCards() async {
+    if (_loadingCards) return;
     setState(() {
+      _loadingCards = true;
       _cards = null;
       _cardsError = null;
     });
@@ -68,6 +97,24 @@ class _TeamCatalogScreenState extends State<TeamCatalogScreen> {
       if (mounted) setState(() => _cards = cards);
     } catch (e) {
       if (mounted) setState(() => _cardsError = AppState.describeError(e));
+    } finally {
+      _loadingCards = false;
+    }
+  }
+
+  void _selectTab(_CatalogTab tab) {
+    setState(() => _tab = tab);
+    if (tab == _CatalogTab.teams && _cards == null && _cardsError == null) {
+      _loadCards();
+    }
+  }
+
+  Future<void> _openHob(MarketplaceHob template) async {
+    final hob = await Navigator.of(context).push<Hob>(
+      MaterialPageRoute(builder: (_) => MarketplaceHobView(template: template)),
+    );
+    if (hob != null && mounted) {
+      Navigator.pop<MarketplaceResult>(context, (team: null, hob: hob));
     }
   }
 
@@ -110,7 +157,9 @@ class _TeamCatalogScreenState extends State<TeamCatalogScreen> {
 
   Future<void> _run(TeamImport import) async {
     final done = await import.run();
-    if (done && mounted) Navigator.pop(context, import);
+    if (done && mounted) {
+      Navigator.pop<MarketplaceResult>(context, (team: import, hob: null));
+    }
   }
 
   Future<void> _rollback(TeamImport import) async {
@@ -185,6 +234,12 @@ class _TeamCatalogScreenState extends State<TeamCatalogScreen> {
       );
     }
     return _CatalogView(
+      tab: _tab,
+      onTab: _selectTab,
+      onHob: _openHob,
+      hobs: _hobs,
+      hobsFailed: _hobsFailed,
+      onRetryHobs: _loadHobs,
       cards: _cards,
       error: _cardsError,
       coverOf: catalog.coverOf,
@@ -268,11 +323,14 @@ class _SectionLabel extends StatelessWidget {
 
 // --- the catalog ------------------------------------------------------------
 
-/// The marketplace: its sections, for now the teams. Each team is one
-/// compact row (picture, name, what it does, who is in it), so the whole
-/// shelf fits on a phone screen; two columns once the sheet is wide.
 class _CatalogView extends StatelessWidget {
   const _CatalogView({
+    required this.tab,
+    required this.onTab,
+    required this.onHob,
+    required this.hobs,
+    required this.hobsFailed,
+    required this.onRetryHobs,
     required this.cards,
     required this.error,
     required this.coverOf,
@@ -280,6 +338,12 @@ class _CatalogView extends StatelessWidget {
     required this.onOpen,
   });
 
+  final _CatalogTab tab;
+  final ValueChanged<_CatalogTab> onTab;
+  final ValueChanged<MarketplaceHob> onHob;
+  final List<MarketplaceHob>? hobs;
+  final bool hobsFailed;
+  final VoidCallback onRetryHobs;
   final List<TeamCard>? cards;
   final String? error;
   final Uri? Function(TeamCard card) coverOf;
@@ -297,73 +361,117 @@ class _CatalogView extends StatelessWidget {
         title: Text(s.teamsTitle),
       ),
       body: _Body(
-        maxWidth: 980,
+        maxWidth: tab == _CatalogTab.hobs ? 620 : 980,
         children: [
-          Text(
-            s.marketplaceIntro,
-            style: theme.textTheme.bodyLarge?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+          _CatalogTabs(tab: tab, onTab: onTab),
+          const SizedBox(height: 24),
+          if (tab == _CatalogTab.hobs) ...[
+            Semantics(
+              header: true,
+              child: Text(
+                s.marketplaceTaskHeading,
+                style: theme.textTheme.headlineSmall,
+              ),
             ),
-          ),
-          // One section per kind of thing the marketplace offers; teams
-          // are the first.
-          _MarketSection(title: s.teamsSection, subtitle: s.teamsIntro),
-          if (error != null)
-            _ErrorBox(message: s.teamsLoadFailed(error!), onRetry: onRetry)
-          else if (list == null)
-            const _CatalogSkeleton()
-          else if (list.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(32),
-              child: Text(s.teamsEmpty, textAlign: TextAlign.center),
-            )
-          else
-            _RowGrid(
-              children: [
-                for (final card in list)
-                  _TeamRow(
-                    card: card,
-                    cover: coverOf(card),
-                    onTap: () => onOpen(card),
-                  ),
+            const SizedBox(height: 10),
+            if (hobsFailed)
+              _ErrorBox(message: s.marketplaceLoadFailed, onRetry: onRetryHobs)
+            else if (hobs == null)
+              const _CatalogSkeleton()
+            else if (hobs!.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(32),
+                child: Text(s.teamsEmpty, textAlign: TextAlign.center),
+              )
+            else
+              for (final (index, template) in hobs!.indexed) ...[
+                if (index > 0) const Divider(height: 1),
+                MarketplaceHobTile(
+                  template: template,
+                  onTap: () => onHob(template),
+                ),
               ],
+          ] else ...[
+            Text(
+              s.teamsIntro,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
+            const SizedBox(height: 12),
+            if (error != null)
+              _ErrorBox(message: s.teamsLoadFailed(error!), onRetry: onRetry)
+            else if (list == null)
+              const _CatalogSkeleton()
+            else if (list.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(32),
+                child: Text(s.teamsEmpty, textAlign: TextAlign.center),
+              )
+            else
+              _RowGrid(
+                children: [
+                  for (final card in list)
+                    _TeamRow(
+                      card: card,
+                      cover: coverOf(card),
+                      onTap: () => onOpen(card),
+                    ),
+                ],
+              ),
+          ],
         ],
       ),
     );
   }
 }
 
-/// The heading of one kind of thing in the marketplace.
-class _MarketSection extends StatelessWidget {
-  const _MarketSection({required this.title, required this.subtitle});
+class _CatalogTabs extends StatelessWidget {
+  const _CatalogTabs({required this.tab, required this.onTab});
 
-  final String title;
-  final String subtitle;
+  final _CatalogTab tab;
+  final ValueChanged<_CatalogTab> onTab;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(0, 24, 0, 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.3,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            subtitle,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
+    final s = Strings.of(context);
+    final colors = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: ShapeDecoration(
+        color: colors.surfaceContainerHigh,
+        shape: const StadiumBorder(),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: Row(
+          children: [
+            for (final (value, label) in [
+              (_CatalogTab.hobs, s.hobsTitle),
+              (_CatalogTab.teams, s.teamsSection),
+            ])
+              Expanded(
+                child: Semantics(
+                  selected: value == tab,
+                  child: TextButton(
+                    style: TextButton.styleFrom(
+                      foregroundColor: value == tab
+                          ? colors.primary
+                          : colors.onSurfaceVariant,
+                      backgroundColor: value == tab
+                          ? colors.surfaceContainerLowest
+                          : null,
+                      side: value == tab
+                          ? BorderSide(color: colors.outlineVariant)
+                          : null,
+                      minimumSize: const Size(0, 44),
+                    ),
+                    onPressed: () => onTab(value),
+                    child: Text(label, textAlign: TextAlign.center),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

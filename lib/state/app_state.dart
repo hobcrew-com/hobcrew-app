@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../api/group_models.dart';
 import '../api/hermes_http.dart';
 import '../api/hermes_rpc.dart';
+import '../api/marketplace_hobs.dart';
 import '../api/models.dart';
 import '../api/server_address.dart';
 import '../api/team_catalog.dart';
@@ -418,7 +419,10 @@ class AppState extends ChangeNotifier {
     String serverUrl, [
     Map<String, String>? cookies,
   ]) async => DemoHermes.isDemo(serverUrl)
-      ? HermesHttp.demo(baseUrl: await DemoHermes.baseUrl(), cookies: cookies)
+      ? HermesHttp.demo(
+          baseUrl: await DemoHermes.baseUrl(teamCatalog),
+          cookies: cookies,
+        )
       : HermesHttp(baseUrl: parseServerAddress(serverUrl), cookies: cookies);
 
   /// Keeps an old account visible so the user can enter a secure address,
@@ -1464,9 +1468,107 @@ class AppState extends ChangeNotifier {
         Hob(name: name, displayName: shown, description: mission, shape: shape);
   }
 
+  Hob? installedMarketplaceHob(MarketplaceHob template) {
+    for (final hob in hobs.followedBy(_hiddenHobs)) {
+      if (hob.meta['marketplaceHob'] == template.id) return hob;
+    }
+    return null;
+  }
+
+  /// A stable profile name lets the server reject concurrent duplicate
+  /// creates. If the reply was lost, verify ownership before resuming.
+  Future<Hob> addMarketplaceHob(MarketplaceHob template, String lang) async {
+    final installed = installedMarketplaceHob(template);
+    if (installed != null) return installed;
+
+    final rpc = _connected;
+    final name = template.profileName;
+    final copy = template.copyFor(lang);
+    final title = template.nameFor(lang);
+    var existing = hobNamed(name);
+    var resumed = existing != null;
+    if (existing == null) {
+      try {
+        await rpc.requestWith('profiles.create', {
+          'name': name,
+          'description': copy.summary,
+          'soul': template.soulFor(lang),
+          'mirror_credentials': false,
+          'share_auth': false,
+          'no_skills': true,
+          'no_alias': true,
+        }, timeout: const Duration(seconds: 60));
+      } on RpcException {
+        if (!await _matchesMarketplaceProfile(rpc, template)) rethrow;
+        resumed = true;
+      }
+    } else if (!await _matchesMarketplaceProfile(rpc, template)) {
+      throw StateError('The marketplace profile name is already in use.');
+    }
+    if (!identical(rpc, _rpc)) {
+      throw StateError('The active server changed.');
+    }
+    if (resumed) {
+      existing = (await _fetchAllHobs())
+          .where((hob) => hob.name == name)
+          .firstOrNull;
+      if (!identical(rpc, _rpc)) throw StateError('The active server changed.');
+      if (existing == null) {
+        throw StateError('The marketplace profile could not be found.');
+      }
+      if (existing.meta['marketplaceHob'] == template.id) {
+        await refreshHobs(silent: true);
+        return installedMarketplaceHob(template) ?? existing;
+      }
+    }
+    final meta = {
+      ...?existing?.meta,
+      'title': title,
+      'shape': template.shape,
+      'color': template.color,
+      'imageKind': 'shape',
+      'marketplaceHob': template.id,
+    };
+    if (!await _writeMeta(
+      rpc,
+      existing ?? Hob(name: name, displayName: title),
+      meta,
+    )) {
+      throw StateError('The marketplace profile could not be configured.');
+    }
+    if (!identical(rpc, _rpc)) {
+      throw StateError('The active server changed.');
+    }
+    await refreshHobs(silent: true);
+    return installedMarketplaceHob(template) ??
+        Hob(
+          name: name,
+          displayName: title,
+          description: copy.summary,
+          shape: template.shape,
+          color: template.color,
+          meta: meta,
+        );
+  }
+
+  Future<bool> _matchesMarketplaceProfile(
+    HermesRpc rpc,
+    MarketplaceHob template,
+  ) async {
+    try {
+      final result = await rpc.requestWith('profiles.describe', {
+        'name': template.profileName,
+      }, timeout: const Duration(seconds: 10));
+      final soul = result is Map ? result['soul']?.toString().trim() : null;
+      return soul == template.soulFor('cs') || soul == template.soulFor('en');
+    } on RpcException {
+      return false;
+    }
+  }
+
   // --- teams from the marketplace -----------------------------------------
 
-  /// Where ready-made teams come from. Tests swap in their own.
+  /// Where Hob templates and ready-made teams come from. Tests swap in their own.
   TeamCatalogClient teamCatalog = TeamCatalogClient();
 
   /// The `ui_meta` key a team member's origin is kept under: its own key, so

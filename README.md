@@ -27,10 +27,15 @@ No server yet? [Try the demo](#try-it-without-a-server).
 - **Your list, your way.** Folders, pins, hidden Hobs, and filters for unread,
   pinned, active and recent.
 - **New Hobs.** Create a bot from the app. It shows up on the dashboard too.
+- **Marketplace Hobs.** Browse standalone templates, try a sample, or add
+  a Hob to your server. The templates and teams come from the same API.
 - **Ready-made teams.** Add a whole team in one tap, such as a dev team
   with a head of IT, analyst, developer, tester and DevOps. Each Hob gets its
   role and instructions, the team gets its own folder and group chat. Teams
-  come from the HobCrew catalog (`hobcrew.com/api/marketplace/v1/`).
+  come from the HobCrew catalog (`hobcrew.com/api/marketplace/v1/`). To use a local
+  HobCrew Docker stack while developing, set
+  `--dart-define=HOBCREW_MARKETPLACE_URL=http://localhost:3000/api/marketplace/v1/`
+  with an address reachable from the device or emulator.
 - **Hob profiles.** Change a Hob's face, color, title, description, model and
   SOUL.md. Edits go straight to the bot on your server.
 - **Scheduled jobs.** See a Hob's jobs, switch them on and off, run one

@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 
 import '../api/hermes_rpc.dart';
 import '../api/models.dart';
+import '../api/marketplace_hobs.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import '../state/chat_controller.dart';
@@ -577,6 +578,77 @@ class _ChatViewState extends State<ChatView> {
     _ => false,
   };
 
+  String? _marketplaceIntroId;
+  Future<MarketplaceHob>? _marketplaceIntroRequest;
+
+  Widget _marketplaceIntro(MarketplaceHob template, ThemeData theme) {
+    final s = Strings.of(context);
+    final copy = template.copyFor(s.code);
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: theme.colorScheme.outlineVariant),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(copy.greeting),
+            ),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton(
+            onPressed: () {
+              if (_input.text.trim().isEmpty) {
+                _input.value = TextEditingValue(
+                  text: copy.exampleInput,
+                  selection: TextSelection.collapsed(
+                    offset: copy.exampleInput.length,
+                  ),
+                );
+              }
+              _focus.requestFocus();
+            },
+            child: Text(s.marketplaceInsertSample),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _emptyChat(Hob hob, ThemeData theme) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            HobAvatar(hob: hob, size: 64),
+            const SizedBox(height: 12),
+            Text(
+              Strings.of(context).writeTo(hob.displayName),
+              style: theme.textTheme.titleMedium,
+            ),
+            if (hob.description.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                hob.description,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildMessages(
     ChatController c,
     ThemeData theme, {
@@ -594,31 +666,27 @@ class _ChatViewState extends State<ChatView> {
       return const ChatSkeleton();
     }
     if (c.messages.isEmpty && c.queuedMessages.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              HobAvatar(hob: c.hob, size: 64),
-              const SizedBox(height: 12),
-              Text(
-                Strings.of(context).writeTo(c.hob.displayName),
-                style: theme.textTheme.titleMedium,
-              ),
-              if (c.hob.description.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(
-                  c.hob.description,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
+      final hob = c.hob;
+      final id = hob.meta['marketplaceHob'];
+      if (id is! String || !MarketplaceHob.supportsId(id)) {
+        return _emptyChat(hob, theme);
+      }
+      final catalog = context.read<AppState>().teamCatalog;
+      final cached = catalog.cachedHob(id);
+      if (cached != null) return _marketplaceIntro(cached, theme);
+      if (_marketplaceIntroId != id) {
+        _marketplaceIntroId = id;
+        _marketplaceIntroRequest = catalog.fetchHob(id);
+      }
+      return FutureBuilder<MarketplaceHob>(
+        key: ValueKey(id),
+        future: _marketplaceIntroRequest,
+        builder: (context, snapshot) {
+          final template = snapshot.data;
+          return template == null
+              ? _emptyChat(hob, theme)
+              : _marketplaceIntro(template, theme);
+        },
       );
     }
     final queued = c.queuedMessages.toSet();

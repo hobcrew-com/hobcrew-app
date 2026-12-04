@@ -1131,8 +1131,30 @@ class StringsEn extends Strings {
   @override
   String get newTeam => 'Marketplace';
   @override
-  String get marketplaceIntro =>
-      'Ready-made things for your Hobs, set up in one tap.';
+  String get marketplaceLoadFailed => 'Couldn’t load the Hobs.';
+  @override
+  String get marketplaceTaskHeading => 'What should your Hob help with?';
+  @override
+  String get marketplaceTrySample => 'Show sample input';
+  @override
+  String get marketplaceHideSample => 'Hide sample input';
+  @override
+  String get marketplaceSampleOutput => 'Example result';
+  @override
+  String get marketplaceAddHob => 'Add Hob';
+  @override
+  String get marketplaceOpenChat => 'Open chat';
+  @override
+  String get marketplaceAccessNote =>
+      'Your Hob needs a connected AI model to reply.';
+  @override
+  String get marketplaceWebAccessNote =>
+      'Your Hob also needs web access for this task.';
+  @override
+  String get marketplaceAddFailed =>
+      'Couldn’t add the Hob. Try again in a moment.';
+  @override
+  String get marketplaceInsertSample => 'Insert sample text';
   @override
   String get teamsSection => 'Teams';
   @override
