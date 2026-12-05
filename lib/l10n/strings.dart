@@ -267,7 +267,6 @@ abstract class Strings {
   // --- offline -------------------------------------------------------------
   String get offlineTitle;
   String get offlineShort;
-  String get savedMessages;
   String get noSavedMessages;
 
   /// How to get back online: Wi-Fi or mobile data on a phone, a network on
@@ -301,6 +300,34 @@ abstract class Strings {
   String get resizeList;
   String writeTo(String hob);
   String get interruptedTag;
+  String get voiceCallStart;
+  String get voiceCallEnd;
+  String get voiceCallListening;
+  String get voiceCallAutoSend;
+  String get voiceCallAwaitingInput;
+  String get voiceCallDialing;
+  String get voiceCallWaiting;
+  String get voiceCallSpeaking;
+  String get voiceCallMicOff;
+  String get voiceCallSpeakToInterrupt;
+  String get voiceCallPaused;
+  String get voiceCallMute;
+  String get voiceCallHangUp;
+  String get voiceCallEnableMicrophone;
+  String get voiceCallNotReady;
+  String get voiceCallNeedsVoice;
+  String get voiceCallOutputMuted;
+  String get voiceCallOutputUnavailable;
+  String get voiceCallPrepareFailed;
+  String get voiceCallUnavailable;
+
+  String get voicePreparing;
+  String get voiceFinishing;
+  String get voiceMicrophone;
+  String get voiceDictationUnavailable;
+  String get voiceNoWords;
+  String get voiceReadingUnavailable;
+
   String get copy;
   String get copied;
   String get thinking;

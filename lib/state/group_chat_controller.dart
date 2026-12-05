@@ -390,6 +390,7 @@ class GroupChatController extends ChangeNotifier {
   Future<bool> send(
     String text, {
     List<GroupAttachment> attachments = const [],
+    ValueChanged<String>? onSubmitted,
   }) async {
     final body = text.trim();
     if (acting ||
@@ -426,6 +427,7 @@ class GroupChatController extends ChangeNotifier {
     _pendingThread = eventId;
     if (busy) _queuedThreads.add(eventId);
     acting = true;
+    onSubmitted?.call(eventId);
     _notify();
     onSent?.call();
 
