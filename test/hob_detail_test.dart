@@ -30,14 +30,15 @@ void main() {
     );
 
     /// Opens the profile on top of a page, the way the chat header does.
-    Future<void> openProfile(WidgetTester tester) async {
+    Future<void> openProfile(WidgetTester tester, {Hob? hob}) async {
+      final profile = hob ?? cto;
       await tester.pumpWidget(
         ChangeNotifierProvider.value(
-          value: AppState()..hobs = [cto],
+          value: AppState()..hobs = [profile],
           child: MaterialApp(
             home: Builder(
               builder: (context) => TextButton(
-                onPressed: () => HobDetailScreen.open(context, cto),
+                onPressed: () => HobDetailScreen.open(context, profile),
                 child: const Text('open'),
               ),
             ),
@@ -79,6 +80,51 @@ void main() {
         const Offset(0, -150),
       );
       expect(find.textContaining('SOUL.md se nepodařilo'), findsOneWidget);
+    });
+
+    testWidgets('Kapitán shows each face option before an edit', (
+      tester,
+    ) async {
+      final kapitan = Hob(
+        name: 'default',
+        displayName: 'Kapitán',
+        isDefault: true,
+        profileDisplayName: 'Kapitán',
+      );
+      await openProfile(tester, hob: kapitan);
+
+      HobFace headerFace() =>
+          tester.widget<HobAvatar>(find.byType(HobAvatar).first).face!;
+      HobFace optionFace(String label) => tester
+          .widget<HobAvatar>(
+            find.descendant(
+              of: find.byTooltip(label),
+              matching: find.byType(HobAvatar),
+            ),
+          )
+          .face!;
+
+      expect(find.text('@kapitan'), findsOneWidget);
+      expect(headerFace(), HobAvatar.faceOf(kapitan));
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Uložit'))
+            .onPressed,
+        isNull,
+      );
+      expect(optionFace('Obličej').blobSeed, 'default');
+      expect(optionFace('Obličej').blobKind, isNull);
+      for (final kind in HobAvatar.blobKinds.keys) {
+        expect(optionFace('Obličej: $kind').blobKind, kind);
+      }
+      for (final shape in HobAvatar.pickableShapes) {
+        expect(optionFace(shape).shape, shape);
+      }
+
+      final sun = optionFace('Obličej: sun');
+      await tester.tap(find.byTooltip('Obličej: sun'));
+      await tester.pump();
+      expect(headerFace(), sun);
     });
 
     testWidgets('save wakes up on an edit, closing asks first', (tester) async {
