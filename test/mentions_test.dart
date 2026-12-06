@@ -50,6 +50,17 @@ void main() {
       expect(Mentions.handle(main, taken), 'default');
     });
 
+    test('Kapitán keeps the accent in its name and uses @kapitan', () {
+      final captain = hob('default', title: 'Kapitán', displayName: 'kapitan');
+      final newRoster = [captain, buddy];
+      expect(captain.displayName, 'Kapitán');
+      expect(Mentions.tag(captain, newRoster), 'kapitan');
+      expect(Mentions.resolve('@kapitan', newRoster, buddy.name), [captain]);
+      expect(Mentions.resolve('@hermes @kapit-n', newRoster, buddy.name), [
+        captain,
+      ]);
+    });
+
     test('the @word under the cursor opens the picker', () {
       expect(Mentions.activeQuery('ahoj @re', 8), (start: 5, query: 're'));
       expect(Mentions.activeQuery('@', 1), (start: 0, query: ''));
