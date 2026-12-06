@@ -462,8 +462,6 @@ class StringsEn extends Strings {
   @override
   String get offlineShort => 'Offline';
   @override
-  String get savedMessages => 'Showing saved messages.';
-  @override
   String get noSavedMessages =>
       'This device has no saved messages from this chat.';
   @override
@@ -530,6 +528,68 @@ class StringsEn extends Strings {
   String writeTo(String hob) => 'Send $hob a message';
   @override
   String get interruptedTag => 'stopped';
+  @override
+  String get voiceCallStart => 'Start a call';
+  @override
+  String get voiceCallEnd => 'End call';
+  @override
+  String get voiceCallListening => 'Listening';
+  @override
+  String get voiceCallAutoSend => 'Your message sends after a pause.';
+  @override
+  String get voiceCallAwaitingInput => 'Waiting for your input';
+  @override
+  String get voiceCallDialing => 'Calling…';
+  @override
+  String get voiceCallWaiting => 'Waiting for a reply';
+  @override
+  String get voiceCallSpeaking => 'Hob is speaking';
+  @override
+  String get voiceCallMicOff => 'The microphone is off.';
+
+  @override
+  String get voiceCallSpeakToInterrupt => 'Start speaking to interrupt.';
+  @override
+  String get voiceCallPaused => 'Microphone is off';
+  @override
+  String get voiceCallMute => 'Mute';
+  @override
+  String get voiceCallHangUp => 'Hang up';
+  @override
+  String get voiceCallEnableMicrophone => 'Turn on microphone';
+  @override
+  String get voiceCallNotReady => 'Call can’t start yet';
+  @override
+  String get voiceCallNeedsVoice =>
+      'Enable a text-to-speech voice for the app language in your device settings.';
+  @override
+  String get voiceCallOutputMuted =>
+      'Turn up the volume or unmute your device so you can hear Hob.';
+  @override
+  String get voiceCallOutputUnavailable =>
+      'Choose a speaker in sound settings or connect headphones.';
+  @override
+  String get voiceCallPrepareFailed => 'Audio could not be set up. Try again.';
+  @override
+  String get voiceCallUnavailable =>
+      'The call ended. Check the chat for a reply.';
+
+  @override
+  String get voicePreparing => 'Getting the microphone ready…';
+  @override
+  String get voiceFinishing => 'Ending dictation…';
+  @override
+  String get voiceMicrophone =>
+      'Allow microphone and speech recognition access for HobCrew in your device settings.';
+  @override
+  String get voiceDictationUnavailable =>
+      'Dictation in this language is unavailable right now. You can type your message.';
+  @override
+  String get voiceNoWords => 'I couldn’t make that out. Try again.';
+  @override
+  String get voiceReadingUnavailable =>
+      'Couldn’t read this reply. Check the voice for this language in your device settings.';
+
   @override
   String get copy => 'Copy';
   @override

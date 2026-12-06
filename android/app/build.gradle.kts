@@ -14,6 +14,9 @@ val keystoreProperties = Properties().apply {
     if (file.exists()) file.inputStream().use { load(it) }
 }
 
+// Separate local build for testing beside an installation signed by Google Play.
+val voicePreview = providers.gradleProperty("hobcrewVoicePreview").orNull == "true"
+
 android {
     namespace = "com.hobcrew.app"
     // receive_sharing_intent 1.9 (share sheet) compiles against API 37.
@@ -28,7 +31,10 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.hobcrew.app"
+        applicationId = if (voicePreview) "com.hobcrew.app.voicepreview" else "com.hobcrew.app"
+        manifestPlaceholders["hobcrewLabel"] = if (voicePreview) "HobCrew Náhled" else "HobCrew"
+        manifestPlaceholders["hobcrewHost"] = if (voicePreview) "preview.hobcrew.invalid" else "hobcrew.com"
+        manifestPlaceholders["hobcrewScheme"] = if (voicePreview) "hobcrew-preview" else "hobcrew"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

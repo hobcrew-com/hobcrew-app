@@ -3,8 +3,12 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <!-- Local notifications when a Hob finishes or waits (Android 13+ asks). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+    <!-- A microphone is needed for calls, but text chat works without one. -->
+    <uses-feature android:name="android.hardware.microphone" android:required="false"/>
     <application
-        android:label="HobCrew"
+        android:label="${hobcrewLabel}"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
@@ -33,20 +37,20 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="hobcrew.com" android:path="/pair" />
-                <data android:scheme="http" android:host="hobcrew.com" android:path="/pair" />
+                <data android:scheme="https" android:host="${hobcrewHost}" android:path="/pair" />
+                <data android:scheme="http" android:host="${hobcrewHost}" android:path="/pair" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="hobcrew" android:host="pair" />
+                <data android:scheme="${hobcrewScheme}" android:host="pair" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="hobcrew" android:host="mcp" android:path="/complete" />
+                <data android:scheme="${hobcrewScheme}" android:host="mcp" android:path="/complete" />
             </intent-filter>
             <!-- Share sheet: text, links, images and files go to a Hob
                  (receive_sharing_intent). singleTask keeps one activity. -->
@@ -83,6 +87,12 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE"/>
+        </intent>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

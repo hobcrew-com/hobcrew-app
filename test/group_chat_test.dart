@@ -15,15 +15,18 @@ import 'package:hobs/api/hermes_rpc.dart';
 import 'package:hobs/api/models.dart';
 import 'package:hobs/l10n/strings_cs.dart';
 import 'package:hobs/state/app_state.dart';
+import 'package:hobs/state/chat_voice.dart';
 import 'package:hobs/state/group_chat_controller.dart';
 import 'package:hobs/ui/attachments_ui.dart';
 import 'package:hobs/ui/hobs_screen.dart';
 import 'package:hobs/ui/group_chat_screen.dart';
+import 'package:hobs/ui/chat_voice_controls.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'credentials_test.dart' show settle, waitFor;
 import 'fake_hermes_server.dart';
+import 'fake_voice_engine.dart';
 
 class _GroupFilePicker extends AttachmentPickers {
   @override
@@ -422,6 +425,148 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
+    testWidgets(
+      'group voice uses the normal message and reply flow',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(320, 640);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        final chat = (await tester.runAsync(() async {
+          final room = await app.createGroup([
+            app.hobNamed('cto')!,
+            app.hobNamed('posta')!,
+          ]);
+          final c = app.groupChatFor(room);
+          await waitFor(() => !c.loading);
+          return c;
+        }))!;
+        final hold = server.groupHold = Completer<void>();
+        addTearDown(() {
+          if (!hold.isCompleted) hold.complete();
+        });
+        final engine = FakeVoiceEngine();
+        final voice = ChatVoice(engine);
+        const s = StringsCs();
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider.value(value: app),
+              ChangeNotifierProvider.value(value: voice),
+            ],
+            child: MaterialApp(home: GroupChatScreen(room: chat.room)),
+          ),
+        );
+        expect(find.byIcon(Icons.mic_none_rounded), findsNothing);
+        await tester.tap(find.byTooltip(s.voiceCallStart));
+        await tester.pump();
+        expect(find.text(s.voiceCallDialing), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 999));
+        expect(engine.recording, isNull);
+        await tester.pump(const Duration(milliseconds: 2001));
+        expect(find.text(s.voiceCallDialing), findsNothing);
+        final pending = find.descendant(
+          of: find.byType(VoiceTranscriptRow),
+          matching: find.text('Plán na pátek'),
+        );
+        Finder inDialog(Finder matching) => find.descendant(
+          of: find.byKey(const ValueKey('voice-call-surface')),
+          matching: matching,
+        );
+        final chatList = find.byWidgetPredicate(
+          (widget) => widget is ListView && widget.reverse,
+        );
+        final history = tester.widget<ListView>(chatList).controller!;
+        engine.words(List.filled(85, 'Plán a podklady na pátek.').join(' '));
+        await tester.pump();
+        expect(history.position.maxScrollExtent, greaterThan(200));
+        history.jumpTo(history.position.maxScrollExtent);
+        await tester.pump();
+        expect(history.offset, greaterThan(200));
+        engine.words('Plán na pátek');
+        await tester.pump();
+        await tester.pump();
+        expect(find.bySemanticsLabel(s.voiceCallListening), findsOneWidget);
+        expect(history.offset, 0);
+        expect(pending, findsOneWidget);
+        final draftBounds = tester.getRect(pending);
+        expect(
+          server.calls.where((c) => c['method'] == 'groups.send'),
+          isEmpty,
+        );
+        engine.recording!.complete();
+        for (
+          var i = 0;
+          i < 100 && !chat.log.any((event) => event.isUserMessage);
+          i++
+        ) {
+          await tester.pump();
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 15)),
+          );
+        }
+        expect(chat.log.any((event) => event.isUserMessage), isTrue);
+        await tester.pump();
+        expect(pending, findsNothing);
+        final sent = find.text('Plán na pátek');
+        expect(sent, findsOneWidget);
+        expect(tester.getRect(sent), draftBounds);
+        hold.complete();
+        for (var i = 0; i < 100 && engine.playback == null; i++) {
+          await tester.pump();
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 15)),
+          );
+        }
+        await tester.pump();
+        expect(lastCall('groups.send')['payload']['text'], 'Plán na pátek');
+        expect(pending, findsNothing);
+        expect(sent, findsOneWidget);
+        expect(engine.spoken, startsWith('Ahoj od '));
+        expect(find.bySemanticsLabel(s.voiceCallSpeaking), findsOneWidget);
+
+        final replies = chat.log
+            .where((event) => event.isMemberMessage)
+            .toList();
+        String speakerName(GroupEvent event) => app.memberName(
+          chat.room.members.firstWhere(
+            (member) => member.memberId == event.memberId,
+          ),
+        );
+        expect(inDialog(find.text(speakerName(replies.first))), findsOneWidget);
+        expect(inDialog(find.text(speakerName(replies[1]))), findsNothing);
+        expect(inDialog(find.text(s.you)), findsNothing);
+        final first = engine.playback;
+        engine.playback!.complete();
+        await tester.pump();
+        expect(engine.playback, isNot(same(first)));
+        expect(engine.spoken, startsWith('Ahoj od '));
+        expect(find.bySemanticsLabel(s.voiceCallSpeaking), findsOneWidget);
+
+        expect(inDialog(find.text(speakerName(replies[1]))), findsOneWidget);
+        expect(inDialog(find.text(speakerName(replies.first))), findsNothing);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        await tester.pump();
+        expect(voice.busy, isFalse);
+        expect(find.byIcon(Icons.volume_up_outlined), findsNothing);
+        expect(find.text('Přečíst nahlas'), findsNothing);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpWidget(const SizedBox());
+        app.forgetGroup(chat.roomId);
+        voice.dispose();
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+        TargetPlatform.macOS,
+      }),
+    );
+
     testWidgets('group composer shows a file before and after sending', (
       tester,
     ) async {
@@ -455,6 +600,10 @@ void main() {
       );
       expect(
         tester.getCenter(send).dy,
+        closeTo(tester.getCenter(input).dy, 0.5),
+      );
+      expect(
+        tester.getCenter(find.byIcon(Icons.call_outlined)).dy,
         closeTo(tester.getCenter(input).dy, 0.5),
       );
       final original = AttachmentPickers.current;

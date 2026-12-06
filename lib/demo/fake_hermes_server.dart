@@ -425,6 +425,8 @@ class FakeHermesServer {
 
   /// Pause between `message.start` and the rest of a turn (manual runs).
   Duration replyDelay = Duration.zero;
+  Completer<void>? replyStartHold;
+  Completer<void>? replyStreamHold;
 
   /// The scripted reply to a prompt: streamed in [replyParts] around a
   /// `web_search` tool call, then completed as [replyText].
@@ -1531,6 +1533,7 @@ class FakeHermesServer {
             'result': {'status': 'streaming'},
           });
           event('message.start', sid);
+          await replyStartHold?.future;
           if (replyDelay > Duration.zero) await Future.delayed(replyDelay);
           if (askApproval && canonical) {
             send({
@@ -1564,6 +1567,7 @@ class FakeHermesServer {
             await approvalAnswer.future;
           }
           event('message.delta', sid, {'text': replyParts.first});
+          if (replyStreamHold case final hold?) await hold.future;
           event('tool.start', sid, {
             'tool_id': 't1',
             'name': 'web_search',

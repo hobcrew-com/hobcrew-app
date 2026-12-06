@@ -468,8 +468,6 @@ class StringsCs extends Strings {
   @override
   String get offlineShort => 'Bez připojení';
   @override
-  String get savedMessages => 'Zobrazuji uložené zprávy.';
-  @override
   String get noSavedMessages =>
       'V tomto zařízení nejsou uložené zprávy z tohoto chatu.';
   @override
@@ -540,6 +538,69 @@ class StringsCs extends Strings {
   String writeTo(String hob) => 'Napiš zprávu pro $hob';
   @override
   String get interruptedTag => 'přerušeno';
+  @override
+  String get voiceCallStart => 'Zahájit hovor';
+  @override
+  String get voiceCallEnd => 'Ukončit hovor';
+  @override
+  String get voiceCallListening => 'Poslouchám';
+  @override
+  String get voiceCallAutoSend => 'Po pauze se zpráva odešle.';
+  @override
+  String get voiceCallAwaitingInput => 'Čekám na tvoje rozhodnutí';
+  @override
+  String get voiceCallDialing => 'Vytáčení…';
+  @override
+  String get voiceCallWaiting => 'Čekám na odpověď';
+  @override
+  String get voiceCallSpeaking => 'Hob mluví';
+  @override
+  String get voiceCallMicOff => 'Mikrofon je vypnutý.';
+
+  @override
+  String get voiceCallSpeakToInterrupt => 'Můžeš mi skočit do řeči.';
+  @override
+  String get voiceCallPaused => 'Mikrofon se vypnul';
+  @override
+  String get voiceCallMute => 'Ztlumit';
+  @override
+  String get voiceCallHangUp => 'Zavěsit';
+  @override
+  String get voiceCallEnableMicrophone => 'Zapnout mikrofon';
+  @override
+  String get voiceCallNotReady => 'Hovor zatím nelze zahájit';
+  @override
+  String get voiceCallNeedsVoice =>
+      'V nastavení zařízení vyber nebo stáhni hlas pro jazyk aplikace.';
+  @override
+  String get voiceCallOutputMuted =>
+      'Zvyš hlasitost nebo zruš ztlumení, abys Hoba slyšel.';
+  @override
+  String get voiceCallOutputUnavailable =>
+      'V nastavení zvuku vyber reproduktor nebo připoj sluchátka.';
+  @override
+  String get voiceCallPrepareFailed =>
+      'Zvuk se nepodařilo připravit. Zkus to znovu.';
+  @override
+  String get voiceCallUnavailable =>
+      'Hovor se ukončil. Odpověď zkontroluj v chatu.';
+
+  @override
+  String get voicePreparing => 'Připravuji mikrofon…';
+  @override
+  String get voiceFinishing => 'Ukončuji diktování…';
+  @override
+  String get voiceMicrophone =>
+      'Povol HobCrew mikrofon a rozpoznávání řeči v nastavení zařízení.';
+  @override
+  String get voiceDictationUnavailable =>
+      'Diktování v tomto jazyce teď není dostupné. Zprávu můžeš napsat.';
+  @override
+  String get voiceNoWords => 'Nic jsem nezachytil. Zkus to znovu.';
+  @override
+  String get voiceReadingUnavailable =>
+      'Odpověď se nepodařilo přečíst. Zkontroluj hlas pro tento jazyk v nastavení zařízení.';
+
   @override
   String get copy => 'Kopírovat';
   @override

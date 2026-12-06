@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.17+1
+version: 1.0.20+1
 
 environment:
   sdk: ^3.14.0-95.2.beta
@@ -61,6 +61,8 @@ dependencies:
   mobile_scanner: ^7.5.0
   app_links: ^7.2.2
   share_plus: ^13.3.1
+  speech_to_text: ^7.5.0
+  flutter_tts: ^4.2.5
 
 hooks:
   user_defines:
@@ -90,6 +92,9 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/audio/dialing.wav
+    - assets/audio/connected.wav
+    - assets/audio/hangup.wav
     - assets/fonts/OFL.txt # Shown under Settings > About > Licenses.
     - assets/logo/hobs-glyph.png
 
