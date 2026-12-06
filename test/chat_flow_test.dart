@@ -423,6 +423,41 @@ void main() {
       expect(chat.messages.last.text, answer);
     });
 
+    test('Kapitán welcomes the user before they send anything', () async {
+      const greeting = 'Ahoj, jsem Kapitán, tvůj AI pomocník v HobCrew.';
+      server.roster.singleWhere(
+        (profile) => profile['name'] == 'default',
+      )['canonical_session'] = {
+        'id': 'kapitan-chat',
+        'message_count': 1,
+      };
+      server.history = [
+        {'role': 'assistant', 'content': greeting},
+      ];
+      final http = await signedIn();
+      final rpc = HermesRpc(http);
+      final hobs = await roster(rpc);
+      final chat = ChatController(
+        rpc: rpc,
+        hob: hobs.singleWhere((hob) => hob.name == 'default'),
+      );
+      addTearDown(() async {
+        chat.dispose();
+        await rpc.dispose();
+        http.close();
+      });
+
+      await chat.start();
+
+      expect(chat.messages.single.role, ChatRole.assistant);
+      expect(chat.messages.single.text, greeting);
+      expect(server.createParams, isEmpty);
+      expect(
+        server.calls.any((call) => call['method'] == 'prompt.submit'),
+        isFalse,
+      );
+    });
+
     test('first chat creates Bot Chat with canonical params', () async {
       final http = await signedIn();
       final rpc = HermesRpc(http);

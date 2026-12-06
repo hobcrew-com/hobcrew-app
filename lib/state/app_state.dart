@@ -22,6 +22,7 @@ import 'chat_controller.dart';
 import 'composer_draft.dart';
 import 'credentials_store.dart';
 import 'group_chat_controller.dart';
+import 'hob_names.dart';
 import 'notifications.dart';
 import 'offline_history.dart';
 
@@ -1356,38 +1357,11 @@ class AppState extends ChangeNotifier {
   /// or `_`, starting with a letter or number, up to 64 characters.
   static final hobNamePattern = RegExp(r'^[a-z0-9][a-z0-9_-]{0,63}$');
 
-  static const _accents = {
-    'a': 'áäàâãåą',
-    'c': 'čćç',
-    'd': 'ďđ',
-    'e': 'éěëèêę',
-    'i': 'íïìî',
-    'l': 'ľĺł',
-    'n': 'ňńñ',
-    'o': 'óöòôõőø',
-    'r': 'řŕ',
-    's': 'šśş',
-    't': 'ťţ',
-    'u': 'úůüùûű',
-    'y': 'ýÿ',
-    'z': 'žźż',
-  };
-
-  static final Map<String, String> _fold = {
-    for (final e in _accents.entries)
-      for (final ch in e.value.split('')) ch: e.key,
-  };
-
   /// The profile name a Hob called [title] gets: accents dropped, anything
   /// else than a letter or a number turned into a dash ("Účetní Péťa" →
   /// `ucetni-peta`). Empty when nothing usable is left.
   static String hobNameFor(String title) {
-    final folded = title
-        .trim()
-        .toLowerCase()
-        .split('')
-        .map((ch) => _fold[ch] ?? ch)
-        .join()
+    final folded = foldHobName(title)
         .replaceAll(RegExp(r'[^a-z0-9_-]+'), '-')
         .replaceAll(RegExp(r'-{2,}'), '-');
     String trim(String s) => s.replaceAll(RegExp(r'^[-_]+|[-_]+$'), '');

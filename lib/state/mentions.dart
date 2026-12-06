@@ -1,4 +1,5 @@
 import '../api/models.dart';
+import 'hob_names.dart';
 
 /// @-mentions of other Hobs, the way the dashboard's Bot Mode does them.
 ///
@@ -32,18 +33,16 @@ class Mentions {
   static String handle(Hob hob, List<Hob> roster) =>
       _isDefault(hob) && !_hermesTaken(roster) ? 'hermes' : hob.name;
 
-  /// Taggable forms of free text: slugified ("Research Buddy" ->
-  /// research-buddy) and collapsed (researchbuddy).
+  /// Slug and compact forms, with accent-free forms first for autocomplete.
   static List<String> nameForms(String? value) {
     final name = (value ?? '').trim().toLowerCase();
     if (name.isEmpty) return const [];
-    final slug = name
-        .replaceAll(RegExp(r'[^a-z0-9_-]+'), '-')
-        .replaceAll(RegExp(r'^-+|-+$'), '');
-    final collapsed = name.replaceAll(RegExp(r'[^a-z0-9_-]+'), '');
+    final invalid = RegExp(r'[^a-z0-9_-]+');
     return {
-      slug,
-      collapsed,
+      for (final spelling in {foldHobName(name), name}) ...[
+        spelling.replaceAll(invalid, '-').replaceAll(RegExp(r'^-+|-+$'), ''),
+        spelling.replaceAll(invalid, ''),
+      ],
     }.where((f) => _validForm.hasMatch(f) && !_reserved.contains(f)).toList();
   }
 

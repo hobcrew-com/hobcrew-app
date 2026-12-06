@@ -7,6 +7,7 @@ import '../api/hobcrew_ai.dart';
 import '../api/models.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
+import '../state/mentions.dart';
 import 'hob_avatar.dart';
 import 'model_picker.dart';
 import 'sheets.dart';
@@ -244,6 +245,9 @@ class _HobDetailScreenState extends State<HobDetailScreen> {
       custom: _hob.meta['custom'] == true || _faceDirty,
     );
     final title = _title.text.trim();
+    final tag = _hob.isDefault && _hob.profileDisplayName.isNotEmpty
+        ? Mentions.tag(_hob, context.watch<AppState>().hobs)
+        : _hob.name;
     return PopScope(
       canPop: !_dirty && !_saving,
       onPopInvokedWithResult: (didPop, _) {
@@ -284,7 +288,7 @@ class _HobDetailScreenState extends State<HobDetailScreen> {
                   style: theme.textTheme.titleLarge,
                 ),
                 Text(
-                  '@${_hob.name}',
+                  '@$tag',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,

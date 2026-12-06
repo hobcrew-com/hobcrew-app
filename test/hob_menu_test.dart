@@ -74,6 +74,32 @@ void main() {
       expect(find.text('[SILENT]'), findsNothing);
     });
 
+    testWidgets('Kapitán appears under its title and approved description', (
+      tester,
+    ) async {
+      const description = 'Rozdělí práci mezi boty a pohlídá, jak pokračuje.';
+      final captain = server.roster.singleWhere(
+        (profile) => profile['name'] == 'default',
+      );
+      captain.addAll({
+        'description': description,
+        'display_name': 'kapitan',
+        'ui_meta': {
+          'hermes-bots': {'title': 'Kapitán'},
+        },
+      });
+      await tester.runAsync(() => app.refreshHobs());
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: app,
+          child: const MaterialApp(home: HobsScreen()),
+        ),
+      );
+      expect(find.text('Kapitán'), findsOneWidget);
+      expect(find.text(description), findsOneWidget);
+    });
+
     test('delete removes the hob on the server and from the list', () async {
       final name = server.roster
           .map((r) => r['name'] as String)
