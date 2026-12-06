@@ -12,9 +12,14 @@ import '../api/models.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import '../state/group_chat_controller.dart';
+import '../state/chat_voice.dart';
+import '../state/voice_call.dart';
 import 'attachments_ui.dart';
 import 'chat_search_bar.dart';
 import 'chat_send_shortcut.dart';
+import 'chat_composer_frame.dart';
+import 'chat_voice_controls.dart';
+import 'voice_call_screen.dart';
 import 'placeholders.dart';
 import 'prompt_card.dart';
 import 'sheets.dart';
@@ -62,13 +67,15 @@ class _GroupChatView extends StatefulWidget {
   State<_GroupChatView> createState() => _GroupChatViewState();
 }
 
-class _GroupChatViewState extends State<_GroupChatView> {
+class _GroupChatViewState extends State<_GroupChatView>
+    with ChatVoiceLifecycle<_GroupChatView> {
   final _input = TextEditingController();
   final _focus = FocusNode();
   final _scroll = ScrollController();
   final _query = TextEditingController();
   final _queryFocus = FocusNode();
   final _messageKeys = Expando<GlobalKey>();
+  final _voiceThreads = <String>{};
   bool _searching = false;
   int? _selectedSeq;
   int _searchRequest = 0;
@@ -84,6 +91,7 @@ class _GroupChatViewState extends State<_GroupChatView> {
   }
 
   void _openSearch() {
+    stopVoice();
     _focus.unfocus();
     setState(() => _searching = true);
   }
@@ -156,6 +164,10 @@ class _GroupChatViewState extends State<_GroupChatView> {
   }
 
   Future<void> _send(GroupChatController c) async {
+    if (chatVoice.dictating(this) ||
+        (voiceCallsSupported && voiceCall.active)) {
+      return;
+    }
     final text = _input.text;
     final draft = c.draft;
     if (c.loading ||
@@ -233,11 +245,62 @@ class _GroupChatViewState extends State<_GroupChatView> {
     if (!widget.embedded && navigator.canPop()) navigator.pop();
   }
 
+  bool _canCall(GroupChatController c) =>
+      !c.loading &&
+      !c.acting &&
+      !c.busy &&
+      !c.disbanded &&
+      !c.showingSavedHistory &&
+      c.connection == ConnectionStatus.connected &&
+      (c.driver?.actions.isEmpty ?? true);
+
+  Stream<VoiceReplyChunk> _voiceExchange(
+    GroupChatController c,
+    String words,
+    Future<void> ended,
+    VoidCallback submitted,
+  ) async* {
+    if (!_canCall(c)) throw VoiceIssue.callUnavailable;
+    String? thread;
+    final accepted = await c.send(
+      words,
+      onSubmitted: (id) {
+        thread = id;
+        _voiceThreads.add(id);
+        submitted();
+      },
+    );
+    if (!accepted || thread == null) throw VoiceIssue.callUnavailable;
+    final emitted = <String>{};
+    yield* watchVoiceReply(
+      c,
+      ended,
+      () {
+        final replies = <VoiceReplyChunk>[
+          for (final e in c.log)
+            if (e.isMemberMessage &&
+                (e.threadId == thread || e.discussionId == thread) &&
+                emitted.add(e.eventId))
+              (
+                text: e.text,
+                speakerId: e.memberId.isEmpty ? e.actorId : e.memberId,
+              ),
+        ];
+        return (chunks: replies, done: emitted.isNotEmpty && !c.busy);
+      },
+      failed: () => c.disbanded || c.connection != ConnectionStatus.connected,
+      awaitingInput: () => c.driver?.actions.isNotEmpty ?? false,
+    );
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => voiceScope(buildVoiceChat(_buildChat));
+
+  Widget _buildChat(BuildContext context) {
     final c = context.watch<GroupChatController>();
     final offline = isOffline(context);
     final readingSaved = c.showingSavedHistory || offline;
+    final canCompose = !readingSaved || (!offline && c.loading);
     final app = context.watch<AppState>();
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
@@ -258,8 +321,49 @@ class _GroupChatViewState extends State<_GroupChatView> {
       for (final m in members)
         if (c.stateOf(m.memberId) == MemberState.working) app.memberName(m),
     ];
+    final inCall = voiceCallsSupported && voiceCall.active;
+    final actions = c.driver?.actions ?? const <GroupAction>[];
+    if ((readingSaved || c.disbanded) &&
+        (chatVoice.dictating(this) || inCall)) {
+      stopVoiceAfterBuild();
+    }
+    VoiceCallPanel? callPanel;
+    if (inCall && !readingSaved && !c.disbanded) {
+      final speaker = members
+          .where((m) => m.memberId == voiceCall.speakerId)
+          .firstOrNull;
+      final roomName = c.room.name.isEmpty ? s.groupChats : c.room.name;
+      callPanel = VoiceCallPanel(
+        call: voiceCall,
+        hobName: speaker == null ? roomName : app.memberName(speaker),
+        hobAvatar: (size) => speaker == null
+            ? CircleAvatar(
+                radius: size / 2,
+                backgroundColor: HobsTheme.dark.surfaceContainerHigh,
+                foregroundColor: HobsTheme.dark.onSurfaceVariant,
+                child: Icon(Icons.group_work_outlined, size: size * .56),
+              )
+            : HobAvatar(hob: app.memberHob(speaker), size: size),
+        awaitingInput: actions.isNotEmpty,
+      );
+    }
+
+    final request = actions.isEmpty
+        ? null
+        : ListView(
+            primary: false,
+            children: [
+              for (final action in actions)
+                _ActionCard(
+                  key: ValueKey(action.taskId),
+                  chat: c,
+                  action: action,
+                  inlineReview: true,
+                ),
+            ],
+          );
     return Scaffold(
-      appBar: _searching
+      appBar: _searching && callPanel == null
           ? ChatSearchBar(
               height: textBarHeight(context, text: 38, rest: 18),
               query: _query,
@@ -275,80 +379,91 @@ class _GroupChatViewState extends State<_GroupChatView> {
               toolbarHeight: textBarHeight(context, text: 38, rest: 18),
               automaticallyImplyLeading: !widget.embedded,
               titleSpacing: widget.embedded ? 16 : 0,
-              title: Row(
-                children: [
-                  GroupAvatars(
-                    hobs: [for (final m in members) app.memberHob(m)],
-                    size: 30,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+              leading: callPanel != null && !widget.embedded
+                  ? BackButton(onPressed: voiceCall.hangUp)
+                  : null,
+              title: callPanel != null
+                  ? Text(
+                      c.room.name.isEmpty ? s.groupChats : c.room.name,
+                      overflow: TextOverflow.ellipsis,
+                    )
+                  : Row(
                       children: [
-                        Text(
-                          c.room.name.isEmpty ? s.groupChats : c.room.name,
-                          overflow: TextOverflow.ellipsis,
+                        GroupAvatars(
+                          hobs: [for (final m in members) app.memberHob(m)],
+                          size: 30,
                         ),
-                        Text(
-                          working.isNotEmpty
-                              ? s.groupWorking(working.join(', '))
-                              : s.groupMembers(members.length),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: working.isNotEmpty
-                                ? HobsColors.of(context).working
-                                : cs.onSurfaceVariant,
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                c.room.name.isEmpty
+                                    ? s.groupChats
+                                    : c.room.name,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              Text(
+                                working.isNotEmpty
+                                    ? s.groupWorking(working.join(', '))
+                                    : s.groupMembers(members.length),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: working.isNotEmpty
+                                      ? HobsColors.of(context).working
+                                      : cs.onSurfaceVariant,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
                           ),
-                          overflow: TextOverflow.ellipsis,
                         ),
                       ],
                     ),
-                  ),
-                ],
-              ),
-              actions: [
-                if (c.busy && !readingSaved)
-                  TextButton(
-                    onPressed: c.acting || offline ? null : c.stop,
-                    child: Text(s.stop),
-                  ),
-                IconButton(
-                  tooltip: s.searchInChat,
-                  icon: const Icon(Icons.search),
-                  onPressed: _openSearch,
-                ),
-                if (!c.disbanded && !readingSaved)
-                  PopupMenuButton<String>(
-                    tooltip: s.groupOptions,
-                    onSelected: (v) {
-                      if (v == 'rename') _rename(c);
-                      if (v == 'disband') _disband(c);
-                    },
-                    itemBuilder: (_) => [
-                      PopupMenuItem(
-                        value: 'rename',
-                        child: _MenuRow(
-                          icon: Icons.edit_outlined,
-                          label: s.renameGroup,
+              actions: callPanel != null
+                  ? null
+                  : [
+                      if (c.busy && !readingSaved)
+                        TextButton(
+                          onPressed: c.acting || offline ? null : c.stop,
+                          child: Text(s.stop),
                         ),
+                      IconButton(
+                        tooltip: s.searchInChat,
+                        icon: const Icon(Icons.search),
+                        onPressed: _openSearch,
                       ),
-                      PopupMenuItem(
-                        value: 'disband',
-                        child: _MenuRow(
-                          icon: Icons.delete_outline,
-                          label: s.disbandGroup,
-                          color: cs.error,
+                      if (!c.disbanded && !readingSaved)
+                        PopupMenuButton<String>(
+                          tooltip: s.groupOptions,
+                          onSelected: (v) {
+                            if (v == 'rename') _rename(c);
+                            if (v == 'disband') _disband(c);
+                          },
+                          itemBuilder: (_) => [
+                            PopupMenuItem(
+                              value: 'rename',
+                              child: _MenuRow(
+                                icon: Icons.edit_outlined,
+                                label: s.renameGroup,
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: 'disband',
+                              child: _MenuRow(
+                                icon: Icons.delete_outline,
+                                label: s.disbandGroup,
+                                color: cs.error,
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
                     ],
-                  ),
-              ],
             ),
       body: Column(
         children: [
-          if (c.showingSavedHistory && !offline)
-            InlineBanner(icon: Icons.history, message: s.savedMessages)
-          else if (c.connection != ConnectionStatus.connected &&
+          if (!c.showingSavedHistory &&
+              c.connection != ConnectionStatus.connected &&
               !c.loading &&
               !offline)
             InlineBanner(
@@ -357,7 +472,7 @@ class _GroupChatViewState extends State<_GroupChatView> {
               actionLabel: s.reconnectNow,
               onAction: app.onAppResumed,
             ),
-          if (showMembers) ...[
+          if (showMembers && callPanel == null) ...[
             _MemberStrip(chat: c, onMention: _mention),
             const Divider(height: 1),
           ],
@@ -368,6 +483,7 @@ class _GroupChatViewState extends State<_GroupChatView> {
               theme,
               offline: offline,
               selected: selected,
+              call: callPanel?.call,
             ),
           ),
           if (!readingSaved && (c.sendError != null || c.error != null))
@@ -380,8 +496,8 @@ class _GroupChatViewState extends State<_GroupChatView> {
                 style: TextStyle(color: cs.onErrorContainer),
               ),
             ),
-          if (!readingSaved)
-            for (final a in c.driver?.actions ?? const <GroupAction>[])
+          if (!readingSaved && !inCall)
+            for (final a in actions)
               _ActionCard(key: ValueKey(a.taskId), chat: c, action: a),
           if (c.disbanded)
             SafeArea(
@@ -396,11 +512,28 @@ class _GroupChatViewState extends State<_GroupChatView> {
                 ),
               ),
             )
-          else if (!readingSaved && !_searching)
+          else if (callPanel != null) ...[
+            if (request != null) Flexible(flex: 2, child: request),
+            callPanel,
+          ] else if (canCompose && !_searching)
             _GroupComposer(
               controller: _input,
               focusNode: _focus,
               chat: c,
+              onStartCall: !_canCall(c)
+                  ? null
+                  : () => startVoiceCall(
+                      canStart: () =>
+                          _canCall(c) && !isOffline(context, listen: false),
+                      focus: _focus,
+                      input: _input,
+                      scroll: _scroll,
+                      prompts: c,
+                      awaitingInput: () =>
+                          c.driver?.actions.isNotEmpty ?? false,
+                      exchange: (words, ended, submitted) =>
+                          _voiceExchange(c, words, ended, submitted),
+                    ),
               onSend: () => _send(c),
             ),
         ],
@@ -414,6 +547,7 @@ class _GroupChatViewState extends State<_GroupChatView> {
     ThemeData theme, {
     required bool offline,
     required GroupEvent? selected,
+    VoiceCall? call,
   }) {
     if (offline && c.displayLog.isEmpty) {
       return Center(
@@ -427,9 +561,9 @@ class _GroupChatViewState extends State<_GroupChatView> {
       return const ChatSkeleton();
     }
     final rows = _rows(c, selected);
-    if (rows.isEmpty && c.pendingText == null) {
+    if (call == null && rows.isEmpty && c.pendingText == null) {
       return Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(32),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -456,6 +590,7 @@ class _GroupChatViewState extends State<_GroupChatView> {
           text: c.pendingText!,
           time: null,
           pending: true,
+          reserveTime: call != null,
           attachments: _GroupMessageFiles(files: c.pendingAttachments),
         ),
       ...rows.reversed,
@@ -470,14 +605,25 @@ class _GroupChatViewState extends State<_GroupChatView> {
         reverse: true,
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
         children: [
+          if (call != null)
+            VoiceTranscriptRow(
+              call: call,
+              bubble: (text) => _UserBubble(
+                text: text,
+                pending: true,
+                reserveTime: true,
+                attachments: const SizedBox.shrink(),
+              ),
+            ),
           if (continuable != null)
             _ContinueRow(onContinue: () => c.continueRound(continuable)),
-          for (final m in working)
-            _WorkingRow(
-              hob: app.memberHob(m),
-              name: app.memberName(m),
-              tool: c.toolOf(m.memberId),
-            ),
+          if (call == null)
+            for (final m in working)
+              _WorkingRow(
+                hob: app.memberHob(m),
+                name: app.memberName(m),
+                tool: c.toolOf(m.memberId),
+              ),
           ...items,
         ],
       ),
@@ -514,6 +660,9 @@ class _GroupChatViewState extends State<_GroupChatView> {
           text: e.text,
           time: e.createdAt,
           queued: c.isQueued(e),
+          reserveTime:
+              _voiceThreads.contains(e.eventId) ||
+              _voiceThreads.contains(e.threadId),
           attachments: attachments,
         );
       } else if (e.isMemberMessage) {
@@ -846,12 +995,14 @@ class _UserBubble extends StatelessWidget {
     this.time,
     this.pending = false,
     this.queued = false,
+    this.reserveTime = false,
   });
 
   final String text;
   final DateTime? time;
   final bool pending;
   final bool queued;
+  final bool reserveTime;
   final Widget attachments;
 
   @override
@@ -859,6 +1010,10 @@ class _UserBubble extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final t = time;
+    final metadata = [
+      if (queued) Strings.of(context).queuedMessage,
+      if (t != null) clockTime(t),
+    ].join(' · ');
     // Yours on the right like in a Hob's chat; the members answer on the
     // left under their faces.
     return Padding(
@@ -903,14 +1058,11 @@ class _UserBubble extends StatelessWidget {
                   ),
                 ),
               ),
-              if (t != null || queued)
+              if (metadata.isNotEmpty || reserveTime)
                 Padding(
                   padding: const EdgeInsets.only(top: 4, right: 4),
                   child: Text(
-                    [
-                      if (queued) Strings.of(context).queuedMessage,
-                      if (t != null) clockTime(t),
-                    ].join(' · '),
+                    metadata.isEmpty ? '\u00a0' : metadata,
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: cs.outline,
                     ),
@@ -1165,10 +1317,16 @@ class _ContinueRow extends StatelessWidget {
 
 /// What waits on the user: a command to approve, or a failed turn.
 class _ActionCard extends StatelessWidget {
-  const _ActionCard({super.key, required this.chat, required this.action});
+  const _ActionCard({
+    super.key,
+    required this.chat,
+    required this.action,
+    this.inlineReview = false,
+  });
 
   final GroupChatController chat;
   final GroupAction action;
+  final bool inlineReview;
 
   @override
   Widget build(BuildContext context) {
@@ -1184,6 +1342,7 @@ class _ActionCard extends StatelessWidget {
     final busy = chat.acting;
     final cs = theme.colorScheme;
     return PromptCard(
+      inlineReview: inlineReview,
       tone: approval ? PromptTone.approval : PromptTone.problem,
       icon: approval ? Icons.shield_outlined : Icons.error_outline,
       title: approval ? s.memberAsks(name) : s.memberFailed(name),
@@ -1236,27 +1395,28 @@ class _GroupComposer extends StatelessWidget {
     required this.focusNode,
     required this.chat,
     required this.onSend,
+    required this.onStartCall,
   });
 
   final TextEditingController controller;
   final FocusNode focusNode;
   final GroupChatController chat;
   final VoidCallback onSend;
+  final VoidCallback? onStartCall;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
     final s = Strings.of(context);
     final ready =
         !chat.loading && chat.connection == ConnectionStatus.connected;
     final draft = chat.draft;
+    final canSend = ready && !chat.acting;
     return ListenableBuilder(
       listenable: draft,
       builder: (context, _) => SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
+          padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
@@ -1266,13 +1426,8 @@ class _GroupComposer extends StatelessWidget {
                   ignoring: chat.acting,
                   child: DraftStrip(draft: draft),
                 ),
-              Container(
-                padding: const EdgeInsets.fromLTRB(14, 2, 4, 2),
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerLowest,
-                  border: Border.all(color: cs.outline.withValues(alpha: 0.5)),
-                  borderRadius: BorderRadius.circular(22),
-                ),
+              ChatComposerFrame(
+                padding: const EdgeInsetsDirectional.fromSTEB(14, 3, 8, 3),
                 child: Row(
                   children: [
                     if (chat.canUploadAttachments)
@@ -1290,43 +1445,27 @@ class _GroupComposer extends StatelessWidget {
                           controller: controller,
                           readOnly: chat.acting,
                           focusNode: focusNode,
+                          textAlignVertical: TextAlignVertical.center,
                           minLines: 1,
                           maxLines: 6,
                           textInputAction: TextInputAction.newline,
-                          decoration: InputDecoration(
-                            hintText: ready ? s.groupMessageHint : s.connecting,
-                            filled: false,
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            disabledBorder: InputBorder.none,
-                            isDense: true,
-                            contentPadding: const EdgeInsets.symmetric(
-                              vertical: 12,
-                            ),
-                          ),
+                          decoration: chatMessageDecoration(s.groupMessageHint),
                         ),
                       ),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.all(4),
-                      child: chat.busy
-                          ? FilledButton(
-                              onPressed: ready && !chat.acting && draft.ready
-                                  ? onSend
-                                  : null,
-                              child: Text(s.queueSend),
-                            )
-                          : IconButton.filled(
-                              tooltip: draft.uploading
-                                  ? s.waitForUploads
-                                  : s.send,
-                              onPressed: ready && !chat.acting && draft.ready
-                                  ? onSend
-                                  : null,
-                              icon: const Icon(Icons.arrow_upward, size: 20),
-                            ),
-                    ),
+                    if (voiceCallsSupported)
+                      VoiceCallButton(onStart: onStartCall),
+                    if (chat.busy)
+                      FilledButton(
+                        onPressed: canSend && draft.ready ? onSend : null,
+                        child: Text(s.queueSend),
+                      )
+                    else
+                      IconButton.filled(
+                        tooltip: draft.uploading ? s.waitForUploads : s.send,
+                        onPressed: canSend && draft.ready ? onSend : null,
+                        icon: const Icon(Icons.arrow_upward, size: 20),
+                      ),
                   ],
                 ),
               ),

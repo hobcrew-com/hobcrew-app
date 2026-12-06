@@ -10,12 +10,16 @@ import '../state/network_status.dart';
 
 /// Whether the current account needs an internet connection and the device
 /// has lost it. The demo runs entirely on this device.
-bool isOffline(BuildContext context) {
-  final demo = context.select<AppState?, bool>(
-    (app) => DemoHermes.isDemo(app?.serverUrl ?? ''),
-  );
-  final offline = context.watch<NetworkStatus?>()?.offline ?? false;
-  return !demo && offline;
+bool isOffline(BuildContext context, {bool listen = true}) {
+  final demo = listen
+      ? context.select<AppState?, bool>(
+          (app) => DemoHermes.isDemo(app?.serverUrl ?? ''),
+        )
+      : DemoHermes.isDemo(context.read<AppState?>()?.serverUrl ?? '');
+  final network = listen
+      ? context.watch<NetworkStatus?>()
+      : context.read<NetworkStatus?>();
+  return !demo && (network?.offline ?? false);
 }
 
 /// Puts an offline bar above [child] while the device has no internet.
