@@ -43,7 +43,13 @@ void main() {
     final requests = <Uri>[];
     final client = marketplaceTestClient(onFetch: requests.add);
     final hobs = await client.fetchHobs();
-    expect(hobs.map((hob) => hob.id), ['chef', 'weather']);
+    expect(hobs.map((hob) => hob.id), [
+      'chef',
+      'weather',
+      'day-tripper',
+      'gardener',
+      'linguist',
+    ]);
     expect(hobs.first.soulFor('cs'), contains('Česky'));
     expect(hobs.first.soulFor('fr'), hobs.first.soulFor('en'));
     expect(await client.fetchHob('chef'), same(hobs.first));

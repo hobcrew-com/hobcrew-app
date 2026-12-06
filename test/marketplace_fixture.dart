@@ -7,6 +7,9 @@ final marketplaceFixtures = {
   for (final (id, name, englishName, needsWeb) in [
     ('chef', 'Kuchař', 'Cook', false),
     ('weather', 'Předpověď', 'Forecast', true),
+    ('day-tripper', 'Výletník', 'Day Trip Planner', true),
+    ('gardener', 'Zahradník', 'Gardener', false),
+    ('linguist', 'Jazykář', 'Language Buddy', false),
     ('bara', 'Zápis', 'Minutes', false),
   ])
     id: {
@@ -42,8 +45,8 @@ TeamCatalogClient marketplaceTestClient({void Function(Uri)? onFetch}) =>
           return jsonEncode({
             'schema': 1,
             'hobs': [
-              marketplaceFixtures['chef'],
-              marketplaceFixtures['weather'],
+              for (final entry in marketplaceFixtures.entries)
+                if (entry.key != 'bara') entry.value,
             ],
           });
         }
