@@ -248,7 +248,9 @@ abstract class Strings {
 
   // --- new hob -------------------------------------------------------------
   String get newHob;
-  String get newHobHint;
+  String get addHobTitle;
+  String get customHob;
+  String get createCustomHob;
   String get newHobNameLabel;
   String get newHobNameHint;
   String get hobHandleLabel;
@@ -592,7 +594,6 @@ abstract class Strings {
   String shortDate(DateTime t);
 
   // --- ready-made teams ----------------------------------------------------
-  String get newTeam;
   String get marketplaceLoadFailed;
   String get marketplaceTaskHeading;
   String get marketplaceTrySample;
@@ -628,7 +629,6 @@ abstract class Strings {
   String get teamDeleteCreated;
   String get teamDeletedCreated;
   String teamReady(String name);
-  String get pickTeam;
   String get teamLeave;
   String get teamLeaveTitle;
 }

@@ -391,7 +391,7 @@ void main() {
 
       await tester.tap(find.byTooltip(s.create));
       await tester.pumpAndSettle();
-      await tester.tap(find.text(s.newTeam));
+      await tester.tap(find.text(s.newHob));
       await tester.pumpAndSettle();
       await tester.tap(find.text(s.teamsSection));
       await settleAsync(() => find.text('Vývojový tým').evaluate().isNotEmpty);

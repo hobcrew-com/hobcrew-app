@@ -421,8 +421,11 @@ class StringsEn extends Strings {
   @override
   String get newHob => 'New Hob';
   @override
-  String get newHobHint =>
-      'It takes over the default profile\'s settings, skills and sign-ins. Its model and SOUL.md can be changed later in its profile.';
+  String get addHobTitle => 'Add a Hob';
+  @override
+  String get customHob => 'Custom Hob';
+  @override
+  String get createCustomHob => 'Create Hob';
   @override
   String get newHobNameLabel => 'Name';
   @override
@@ -1129,8 +1132,6 @@ class StringsEn extends Strings {
 
   // --- ready-made teams ----------------------------------------------------
   @override
-  String get newTeam => 'Marketplace';
-  @override
   String get marketplaceLoadFailed => 'Couldn’t load the Hobs.';
   @override
   String get marketplaceTaskHeading => 'What should your Hob help with?';
@@ -1213,8 +1214,6 @@ class StringsEn extends Strings {
   String get teamDeletedCreated => 'The new Hobs are deleted';
   @override
   String teamReady(String name) => '$name is ready';
-  @override
-  String get pickTeam => 'Open the marketplace';
   @override
   String get teamLeave => 'Leave';
   @override

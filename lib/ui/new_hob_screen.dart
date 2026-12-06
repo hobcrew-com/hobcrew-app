@@ -9,25 +9,24 @@ import '../state/app_state.dart';
 import 'hob_avatar.dart';
 import 'sheets.dart';
 
-/// A page that asks for a new Hob's name, handle and description and creates
-/// it, laid out like the Hob profile. A full-screen sheet on phones, a large
-/// dialog on wide screens.
-class NewHobScreen extends StatefulWidget {
-  const NewHobScreen({super.key});
+/// Edits a custom Hob and keeps its draft while the catalog is open.
+class NewHobForm extends StatefulWidget {
+  const NewHobForm({
+    super.key,
+    required this.guardDismissal,
+    required this.onCreated,
+    required this.onCreatingChanged,
+  });
 
-  /// Opens the sheet. Returns the new Hob, or null when the user backed out.
-  static Future<Hob?> open(BuildContext context) => showScreenSheet<Hob>(
-    context,
-    kind: SheetKind.fullscreen,
-    guarded: true,
-    builder: (_) => const NewHobScreen(),
-  );
+  final bool guardDismissal;
+  final ValueChanged<Hob> onCreated;
+  final ValueChanged<bool> onCreatingChanged;
 
   @override
-  State<NewHobScreen> createState() => _NewHobScreenState();
+  State<NewHobForm> createState() => _NewHobFormState();
 }
 
-class _NewHobScreenState extends State<NewHobScreen> {
+class _NewHobFormState extends State<NewHobForm> {
   final _name = TextEditingController();
   final _handle = TextEditingController();
   final _description = TextEditingController();
@@ -42,6 +41,7 @@ class _NewHobScreenState extends State<NewHobScreen> {
   String? _seed;
 
   bool _creating = false;
+  bool _confirmingDiscard = false;
   String? _error;
 
   @override
@@ -101,6 +101,7 @@ class _NewHobScreenState extends State<NewHobScreen> {
       _creating = true;
       _error = null;
     });
+    widget.onCreatingChanged(true);
     try {
       final hob = await app.createHob(
         name: slug,
@@ -108,17 +109,20 @@ class _NewHobScreenState extends State<NewHobScreen> {
         description: _description.text,
         shape: _shape,
       );
-      if (mounted) Navigator.pop(context, hob);
+      if (mounted) widget.onCreated(hob);
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _creating = false;
         _error = Strings.of(context).hobCreateFailed(AppState.describeError(e));
       });
+      widget.onCreatingChanged(false);
     }
   }
 
   Future<void> _askDiscard() async {
+    if (_confirmingDiscard) return;
+    _confirmingDiscard = true;
     final s = Strings.of(context);
     final navigator = Navigator.of(context);
     final discard = await showConfirmSheet(
@@ -128,6 +132,7 @@ class _NewHobScreenState extends State<NewHobScreen> {
       cancelLabel: s.keepEditing,
       destructive: true,
     );
+    _confirmingDiscard = false;
     if (discard && mounted) navigator.pop();
   }
 
@@ -139,47 +144,35 @@ class _NewHobScreenState extends State<NewHobScreen> {
     final cs = theme.colorScheme;
     final slug = _slugFor(app);
     final problem = _handleProblem(app, s, slug);
-    final canCreate = !_creating && slug.isNotEmpty && problem == null;
     final title = _name.text.trim();
+    final canCreate =
+        !_creating && title.isNotEmpty && slug.isNotEmpty && problem == null;
     final preview = Hob(
       name: slug,
       displayName: title.isEmpty ? slug : title,
       shape: _shape,
     );
     return PopScope(
-      canPop: !_dirty && !_creating,
+      canPop: !widget.guardDismissal || (!_dirty && !_creating),
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && !_creating) _askDiscard();
+        if (widget.guardDismissal && !didPop && _dirty && !_creating) {
+          _askDiscard();
+        }
       },
-      child: Scaffold(
-        appBar: AppBar(
-          leading: inSheet(context) ? const CloseButton() : null,
-          title: Text(s.newHob),
-          actions: [
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: FilledButton(
-                onPressed: canCreate ? () => _create(app, slug) : null,
-                child: _creating
-                    ? const SizedBox.square(
-                        dimension: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : Text(s.create),
-              ),
-            ),
-          ],
-        ),
-        body: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 620),
+          child: SingleChildScrollView(
+            primary: false,
+            padding: const EdgeInsets.fromLTRB(16, 24, 16, 32),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Center(
                   child: HobAvatar(
                     hob: preview,
-                    size: 88,
+                    size: 77,
                     face: HobAvatar.resolve(
                       name: slug.isEmpty ? 'hob' : slug,
                       shape: _shape,
@@ -253,27 +246,10 @@ class _NewHobScreenState extends State<NewHobScreen> {
                     label: Text(s.randomizeFace),
                   ),
                 ),
-                // Create sits in the bar at the top, so a refusal shows up
-                // here, where the eye is, not under the fields.
-                if (_error != null) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: cs.errorContainer,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Text(
-                      _error!,
-                      style: TextStyle(color: cs.onErrorContainer),
-                    ),
-                  ),
-                ],
                 const SizedBox(height: 20),
                 TextField(
                   controller: _name,
                   enabled: !_creating,
-                  autofocus: true,
                   maxLength: 80,
                   textCapitalization: TextCapitalization.sentences,
                   textInputAction: TextInputAction.next,
@@ -281,6 +257,7 @@ class _NewHobScreenState extends State<NewHobScreen> {
                   decoration: InputDecoration(
                     labelText: s.newHobNameLabel,
                     hintText: s.newHobNameHint,
+                    floatingLabelBehavior: FloatingLabelBehavior.always,
                     counterText: '',
                   ),
                 ),
@@ -317,15 +294,39 @@ class _NewHobScreenState extends State<NewHobScreen> {
                   decoration: InputDecoration(
                     labelText: s.hobDescriptionLabel,
                     hintText: s.hobDescriptionHint,
+                    floatingLabelBehavior: FloatingLabelBehavior.always,
                     alignLabelWithHint: true,
                   ),
                 ),
-                const SizedBox(height: 16),
-                Text(
-                  s.newHobHint,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: cs.onSurfaceVariant,
+                const SizedBox(height: 18),
+                if (_error != null) ...[
+                  Semantics(
+                    liveRegion: true,
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: cs.errorContainer,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Text(
+                        _error!,
+                        style: TextStyle(color: cs.onErrorContainer),
+                      ),
+                    ),
                   ),
+                  const SizedBox(height: 8),
+                ],
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                  ),
+                  onPressed: canCreate ? () => _create(app, slug) : null,
+                  child: _creating
+                      ? const SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Text(s.createCustomHob),
                 ),
               ],
             ),
