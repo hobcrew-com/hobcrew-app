@@ -15,6 +15,7 @@ import 'package:hobs/state/chat_controller.dart';
 import 'package:hobs/api/hermes_rpc.dart';
 import 'package:hobs/api/hermes_http.dart';
 import 'package:hobs/state/app_state.dart';
+import 'package:hobs/ui/accounts_ui.dart';
 import 'package:hobs/ui/avatar_bitmap.dart';
 import 'package:hobs/ui/format.dart';
 import 'package:hobs/ui/hobs_screen.dart';
@@ -48,6 +49,45 @@ void main() {
       Hob(name: 'posta', displayName: 'Pošta'),
       Hob(name: 'dev', displayName: 'Dev'),
     ];
+
+  testWidgets('marking all as read selects All and shows read chats', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({'welcomeSeen': true});
+    final app = signedIn()
+      ..hobs = [
+        Hob(
+          name: 'cto',
+          displayName: 'CTO',
+          canonical: SessionSummary(
+            id: 'cto-chat',
+            lastActive: DateTime.now().subtract(const Duration(minutes: 1)),
+          ),
+        ),
+        Hob(name: 'posta', displayName: 'Pošta'),
+      ];
+    addTearDown(app.dispose);
+    await pumpList(tester, app);
+
+    final unread = find.widgetWithText(ChoiceChip, 'Nepřečtené');
+    final all = find.widgetWithText(ChoiceChip, 'Vše');
+    await tester.tap(unread);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(unread).selected, isTrue);
+    expect(find.text('CTO'), findsOneWidget);
+    expect(find.text('Pošta'), findsNothing);
+
+    await tester.tap(find.byType(AccountBadge));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Označit vše jako přečtené'));
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<ChoiceChip>(all).selected, isTrue);
+    expect(tester.widget<ChoiceChip>(unread).selected, isFalse);
+    expect(app.hasUnread, isFalse);
+    expect(find.text('CTO'), findsOneWidget);
+    expect(find.text('Pošta'), findsOneWidget);
+  });
 
   testWidgets('the welcome shows once per device', (tester) async {
     await pumpList(tester, signedIn());
