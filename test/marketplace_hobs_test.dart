@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:hobs/api/marketplace_hobs.dart';
 import 'package:hobs/api/team_catalog.dart';
 import 'package:hobs/l10n/strings_cs.dart';
 import 'package:hobs/state/app_state.dart';
@@ -21,7 +20,7 @@ import 'marketplace_fixture.dart';
 
 void main() {
   const s = StringsCs();
-  final template = marketplaceFixture('chef');
+  final template = marketplaceFixture('sample-template');
 
   Future<void> connect(FakeHermesServer server, AppState app) async {
     await server.start();
@@ -39,47 +38,48 @@ void main() {
     SharedPreferences.setMockInitialValues({'welcomeSeen': true});
   });
 
-  test('reads active Hobs and loads an older installation by ID', () async {
+  test('reads additions from the server and resolves an archived ID', () async {
     final requests = <Uri>[];
-    final client = marketplaceTestClient(onFetch: requests.add);
-    final hobs = await client.fetchHobs();
-    expect(hobs.map((hob) => hob.id), [
-      'chef',
-      'weather',
-      'day-tripper',
-      'gardener',
-      'linguist',
-    ]);
-    expect(hobs.first.soulFor('cs'), contains('Česky'));
-    expect(hobs.first.soulFor('fr'), hobs.first.soulFor('en'));
-    expect(await client.fetchHob('chef'), same(hobs.first));
-    expect((await client.fetchHob('bara')).name, 'Zápis');
+    final listed = [template.id];
+    final client = marketplaceTestClient(
+      listed: listed,
+      archived: const ['archived-template'],
+      onFetch: requests.add,
+    );
+    final initial = await client.fetchHobs();
+    expect(initial.single.id, template.id);
+    expect(initial.single.soulFor('cs'), contains('Česky'));
+    expect(initial.single.soulFor('fr'), initial.single.soulFor('en'));
+    expect(await client.fetchHob(template.id), same(initial.single));
+
+    listed.add('new-server-template');
+    final updated = await client.fetchHobs();
+    expect(updated.map((hob) => hob.id), listed);
+    expect(await client.fetchHob(listed.last), same(updated.last));
+
+    final archived = await client.fetchHob('archived-template');
+    expect(archived.id, 'archived-template');
     await expectLater(
-      client.fetchHob('../chef'),
+      client.fetchHob('../template'),
       throwsA(isA<TeamCatalogException>()),
     );
     expect(requests.map((uri) => uri.pathSegments.last), [
       'hobs.json',
-      'bara.json',
+      'hobs.json',
+      'archived-template.json',
     ]);
   });
 
   test('long catalog IDs produce distinct valid Hermes profile names', () {
     final prefix = 'a' * 63;
-    final one = MarketplaceHob.fromJson({
-      ...marketplaceFixtures['chef']!,
-      'id': '${prefix}b',
-    });
-    final two = MarketplaceHob.fromJson({
-      ...marketplaceFixtures['chef']!,
-      'id': '${prefix}c',
-    });
+    final one = marketplaceFixture('${prefix}b');
+    final two = marketplaceFixture('${prefix}c');
     for (final hob in [one, two]) {
       expect(hob.profileName.length, 64);
       expect(AppState.hobNamePattern.hasMatch(hob.profileName), isTrue);
     }
     expect(one.profileName, isNot(two.profileName));
-    expect(template.profileName, 'marketplace-chef');
+    expect(template.profileName, 'marketplace-sample-template');
   });
 
   test('rejects an unsupported template response', () async {
@@ -90,7 +90,7 @@ void main() {
   });
 
   test(
-    'provisions localized weather instructions without a schedule',
+    'provisions localized web template instructions without a schedule',
     () async {
       final server = FakeHermesServer();
       final app = AppState();
@@ -98,10 +98,10 @@ void main() {
       addTearDown(app.dispose);
       await connect(server, app);
 
-      final weather = marketplaceFixture('weather');
-      final hob = await app.addMarketplaceHob(weather, 'en');
-      expect(hob.displayName, weather.nameFor('en'));
-      expect(server.profileCreates.single['soul'], weather.soulFor('en'));
+      final webHob = marketplaceFixture('web-template', needsWeb: true);
+      final hob = await app.addMarketplaceHob(webHob, 'en');
+      expect(hob.displayName, webHob.nameFor('en'));
+      expect(server.profileCreates.single['soul'], webHob.soulFor('en'));
       expect(server.cronAdds, isEmpty);
     },
   );
@@ -186,7 +186,7 @@ void main() {
   testWidgets('an existing chat resolves a retired template directly', (
     tester,
   ) async {
-    final retired = marketplaceFixture('bara');
+    final retired = marketplaceFixture('archived-template');
     final server = FakeHermesServer();
     server.roster.add({
       'name': retired.profileName,
@@ -196,7 +196,10 @@ void main() {
     });
     final requests = <Uri>[];
     final app = AppState()
-      ..teamCatalog = marketplaceTestClient(onFetch: requests.add);
+      ..teamCatalog = marketplaceTestClient(
+        archived: [retired.id],
+        onFetch: requests.add,
+      );
     addTearDown(() => tester.runAsync(server.stop));
     await tester.runAsync(() => connect(server, app));
     final hob = app.hobNamed(retired.profileName)!;
@@ -215,21 +218,25 @@ void main() {
     }
     expect(find.text(retired.cs.greeting), findsOneWidget);
     expect(find.text(s.marketplaceInsertSample), findsOneWidget);
-    expect(requests.map((uri) => uri.pathSegments.last), ['bara.json']);
+    expect(requests.map((uri) => uri.pathSegments.last), [
+      'archived-template.json',
+    ]);
     expect(server.profileCreates, isEmpty);
     await tester.pumpWidget(const SizedBox());
     app.dispose();
     await tester.pump(const Duration(minutes: 1));
   });
 
-  testWidgets('catalog sample stays local and adding opens an editable chat', (
+  testWidgets('a server-only template opens a chat with its sample', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    final template = marketplaceFixture('server-only-template');
     final server = FakeHermesServer();
-    final app = AppState()..teamCatalog = marketplaceTestClient();
+    final app = AppState()
+      ..teamCatalog = marketplaceTestClient(listed: [template.id]);
     addTearDown(() => tester.runAsync(server.stop));
     await tester.runAsync(() => connect(server, app));
     await tester.pumpWidget(
@@ -281,10 +288,10 @@ void main() {
     String composerText() =>
         tester.widget<EditableText>(composer).controller.text;
     expect(composerText(), template.cs.exampleInput);
-    await tester.enterText(composer, 'Mám cuketu a rýži');
+    await tester.enterText(composer, 'Moje vlastní zadání');
     await tester.tap(find.text(s.marketplaceInsertSample));
     await tester.pump();
-    expect(composerText(), 'Mám cuketu a rýži');
+    expect(composerText(), 'Moje vlastní zadání');
 
     await tester.pumpWidget(const SizedBox());
     app.dispose();

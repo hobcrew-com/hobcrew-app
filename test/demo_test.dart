@@ -34,32 +34,34 @@ void main() {
   );
 
   test(
-    'marketplace demo examples are localized and weather is labeled demo',
+    'marketplace demo examples are localized and web replies are labeled demo',
     () {
-      final chef = marketplaceFixture('chef');
-      final weather = marketplaceFixture('weather');
+      final localHob = marketplaceFixture('local-demo-template');
+      final webHob = marketplaceFixture('web-demo-template', needsWeb: true);
       final reply = seedDemo(
         FakeHermesServer(),
-        findMarketplaceHob: (profile) =>
-            {chef.profileName: chef, weather.profileName: weather}[profile],
+        findMarketplaceHob: (profile) => {
+          localHob.profileName: localHob,
+          webHob.profileName: webHob,
+        }[profile],
       ).demoReply!;
       expect(
-        reply(chef.profileName, chef.cs.exampleInput),
-        chef.cs.exampleOutput,
+        reply(localHob.profileName, localHob.cs.exampleInput),
+        localHob.cs.exampleOutput,
       );
       expect(
-        reply(chef.profileName, chef.en.exampleInput),
-        chef.en.exampleOutput,
+        reply(localHob.profileName, localHob.en.exampleInput),
+        localHob.en.exampleOutput,
       );
       expect(
-        reply(weather.profileName, weather.cs.exampleInput),
+        reply(webHob.profileName, webHob.cs.exampleInput),
         contains('Ukázková odpověď'),
       );
       expect(
-        reply(weather.profileName, weather.en.exampleInput),
+        reply(webHob.profileName, webHob.en.exampleInput),
         contains('In the demo'),
       );
-      expect(reply(weather.profileName, 'Custom request'), isNull);
+      expect(reply(webHob.profileName, 'Custom request'), isNull);
     },
   );
 
