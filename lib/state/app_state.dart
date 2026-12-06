@@ -1844,7 +1844,8 @@ class AppState extends ChangeNotifier {
       groups.any(isGroupUnread);
 
   /// Every Hob (hidden ones too) and every group chat counts as read, and
-  /// the app's notifications go away. Read markers stay on this device, so
+  /// the list returns to all chats. The app's notifications go away.
+  /// Read markers stay on this device, so
   /// this is how chats read on another device stop showing as unread here.
   void markAllRead() {
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -1857,7 +1858,7 @@ class AppState extends ChangeNotifier {
     unawaited(_saveSeen());
     unawaited(_saveGroupSeen());
     unawaited(_notifier.clearAll());
-    notifyListeners();
+    setFilter(HobFilter.all);
   }
 
   // --- group chats ---------------------------------------------------------

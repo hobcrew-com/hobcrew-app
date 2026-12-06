@@ -671,7 +671,9 @@ void main() {
       await waitFor(() => app.hasUnread);
       expect(app.isGroupUnread(app.groupById('r1')!), isTrue);
 
+      app.setFilter(HobFilter.unread);
       app.markAllRead();
+      expect(app.filter, HobFilter.all);
       expect(app.hasUnread, isFalse);
       expect(app.isGroupUnread(app.groupById('r1')!), isFalse);
       expect(notifier.clearedAll, 1);
