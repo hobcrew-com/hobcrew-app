@@ -238,12 +238,13 @@ class _HobDetailScreenState extends State<HobDetailScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = Strings.of(context);
-    HobFace face(String? shape) => HobAvatar.resolve(
-      name: _hob.name,
-      shape: shape,
-      color: _color,
-      custom: _hob.meta['custom'] == true || _faceDirty,
-    );
+    HobFace face(String? shape, {bool pickerOption = false}) =>
+        HobAvatar.resolve(
+          name: _hob.name,
+          shape: shape,
+          color: _color,
+          custom: pickerOption || _hob.meta['custom'] == true || _faceDirty,
+        );
     final title = _title.text.trim();
     final tag = _hob.isDefault && _hob.profileDisplayName.isNotEmpty
         ? Mentions.tag(_hob, context.watch<AppState>().hobs)
@@ -324,6 +325,7 @@ class _HobDetailScreenState extends State<HobDetailScreen> {
                                   HobAvatar.blobSeedOf(_shape),
                                   kind,
                                 ),
+                                pickerOption: true,
                               ),
                             ),
                           ),
@@ -363,7 +365,7 @@ class _HobDetailScreenState extends State<HobDetailScreen> {
                             child: HobAvatar(
                               hob: _hob,
                               size: 30,
-                              face: face(shape),
+                              face: face(shape, pickerOption: true),
                             ),
                           ),
                       ],
