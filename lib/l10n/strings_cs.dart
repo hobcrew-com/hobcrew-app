@@ -426,8 +426,11 @@ class StringsCs extends Strings {
   @override
   String get newHob => 'Nový Hobík';
   @override
-  String get newHobHint =>
-      'Převezme nastavení, dovednosti a přihlášení výchozího profilu. Model a SOUL.md jde později upravit v jeho profilu.';
+  String get addHobTitle => 'Přidat Hobíka';
+  @override
+  String get customHob => 'Vlastní Hobík';
+  @override
+  String get createCustomHob => 'Vytvořit Hobíka';
   @override
   String get newHobNameLabel => 'Jméno';
   @override
@@ -1155,8 +1158,6 @@ class StringsCs extends Strings {
 
   // --- ready-made teams ----------------------------------------------------
   @override
-  String get newTeam => 'Marketplace';
-  @override
   String get marketplaceLoadFailed => 'Hobíky se nepodařilo načíst.';
   @override
   String get marketplaceTaskHeading => 'S čím ti má Hobík pomoct?';
@@ -1243,8 +1244,6 @@ class StringsCs extends Strings {
   String get teamDeletedCreated => 'Založení Hobíci jsou smazaní';
   @override
   String teamReady(String name) => 'Tým $name je připravený';
-  @override
-  String get pickTeam => 'Otevřít marketplace';
   @override
   String get teamLeave => 'Odejít';
   @override

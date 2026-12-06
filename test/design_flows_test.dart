@@ -8,6 +8,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobs/api/models.dart';
+import 'package:hobs/api/team_catalog.dart';
 import 'package:hobs/l10n/strings.dart';
 import 'package:hobs/ui/chat_screen.dart';
 import 'package:hobs/state/composer_draft.dart';
@@ -19,7 +20,7 @@ import 'package:hobs/ui/accounts_ui.dart';
 import 'package:hobs/ui/avatar_bitmap.dart';
 import 'package:hobs/ui/format.dart';
 import 'package:hobs/ui/hobs_screen.dart';
-import 'package:hobs/ui/new_hob_screen.dart';
+import 'package:hobs/ui/team_catalog_screen.dart';
 import 'package:hobs/ui/settings_screen.dart';
 import 'package:hobs/ui/sheets.dart';
 import 'package:hobs/ui/theme.dart';
@@ -43,6 +44,9 @@ void main() {
   }
 
   AppState signedIn() => AppState()
+    ..teamCatalog = TeamCatalogClient(
+      fetch: (_) async => '{"schema":1,"hobs":[]}',
+    )
     ..phase = AuthPhase.signedIn
     ..hobs = [
       Hob(name: 'cto', displayName: 'CTO'),
@@ -119,7 +123,9 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
-    expect(find.byType(NewHobScreen), findsOneWidget);
+    expect(find.byType(TeamCatalogScreen), findsOneWidget);
+    expect(find.text('Marketplace'), findsOneWidget);
+    expect(find.text('Jméno'), findsNothing);
     debugDefaultTargetPlatformOverride = null;
   });
 
@@ -128,6 +134,7 @@ void main() {
     await pumpList(tester, signedIn()..groupsSupported = true);
     await tester.tap(find.byTooltip('Vytvořit'));
     await tester.pumpAndSettle();
+    expect(find.text('Marketplace'), findsNothing);
     await tester.tap(find.text('Nový skupinový chat'));
     await tester.pumpAndSettle();
 

@@ -21,7 +21,6 @@ import 'chat_screen.dart';
 import 'format.dart';
 import 'group_chat_screen.dart';
 import 'new_group_sheet.dart';
-import 'new_hob_screen.dart';
 import 'placeholders.dart';
 import 'settings_screen.dart';
 import 'share_target_sheet.dart';
@@ -217,20 +216,17 @@ class _HobsScreenState extends State<HobsScreen> {
     if (app.openGroup == room.roomId) app.setOpenGroup(null);
   }
 
-  Future<void> _newGroup(bool wide) async {
-    final room = await showNewGroupDialog(context);
-    if (room == null || !mounted) return;
-    await _openGroup(room, wide);
-  }
-
-  /// Opens the chat for a Hob or team picked from the marketplace.
-  Future<void> _newTeam(bool wide) async {
+  /// Opens the Hob or team chat after adding it from the catalog or form.
+  Future<void> _newHob(bool wide) async {
     final s = Strings.of(context);
     final app = context.read<AppState>();
     final account = app.activeId;
     final result = await TeamCatalogScreen.open(context);
     if (result == null || !mounted || app.activeId != account) return;
     if (result.hob case final hob?) {
+      if (result.createdFromScratch) {
+        showToast(context, s.hobCreated(hob.displayName));
+      }
       await _open(hob, wide);
       return;
     }
@@ -248,14 +244,6 @@ class _HobsScreenState extends State<HobsScreen> {
         ? null
         : app.hobNamed(import.created.first);
     if (first != null) await _open(first, wide);
-  }
-
-  Future<void> _newHob(bool wide) async {
-    final s = Strings.of(context);
-    final hob = await NewHobScreen.open(context);
-    if (hob == null || !mounted) return;
-    if (mounted) showToast(context, s.hobCreated(hob.displayName));
-    await _open(hob, wide);
   }
 
   @override
@@ -283,9 +271,7 @@ class _HobsScreenState extends State<HobsScreen> {
           selectedGroup: wide ? _selectedGroup : null,
           onOpen: (b) => _open(b, wide),
           onOpenGroup: (r) => _openGroup(r, wide),
-          onNewGroup: () => _newGroup(wide),
           onNewHob: () => _newHob(wide),
-          onNewTeam: () => _newTeam(wide),
           onDeleted: (hob) {
             if (_selected == hob.name) setState(() => _selected = null);
           },
@@ -421,9 +407,7 @@ class _HobList extends StatefulWidget {
   const _HobList({
     required this.onOpen,
     required this.onOpenGroup,
-    required this.onNewGroup,
     required this.onNewHob,
-    required this.onNewTeam,
     this.onDeleted,
     this.selected,
     this.selectedGroup,
@@ -443,9 +427,7 @@ class _HobList extends StatefulWidget {
   /// After [hob] was deleted on the server.
   final void Function(Hob hob)? onDeleted;
   final void Function(GroupRoom room) onOpenGroup;
-  final VoidCallback onNewGroup;
   final VoidCallback onNewHob;
-  final VoidCallback onNewTeam;
   final String? selected;
   final String? selectedGroup;
 
@@ -513,10 +495,8 @@ class _HobListState extends State<_HobList> {
         ),
         actions: [
           _NewButton(
-            groups: app.groupsSupported == true,
             onNewHob: widget.onNewHob,
-            onNewGroup: widget.onNewGroup,
-            onNewTeam: widget.onNewTeam,
+            onNewGroup: app.groupsSupported == true ? _newGroup : null,
           ),
           const SizedBox(width: 8),
           _AccountButton(app: app),
@@ -649,21 +629,10 @@ class _HobListState extends State<_HobList> {
           ),
           title: s.noHobsTitle,
           body: s.noHobs,
-          action: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              FilledButton.icon(
-                onPressed: widget.onNewTeam,
-                icon: const Icon(Icons.storefront_outlined),
-                label: Text(s.pickTeam),
-              ),
-              const SizedBox(height: 8),
-              TextButton.icon(
-                onPressed: widget.onNewHob,
-                icon: const Icon(Icons.add),
-                label: Text(s.newHob),
-              ),
-            ],
+          action: FilledButton.icon(
+            onPressed: widget.onNewHob,
+            icon: const Icon(Icons.add),
+            label: Text(s.newHob),
           ),
         );
       }
@@ -971,10 +940,12 @@ class _HobListState extends State<_HobList> {
     );
     if (!mounted) return;
     if (picked is GroupRoom) widget.onOpenGroup(picked);
-    if (picked is Hob) {
-      final room = await showNewGroupDialog(context, withHob: picked);
-      if (room != null && mounted) widget.onOpenGroup(room);
-    }
+    if (picked is Hob) await _newGroup(withHob: picked);
+  }
+
+  Future<void> _newGroup({Hob? withHob}) async {
+    final room = await showNewGroupDialog(context, withHob: withHob);
+    if (room != null && mounted) widget.onOpenGroup(room);
   }
 
   /// Asks in a bottom sheet, then deletes the hob on the server. Its chat,
@@ -1740,20 +1711,12 @@ class _ConnectionLine extends StatelessWidget {
   }
 }
 
-/// One "+" for everything that can be created from the list: a Hob, a
-/// ready-made team and, when the server has them, a group chat.
+/// Adds a Hob or starts a group chat from the roster.
 class _NewButton extends StatelessWidget {
-  const _NewButton({
-    required this.groups,
-    required this.onNewHob,
-    required this.onNewGroup,
-    required this.onNewTeam,
-  });
+  const _NewButton({required this.onNewHob, required this.onNewGroup});
 
-  final bool groups;
   final VoidCallback onNewHob;
-  final VoidCallback onNewGroup;
-  final VoidCallback onNewTeam;
+  final VoidCallback? onNewGroup;
 
   @override
   Widget build(BuildContext context) {
@@ -1764,29 +1727,21 @@ class _NewButton extends StatelessWidget {
       foregroundColor: cs.onPrimary,
       fixedSize: const Size.square(40),
     );
-    return PopupMenuButton<String>(
+    return PopupMenuButton<VoidCallback>(
       tooltip: s.create,
       position: PopupMenuPosition.under,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       style: style,
       icon: const Icon(Icons.add),
-      onSelected: (v) => switch (v) {
-        'group' => onNewGroup(),
-        'team' => onNewTeam(),
-        _ => onNewHob(),
-      },
+      onSelected: (action) => action(),
       itemBuilder: (_) => [
         PopupMenuItem(
-          value: 'hob',
+          value: onNewHob,
           child: _MenuRow(icon: Icons.person_add_alt_outlined, label: s.newHob),
         ),
-        PopupMenuItem(
-          value: 'team',
-          child: _MenuRow(icon: Icons.storefront_outlined, label: s.newTeam),
-        ),
-        if (groups)
+        if (onNewGroup case final createGroup?)
           PopupMenuItem(
-            value: 'group',
+            value: createGroup,
             child: _MenuRow(icon: Icons.forum_outlined, label: s.newGroupChat),
           ),
       ],

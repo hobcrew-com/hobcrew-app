@@ -8,11 +8,13 @@ import 'package:hobs/api/models.dart';
 import 'package:hobs/state/app_state.dart';
 import 'package:hobs/ui/hobs_screen.dart';
 import 'package:hobs/ui/new_hob_screen.dart';
+import 'package:hobs/ui/team_catalog_screen.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'credentials_test.dart' show settle;
 import 'fake_hermes_server.dart';
+import 'marketplace_fixture.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -164,44 +166,57 @@ void main() {
     Future<void> openFromMenu(WidgetTester tester) async {
       await tester.tap(find.byTooltip('Vytvořit'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Nový Hobík').last);
+      final menu = find.byType(PopupMenuItem<VoidCallback>);
+      expect(menu, findsOneWidget);
+      await tester.tap(
+        find.descendant(of: menu, matching: find.text('Nový Hobík')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Přidat Hobíka'), findsOneWidget);
+      expect(find.text('S čím ti má Hobík pomoct?'), findsOneWidget);
+      expect(find.byType(NewHobForm), findsNothing);
+    }
+
+    Future<void> switchToCustom(WidgetTester tester) async {
+      await tester.tap(find.text('Vlastní Hobík'));
       await tester.pumpAndSettle();
     }
 
     Future<void> openPage(WidgetTester tester) async {
       await tester.pumpWidget(
         ChangeNotifierProvider.value(
-          value: AppState()..hobs = [cto],
+          value: AppState()
+            ..hobs = [cto]
+            ..teamCatalog = marketplaceTestClient(),
           child: const MaterialApp(home: HobsScreen()),
         ),
       );
       await openFromMenu(tester);
+      await switchToCustom(tester);
     }
 
     FilledButton create(WidgetTester tester) =>
-        tester.widget(find.widgetWithText(FilledButton, 'Vytvořit'));
+        tester.widget(find.widgetWithText(FilledButton, 'Vytvořit Hobíka'));
 
     testWidgets('an empty list invites the first Hob', (tester) async {
       await tester.pumpWidget(
         ChangeNotifierProvider.value(
-          value: AppState(),
+          value: AppState()..teamCatalog = marketplaceTestClient(),
           child: const MaterialApp(home: HobsScreen()),
         ),
       );
       await tester.pumpAndSettle();
       expect(find.text('Zatím tu není žádný Hobík'), findsOneWidget);
-      expect(
-        find.widgetWithText(FilledButton, 'Otevřít marketplace'),
-        findsOne,
-      );
-      await tester.tap(find.widgetWithText(TextButton, 'Nový Hobík'));
+      expect(find.widgetWithText(FilledButton, 'Nový Hobík'), findsOne);
+      await tester.tap(find.widgetWithText(FilledButton, 'Nový Hobík'));
       await tester.pumpAndSettle();
-      expect(find.byType(NewHobScreen), findsOneWidget);
+      expect(find.byType(TeamCatalogScreen), findsOneWidget);
+      expect(find.byType(NewHobForm), findsNothing);
     });
 
     testWidgets('the list offers a new Hob', (tester) async {
       await openPage(tester);
-      expect(find.text('Nový Hobík'), findsWidgets);
+      expect(find.byType(NewHobForm), findsOneWidget);
       expect(create(tester).onPressed, isNull);
     });
 
@@ -222,6 +237,7 @@ void main() {
       expect(find.text('@cto-2'), findsOne);
       expect(create(tester).onPressed, isNotNull);
 
+      await tester.ensureVisible(find.byTooltip('Upravit identifikátor'));
       await tester.tap(find.byTooltip('Upravit identifikátor'));
       await tester.pump();
       expect(tester.widget<TextField>(handle).controller!.text, 'cto-2');
@@ -246,10 +262,14 @@ void main() {
       await openPage(tester);
       await tester.enterText(find.widgetWithText(TextField, 'Jméno'), 'Péťa');
       await tester.pump();
-      await tester.tap(find.widgetWithText(FilledButton, 'Vytvořit'));
+      final button = find.widgetWithText(FilledButton, 'Vytvořit Hobíka');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button.hitTestable());
       await tester.pumpAndSettle();
       // Offline: no gateway to create it on.
-      expect(find.byType(NewHobScreen), findsOneWidget);
+      expect(find.byType(TeamCatalogScreen), findsOneWidget);
       expect(
         find.text(
           'Hobíka se nepodařilo vytvořit: Aplikace není připojená k serveru.',
@@ -262,17 +282,24 @@ void main() {
       await openPage(tester);
       await tester.tap(find.byType(CloseButton));
       await tester.pumpAndSettle();
-      expect(find.byType(NewHobScreen), findsNothing);
+      expect(find.byType(TeamCatalogScreen), findsNothing);
 
       await openFromMenu(tester);
-      await tester.enterText(find.widgetWithText(TextField, 'Jméno'), 'Péťa');
+      await switchToCustom(tester);
+      final name = find.widgetWithText(TextField, 'Jméno');
+      await tester.enterText(name, 'Péťa');
+      await tester.tap(find.text('Marketplace'));
+      await tester.pumpAndSettle();
+      await switchToCustom(tester);
+      expect(tester.widget<TextField>(name).controller!.text, 'Péťa');
+      await tester.tap(find.text('Marketplace'));
       await tester.pump();
       await tester.tap(find.byType(CloseButton));
       await tester.pumpAndSettle();
       expect(find.text('Zahodit neuložené změny?'), findsOne);
       await tester.tap(find.text('Zahodit'));
       await tester.pumpAndSettle();
-      expect(find.byType(NewHobScreen), findsNothing);
+      expect(find.byType(TeamCatalogScreen), findsNothing);
     });
   });
 }
