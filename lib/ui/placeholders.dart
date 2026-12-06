@@ -123,30 +123,28 @@ class ChatSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget lines(List<double> widths) => LayoutBuilder(
-      builder: (context, c) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final w in widths) ...[
-            SkeletonBox(width: c.maxWidth * w, height: 11),
-            const SizedBox(height: 9),
-          ],
-        ],
-      ),
-    );
+    Widget bubble(double width, double height, {bool outgoing = false}) =>
+        FractionallySizedBox(
+          alignment: outgoing
+              ? AlignmentDirectional.centerEnd
+              : AlignmentDirectional.centerStart,
+          widthFactor: width,
+          child: SkeletonBox(height: height, radius: 16),
+        );
     return SkeletonPulse(
       child: ListView(
+        primary: false,
         reverse: true,
         physics: const NeverScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
         children: [
-          lines(const [0.92, 0.84, 0.88, 0.4]),
+          bubble(.68, 64),
           const SizedBox(height: 14),
-          const SkeletonBox(height: 44, radius: 16),
-          const SizedBox(height: 26),
-          lines(const [0.9, 0.7, 0.55]),
+          bubble(.46, 40, outgoing: true),
+          const SizedBox(height: 20),
+          bubble(.57, 48),
           const SizedBox(height: 14),
-          const SkeletonBox(height: 44, radius: 16),
+          bubble(.32, 38, outgoing: true),
         ],
       ),
     );

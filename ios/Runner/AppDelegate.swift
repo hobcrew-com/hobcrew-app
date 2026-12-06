@@ -1,3 +1,4 @@
+import AVFoundation
 import Flutter
 import UIKit
 import UserNotifications
@@ -17,6 +18,49 @@ import UserNotifications
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HobsBackgroundTime") {
       BackgroundTime.register(with: registrar)
+    }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HobsCallAudio") {
+      let channel = FlutterMethodChannel(
+        name: "hobcrew/call_audio", binaryMessenger: registrar.messenger())
+      var callTone: AVAudioPlayer?
+      channel.setMethodCallHandler { call, result in
+        let session = AVAudioSession.sharedInstance()
+        switch call.method {
+        case "microphonePermission":
+          let complete: (Bool) -> Void = { granted in
+            DispatchQueue.main.async { result(granted) }
+          }
+          if #available(iOS 17.0, *) {
+            AVAudioApplication.requestRecordPermission(completionHandler: complete)
+          } else {
+            session.requestRecordPermission(complete)
+          }
+        case "outputStatus":
+          if session.currentRoute.outputs.isEmpty {
+            result("unavailable")
+          } else {
+            result(session.outputVolume > 0 ? "ready" : "muted")
+          }
+        case "startCallTone":
+          callTone?.stop()
+          callTone = nil
+          guard let args = call.arguments as? [String: Any],
+            let data = args["data"] as? FlutterStandardTypedData,
+            let player = try? AVAudioPlayer(data: data.data), player.play()
+          else {
+            result(nil)
+            return
+          }
+          callTone = player
+          result(Int(ceil(player.duration * 1000)))
+        case "stopCallTone":
+          callTone?.stop()
+          callTone = nil
+          result(nil)
+        default:
+          result(FlutterMethodNotImplemented)
+        }
+      }
     }
   }
 }

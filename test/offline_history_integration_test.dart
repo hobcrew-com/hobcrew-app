@@ -12,6 +12,7 @@ import 'package:hobs/state/credentials_store.dart';
 import 'package:hobs/state/offline_history.dart';
 import 'package:hobs/ui/chat_screen.dart';
 import 'package:hobs/ui/group_chat_screen.dart';
+import 'package:hobs/ui/sheets.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -326,7 +327,7 @@ void main() {
 
       await show(ChatScreen(hob: fixture.hob));
       expect(find.text('Uložený dotaz'), findsOneWidget);
-      expect(find.text(Strings.current.savedMessages), findsOneWidget);
+      expect(find.byType(InlineBanner), findsNothing);
       expect(find.byType(EditableText), findsNothing);
 
       await show(GroupChatScreen(room: fixture.room));
@@ -335,7 +336,7 @@ void main() {
       final newer = find.text('Porada skončila', findRichText: true);
       expect(newer.hitTestable(), findsOneWidget);
       expect(older.hitTestable(), findsNothing);
-      expect(find.text(s.savedMessages), findsOneWidget);
+      expect(find.byType(InlineBanner), findsNothing);
       expect(find.byType(EditableText), findsNothing);
 
       await tester.tap(find.byTooltip(s.searchInChat));
@@ -362,7 +363,7 @@ void main() {
       await tester.tap(find.byIcon(Icons.close));
       await tester.pumpAndSettle();
       expect(find.byType(EditableText), findsNothing);
-      expect(find.text(s.savedMessages), findsOneWidget);
+      expect(find.byType(InlineBanner), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

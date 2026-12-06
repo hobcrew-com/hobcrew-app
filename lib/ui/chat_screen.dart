@@ -12,6 +12,9 @@ import '../api/marketplace_hobs.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import '../state/chat_controller.dart';
+import '../state/chat_voice.dart';
+import '../state/voice_call.dart';
+import '../state/voice_reply_buffer.dart';
 import '../state/composer_draft.dart';
 import 'placeholders.dart';
 import 'prompt_card.dart';
@@ -19,6 +22,9 @@ import 'sheets.dart';
 import 'attachments_ui.dart';
 import 'chat_search_bar.dart';
 import 'chat_send_shortcut.dart';
+import 'chat_composer_frame.dart';
+import 'chat_voice_controls.dart';
+import 'voice_call_screen.dart';
 import '../state/mentions.dart';
 import 'hob_avatar.dart';
 import 'offline_bar.dart';
@@ -61,7 +67,7 @@ class ChatView extends StatefulWidget {
   State<ChatView> createState() => _ChatViewState();
 }
 
-class _ChatViewState extends State<ChatView> {
+class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
   final _input = TextEditingController();
   final _scroll = ScrollController();
   final _focus = FocusNode();
@@ -84,8 +90,10 @@ class _ChatViewState extends State<ChatView> {
   List<ChatMessage> _matches = const [];
   int _match = 0;
   final _matchKeys = Expando<GlobalKey>();
+  final _voiceMessages = Expando<bool>();
 
   void _openSearch() {
+    stopVoice();
     setState(() {
       _searching = true;
       _query.clear();
@@ -275,6 +283,10 @@ class _ChatViewState extends State<ChatView> {
   }
 
   Future<void> _send(ChatController c, {bool steer = false}) async {
+    if (chatVoice.dictating(this) ||
+        (voiceCallsSupported && voiceCall.active)) {
+      return;
+    }
     // Finish picking the highlighted Hob before sending.
     if (_mentionOpen) {
       _pickMention(_mentionOptions[_mentionIndex]);
@@ -310,11 +322,69 @@ class _ChatViewState extends State<ChatView> {
     if (_scroll.hasClients) _jumpToBottom();
   }
 
+  bool _canCall(ChatController c) =>
+      c.ready &&
+      !c.showingSavedHistory &&
+      !c.queueMode &&
+      !c.needsModel &&
+      c.approval == null &&
+      c.clarify == null;
+
+  Stream<VoiceReplyChunk> _voiceExchange(
+    ChatController c,
+    String words,
+    Future<void> ended,
+    VoidCallback submitted,
+  ) async* {
+    if (!_canCall(c)) throw VoiceIssue.callUnavailable;
+    final previous = c.messages.lastOrNull;
+    final sending = c.send(words);
+    final prompt = c.messages.lastOrNull;
+    if (prompt == null ||
+        identical(prompt, previous) ||
+        prompt.role != ChatRole.user) {
+      await sending;
+      throw VoiceIssue.callUnavailable;
+    }
+    _voiceMessages[prompt] = true;
+    submitted();
+    await sending;
+    final speech = VoiceReplyBuffer();
+    yield* watchVoiceReply(
+      c,
+      ended,
+      () {
+        final index = c.messages.indexOf(prompt);
+        final turn = c.messages
+            .skip(index + 1)
+            .takeWhile((message) => message.role != ChatRole.user)
+            .where((m) => m.role == ChatRole.assistant && !m.interrupted);
+        final complete = !c.busy;
+        return (
+          chunks: [
+            for (final text in speech.update(
+              turn.map((m) => m.text),
+              complete: complete,
+            ))
+              (text: text, speakerId: null),
+          ],
+          done: complete,
+        );
+      },
+      failed: () => !c.ready || c.error != null || !c.messages.contains(prompt),
+      awaitingInput: () => c.approval != null || c.clarify != null,
+    );
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => voiceScope(buildVoiceChat(_buildChat));
+
+  Widget _buildChat(BuildContext context) {
     final c = context.watch<ChatController>();
     final offline = isOffline(context);
     final readingSaved = c.showingSavedHistory || offline;
+    final canCompose =
+        !readingSaved || (!offline && c.phase == ChatPhase.starting);
     final draft = context.watch<ComposerDraft>();
     if (draft.prefill != null) {
       // Text shared from another app: into the field, never sent by itself.
@@ -334,8 +404,37 @@ class _ChatViewState extends State<ChatView> {
       final last = c.messages.lastWhere((m) => m.role == ChatRole.user);
       prompt = last.attachments.map((a) => a.name).join(', ');
     }
+    final inCall = voiceCallsSupported && voiceCall.active;
+    if (readingSaved && (chatVoice.dictating(this) || inCall)) {
+      stopVoiceAfterBuild();
+    }
+    VoiceCallPanel? callPanel;
+    if (inCall && !readingSaved) {
+      callPanel = VoiceCallPanel(
+        call: voiceCall,
+        hobName: c.hob.displayName,
+        hobAvatar: (size) => HobAvatar(hob: c.hob, size: size),
+        awaitingInput: c.approval != null || c.clarify != null,
+      );
+    }
+
+    final request = c.approval == null && c.clarify == null
+        ? null
+        : ListView(
+            primary: false,
+            children: [
+              if (c.approval != null)
+                _ApprovalCard(controller: c, inlineReview: true),
+              if (c.clarify != null)
+                _ClarifyCard(
+                  key: ObjectKey(c.clarify),
+                  controller: c,
+                  inlineReview: true,
+                ),
+            ],
+          );
     return Scaffold(
-      appBar: _searching
+      appBar: _searching && callPanel == null
           ? ChatSearchBar(
               height: textBarHeight(context, text: 38, rest: 18),
               query: _query,
@@ -350,98 +449,106 @@ class _ChatViewState extends State<ChatView> {
               toolbarHeight: textBarHeight(context, text: 38, rest: 18),
               automaticallyImplyLeading: !widget.embedded,
               titleSpacing: widget.embedded ? 16 : 0,
-              title: Row(
-                children: [
-                  Tooltip(
-                    message: s.editHob(c.hob.displayName),
-                    child: InkResponse(
-                      onTap: () => HobDetailScreen.open(context, c.hob),
-                      radius: 24,
-                      child: HobHero(
-                        name: c.hob.name,
-                        enabled: !widget.embedded,
-                        child: HobAvatar(
-                          hob: c.hob,
-                          size: 30,
-                          working: working,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+              leading: callPanel != null && !widget.embedded
+                  ? BackButton(onPressed: voiceCall.hangUp)
+                  : null,
+              title: callPanel != null
+                  ? Text(c.hob.displayName, overflow: TextOverflow.ellipsis)
+                  : Row(
                       children: [
-                        Text(
-                          c.hob.displayName,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        Text(
-                          _subtitle(c, s),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: c.busy
-                                ? HobsColors.of(context).working
-                                : theme.colorScheme.onSurfaceVariant,
+                        Tooltip(
+                          message: s.editHob(c.hob.displayName),
+                          child: InkResponse(
+                            onTap: () => HobDetailScreen.open(context, c.hob),
+                            radius: 24,
+                            child: HobHero(
+                              name: c.hob.name,
+                              enabled: !widget.embedded,
+                              child: HobAvatar(
+                                hob: c.hob,
+                                size: 30,
+                                working: working,
+                              ),
+                            ),
                           ),
-                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                c.hob.displayName,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              Text(
+                                _subtitle(c, s),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: c.busy
+                                      ? HobsColors.of(context).working
+                                      : theme.colorScheme.onSurfaceVariant,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
-                  ),
-                ],
-              ),
-              actions: [
-                if (c.busy)
-                  TextButton(
-                    onPressed: c.ready ? c.interrupt : null,
-                    child: Text(s.stop),
-                  ),
-                PopupMenuButton<String>(
-                  tooltip: s.chatMenu,
-                  position: PopupMenuPosition.under,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  onSelected: (v) {
-                    if (v == 'search') _openSearch();
-                    if (v == 'cron') showCronSheet(context, c.hob);
-                    if (v == 'profile') HobDetailScreen.open(context, c.hob);
-                  },
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      value: 'search',
-                      child: _MenuLine(
-                        icon: Icons.search,
-                        label: s.searchInChat,
-                      ),
-                    ),
-                    if (!readingSaved)
-                      PopupMenuItem(
-                        value: 'profile',
-                        child: _MenuLine(
-                          icon: Icons.badge_outlined,
-                          label: s.hobProfile,
+              actions: callPanel != null
+                  ? null
+                  : [
+                      if (c.busy)
+                        TextButton(
+                          onPressed: c.ready ? c.interrupt : null,
+                          child: Text(s.stop),
                         ),
-                      ),
-                    if (!readingSaved)
-                      PopupMenuItem(
-                        value: 'cron',
-                        child: _MenuLine(
-                          icon: Icons.event_repeat_outlined,
-                          label: s.scheduledJobs,
+                      PopupMenuButton<String>(
+                        tooltip: s.chatMenu,
+                        position: PopupMenuPosition.under,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
                         ),
+                        onSelected: (v) {
+                          if (v == 'search') _openSearch();
+                          if (v == 'cron') showCronSheet(context, c.hob);
+                          if (v == 'profile') {
+                            HobDetailScreen.open(context, c.hob);
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            value: 'search',
+                            child: _MenuLine(
+                              icon: Icons.search,
+                              label: s.searchInChat,
+                            ),
+                          ),
+                          if (!readingSaved)
+                            PopupMenuItem(
+                              value: 'profile',
+                              child: _MenuLine(
+                                icon: Icons.badge_outlined,
+                                label: s.hobProfile,
+                              ),
+                            ),
+                          if (!readingSaved)
+                            PopupMenuItem(
+                              value: 'cron',
+                              child: _MenuLine(
+                                icon: Icons.event_repeat_outlined,
+                                label: s.scheduledJobs,
+                              ),
+                            ),
+                        ],
                       ),
-                  ],
-                ),
-                const SizedBox(width: 4),
-              ],
+                      const SizedBox(width: 4),
+                    ],
             ),
       body: Column(
         children: [
-          if (c.showingSavedHistory && !offline)
-            InlineBanner(icon: Icons.history, message: s.savedMessages)
-          else if (c.connection != ConnectionStatus.connected &&
+          if (!c.showingSavedHistory &&
+              c.connection != ConnectionStatus.connected &&
               c.phase != ChatPhase.starting &&
               !offline)
             InlineBanner(
@@ -471,7 +578,12 @@ class _ChatViewState extends State<ChatView> {
               children: [
                 PullUpReload(
                   onReload: c.reload,
-                  child: _buildMessages(c, theme, offline: offline),
+                  child: _buildMessages(
+                    c,
+                    theme,
+                    offline: offline,
+                    call: callPanel?.call,
+                  ),
                 ),
                 if (_awayFromBottom)
                   Positioned(
@@ -524,17 +636,21 @@ class _ChatViewState extends State<ChatView> {
                 ],
               ),
             ),
-          if (!readingSaved && c.approval != null) _ApprovalCard(controller: c),
-          if (!readingSaved && c.clarify != null)
+          if (!readingSaved && !inCall && c.approval != null)
+            _ApprovalCard(controller: c),
+          if (!readingSaved && !inCall && c.clarify != null)
             _ClarifyCard(key: ObjectKey(c.clarify), controller: c),
-          if (!readingSaved && _mentionOpen)
+          if (!readingSaved && !inCall && _mentionOpen)
             _MentionSuggestions(
               options: _mentionOptions,
               highlighted: _mentionIndex,
               tagOf: c.mentionTag,
               onPick: _pickMention,
             ),
-          if (!readingSaved)
+          if (callPanel != null) ...[
+            if (request != null) Flexible(flex: 2, child: request),
+            callPanel,
+          ] else if (canCompose)
             CallbackShortcuts(
               bindings: _mentionOpen
                   ? {
@@ -553,6 +669,20 @@ class _ChatViewState extends State<ChatView> {
                 focusNode: _focus,
                 chat: c,
                 draft: draft,
+                onStartCall: !_canCall(c)
+                    ? null
+                    : () => startVoiceCall(
+                        canStart: () =>
+                            _canCall(c) && !isOffline(context, listen: false),
+                        focus: _focus,
+                        input: _input,
+                        scroll: _scroll,
+                        prompts: c,
+                        awaitingInput: () =>
+                            c.approval != null || c.clarify != null,
+                        exchange: (words, ended, submitted) =>
+                            _voiceExchange(c, words, ended, submitted),
+                      ),
                 onSend: () => _send(c),
                 onSteer: () => _send(c, steer: true),
               ),
@@ -653,6 +783,7 @@ class _ChatViewState extends State<ChatView> {
     ChatController c,
     ThemeData theme, {
     required bool offline,
+    VoiceCall? call,
   }) {
     if (offline && c.messages.isEmpty) {
       return Center(
@@ -665,7 +796,7 @@ class _ChatViewState extends State<ChatView> {
     if (c.phase == ChatPhase.starting && c.messages.isEmpty) {
       return const ChatSkeleton();
     }
-    if (c.messages.isEmpty && c.queuedMessages.isEmpty) {
+    if (call == null && c.messages.isEmpty && c.queuedMessages.isEmpty) {
       final hob = c.hob;
       final id = hob.meta['marketplaceHob'];
       if (id is! String || !MarketplaceHob.supportsId(id)) {
@@ -691,7 +822,10 @@ class _ChatViewState extends State<ChatView> {
     }
     final queued = c.queuedMessages.toSet();
     final items = [...queued.toList().reversed, ...c.messages.reversed];
-    final showTyping = c.busy && c.messages.lastOrNull?.role == ChatRole.user;
+    // The call panel already shows waiting. A typing row would move the
+    // freshly submitted voice bubble up before any reply has arrived.
+    final showTyping =
+        call == null && c.busy && c.messages.lastOrNull?.role == ChatRole.user;
     bool endOfTurn(int i) {
       final m = items[i];
       return m.role == ChatRole.assistant &&
@@ -715,8 +849,25 @@ class _ChatViewState extends State<ChatView> {
         controller: _scroll,
         reverse: true,
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-        itemCount: items.length + (showTyping ? 1 : 0),
+        itemCount: items.length + (showTyping ? 1 : 0) + (call == null ? 0 : 1),
         itemBuilder: (context, i) {
+          if (call != null) {
+            if (i == 0) {
+              return VoiceTranscriptRow(
+                call: call,
+                bubble: (text) => Opacity(
+                  opacity: 0.75,
+                  child: _MessageRow(
+                    message: ChatMessage(role: ChatRole.user, text: text),
+                    queued: false,
+                    meta: _Meta.none,
+                    controller: c,
+                  ),
+                ),
+              );
+            }
+            i -= 1;
+          }
           if (showTyping) {
             if (i == 0) return _TypingRow(status: c.statusText);
             i -= 1;
@@ -740,7 +891,8 @@ class _ChatViewState extends State<ChatView> {
           // Just written or just started: it slides in. Older rows built
           // again by scrolling stay put.
           final fresh =
-              DateTime.now().difference(m.time) < const Duration(seconds: 2)
+              _voiceMessages[m] != true &&
+                  DateTime.now().difference(m.time) < const Duration(seconds: 2)
               ? AppearIn(key: ValueKey(m), child: row)
               : row;
           // A search hit: keyed so the search can scroll to it, and lit
@@ -1601,6 +1753,7 @@ class _Composer extends StatelessWidget {
     required this.chat,
     required this.draft,
     required this.onSend,
+    required this.onStartCall,
     required this.onSteer,
   });
 
@@ -1609,6 +1762,7 @@ class _Composer extends StatelessWidget {
   final ChatController chat;
   final ComposerDraft draft;
   final VoidCallback onSend;
+  final VoidCallback? onStartCall;
   final VoidCallback onSteer;
 
   static const _effortLabels = {
@@ -1630,7 +1784,7 @@ class _Composer extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final s = Strings.of(context);
-    final canType = chat.ready || chat.busy;
+    final canAttach = chat.ready || chat.busy;
     final canSend = chat.ready && draft.ready && !chat.sendingFollowUp;
     final chipStyle = theme.textTheme.labelSmall?.copyWith(
       color: cs.onSurfaceVariant,
@@ -1638,33 +1792,23 @@ class _Composer extends StatelessWidget {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
+        padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             DraftStrip(draft: draft),
-            Container(
-              padding: const EdgeInsets.fromLTRB(0, 2, 4, 2),
-              decoration: BoxDecoration(
-                color: cs.surfaceContainerLowest,
-                border: Border.all(color: cs.outline.withValues(alpha: 0.5)),
-                borderRadius: BorderRadius.circular(22),
-              ),
+            ChatComposerFrame(
               child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 2),
-                    child: AttachButton(draft: draft, enabled: canType),
-                  ),
+                  AttachButton(draft: draft, enabled: canAttach),
                   Expanded(
                     child: ChatSendShortcut(
                       onSend: onSend,
                       child: TextField(
                         controller: controller,
                         focusNode: focusNode,
-                        enabled: canType,
                         readOnly: chat.sendingFollowUp,
+                        textAlignVertical: TextAlignVertical.center,
                         minLines: 1,
                         maxLines: 6,
                         textInputAction: TextInputAction.newline,
@@ -1673,7 +1817,11 @@ class _Composer extends StatelessWidget {
                             ContentInsertionConfiguration(
                               onContentInserted: (content) {
                                 final data = content.data;
-                                if (data == null || data.isEmpty) return;
+                                if (!canAttach ||
+                                    data == null ||
+                                    data.isEmpty) {
+                                  return;
+                                }
                                 draft.addImage(
                                   data,
                                   Uri.tryParse(content.uri)
@@ -1684,45 +1832,34 @@ class _Composer extends StatelessWidget {
                                 );
                               },
                             ),
-                        decoration: InputDecoration(
-                          hintText: chat.ready ? s.messageHint : s.connecting,
-                          filled: false,
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          disabledBorder: InputBorder.none,
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            vertical: 12,
-                          ),
-                        ),
+                        decoration: chatMessageDecoration(s.messageHint),
                       ),
                     ),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: chat.queueMode
-                        ? _BusySendButton(
-                            onSend: canSend ? onSend : null,
-                            onSteer: canSend && draft.isEmpty ? onSteer : null,
-                            showOptions: chat.canSteer,
-                            controller: controller,
-                          )
-                        : IconButton.filled(
-                            tooltip: !draft.ready
-                                ? s.waitForUploads
-                                : chat.needsModel
-                                ? s.chooseModel
-                                : s.send,
-                            onPressed: canSend ? onSend : null,
-                            icon: Icon(
-                              chat.needsModel
-                                  ? Icons.memory_outlined
-                                  : Icons.arrow_upward,
-                              size: 20,
-                            ),
-                          ),
-                  ),
+                  if (voiceCallsSupported)
+                    VoiceCallButton(onStart: onStartCall),
+                  if (chat.queueMode)
+                    _BusySendButton(
+                      onSend: canSend ? onSend : null,
+                      onSteer: canSend && draft.isEmpty ? onSteer : null,
+                      showOptions: chat.canSteer,
+                      controller: controller,
+                    )
+                  else
+                    IconButton.filled(
+                      tooltip: !draft.ready
+                          ? s.waitForUploads
+                          : chat.needsModel
+                          ? s.chooseModel
+                          : s.send,
+                      onPressed: canSend ? onSend : null,
+                      icon: Icon(
+                        chat.needsModel
+                            ? Icons.memory_outlined
+                            : Icons.arrow_upward,
+                        size: 20,
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -1822,9 +1959,10 @@ class _SendMenuLabel extends StatelessWidget {
 }
 
 class _ApprovalCard extends StatelessWidget {
-  const _ApprovalCard({required this.controller});
+  const _ApprovalCard({required this.controller, this.inlineReview = false});
 
   final ChatController controller;
+  final bool inlineReview;
 
   static String _label(Strings s, String choice) => switch (choice) {
     'once' => s.allowOnce,
@@ -1855,6 +1993,7 @@ class _ApprovalCard extends StatelessWidget {
         if (c != 'deny' && c != 'once') c,
     ];
     return PromptCard(
+      inlineReview: inlineReview,
       tone: PromptTone.approval,
       icon: Icons.shield_outlined,
       title: s.approvalTitle(a.toolName),
@@ -1888,9 +2027,14 @@ class _ApprovalCard extends StatelessWidget {
 }
 
 class _ClarifyCard extends StatefulWidget {
-  const _ClarifyCard({super.key, required this.controller});
+  const _ClarifyCard({
+    super.key,
+    required this.controller,
+    this.inlineReview = false,
+  });
 
   final ChatController controller;
+  final bool inlineReview;
 
   @override
   State<_ClarifyCard> createState() => _ClarifyCardState();
@@ -1926,6 +2070,7 @@ class _ClarifyCardState extends State<_ClarifyCard> {
     final theme = Theme.of(context);
     final s = Strings.of(context);
     return PromptCard(
+      inlineReview: widget.inlineReview,
       tone: PromptTone.question,
       icon: Icons.help_outline,
       title: s.hobAsks,

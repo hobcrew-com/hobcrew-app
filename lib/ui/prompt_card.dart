@@ -35,6 +35,7 @@ class PromptCard extends StatelessWidget {
     this.command,
     required this.actions,
     this.secondary = const [],
+    this.inlineReview = false,
   });
 
   final PromptTone tone;
@@ -54,6 +55,9 @@ class PromptCard extends StatelessWidget {
 
   /// Quieter answers under the main ones ("allow for this chat").
   final List<Widget> secondary;
+
+  /// A call supplies a scrollable review area for its pending requests.
+  final bool inlineReview;
 
   Future<void> _showFullCommand(
     BuildContext context,
@@ -102,9 +106,11 @@ class PromptCard extends StatelessWidget {
           container: true,
           liveRegion: true,
           child: Container(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(context).height * 0.5,
-            ),
+            constraints: inlineReview
+                ? null
+                : BoxConstraints(
+                    maxHeight: MediaQuery.sizeOf(context).height * 0.5,
+                  ),
             decoration: BoxDecoration(
               color: cs.surfaceContainerLowest,
               borderRadius: BorderRadius.circular(20),
@@ -117,8 +123,8 @@ class PromptCard extends StatelessWidget {
                 ),
               ],
             ),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+            child: _PromptContent(
+              scrollable: !inlineReview,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -194,14 +200,32 @@ class PromptCard extends StatelessWidget {
                         ],
                       ),
                     ),
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: TextButton(
-                        onPressed: () =>
-                            _showFullCommand(context, cmd, codeStyle),
-                        child: Text(strings.approvalShowFullCommand),
+                    if (inlineReview)
+                      Material(
+                        type: MaterialType.transparency,
+                        child: ExpansionTile(
+                          tilePadding: EdgeInsets.zero,
+                          expandedCrossAxisAlignment:
+                              CrossAxisAlignment.stretch,
+                          title: Text(strings.approvalShowFullCommand),
+                          children: [
+                            SelectableText(
+                              cmd,
+                              textDirection: TextDirection.ltr,
+                              style: codeStyle,
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: TextButton(
+                          onPressed: () =>
+                              _showFullCommand(context, cmd, codeStyle),
+                          child: Text(strings.approvalShowFullCommand),
+                        ),
                       ),
-                    ),
                   ],
                   const SizedBox(height: 14),
                   Row(
@@ -227,6 +251,21 @@ class PromptCard extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _PromptContent extends StatelessWidget {
+  const _PromptContent({required this.scrollable, required this.child});
+
+  final bool scrollable;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    const padding = EdgeInsets.fromLTRB(16, 14, 16, 12);
+    return scrollable
+        ? SingleChildScrollView(padding: padding, child: child)
+        : Padding(padding: padding, child: child);
   }
 }
 
