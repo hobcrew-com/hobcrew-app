@@ -6,6 +6,8 @@ Give your **Hobs** tasks, bring several into a group chat, and get a
 notification when a Hob replies or needs your approval. HobCrew runs on
 Android, iPhone, iPad and Mac.
 
+[Download on the App Store](https://apps.apple.com/us/app/hobcrew/id6839559664)
+
 <a href="https://play.google.com/store/apps/details?id=com.hobcrew.app"><img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" height="80" alt="Get it on Google Play"></a>
 
 No server yet? [Try the demo](#try-it-without-a-server).
@@ -65,10 +67,14 @@ No server yet? [Try the demo](#try-it-without-a-server).
 
 ## Get started
 
-1. Install the app from [Google Play](https://play.google.com/store/apps/details?id=com.hobcrew.app).
-2. Scan the sign-in QR code on your HobCrew crew page. For a compatible server
-   you run yourself, scan that server's sign-in code or enter its address and
-   sign-in details manually.
+1. Install HobCrew from the [App Store](https://apps.apple.com/us/app/hobcrew/id6839559664)
+   for iPhone, [Google Play](https://play.google.com/store/apps/details?id=com.hobcrew.app)
+   for Android, or [GitHub](https://github.com/hobcrew-com/hobcrew-app/releases/latest)
+   for Mac.
+2. Open your crew on the HobCrew website. On the same phone, choose
+   *Open in HobCrew* after showing the sign-in code. From another screen,
+   scan the QR code in the app. For a compatible server you run yourself,
+   scan that server’s sign-in code or enter its address and details manually.
 
 Hobs run on [Hermes Agent](https://github.com/NousResearch/hermes-agent), an
 open-source platform by Nous Research under the [MIT license](https://github.com/NousResearch/hermes-agent/blob/main/LICENSE).
@@ -108,6 +114,7 @@ your data.
 - [Development](docs/development.md): build, run, test and release
 - [How it works](docs/how-it-works.md): accounts, biometric lock,
   notifications, every call the app makes to Hermes, attachments
+- [App Store release](docs/app-store.md): signing, listing and review
 - [Google Play release](docs/google-play.md): signing, store listing, release
   history
 
