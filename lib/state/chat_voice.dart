@@ -8,6 +8,8 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:speech_to_text/speech_to_text.dart';
 
+import 'voice_language.dart';
+
 const _initialDictationPause = Duration(seconds: 3);
 
 enum VoiceActivity { preparing, listening, finishing, reading, stopping }
@@ -44,9 +46,11 @@ abstract interface class VoiceEngine {
     ValueChanged<double>? onLevel,
   });
   Future<void> cancelDictation();
+  Future<List<String?>> identifySpeechLanguages(List<String> phrases);
   Future<void> read(
     String language,
     String text, {
+    required String? speechLocale,
     required bool Function() cancelled,
   });
   Future<void> stopReading();
@@ -59,6 +63,7 @@ abstract interface class VoiceInterruptionEngine {
     String language,
     String text, {
     required Duration pauseAfterSpeech,
+    required String? speechLocale,
     required bool captureInput,
     required bool Function() cancelled,
     required ValueChanged<bool> onMonitoring,
@@ -89,6 +94,8 @@ class ChatVoice extends ChangeNotifier {
       identical(_run?.owner, owner) && _run?.isDictation == true;
   VoiceActivity? activity(Object owner) =>
       identical(_run?.owner, owner) ? _run?.activity : null;
+  bool readingMessage(Object owner, Object message) =>
+      activity(owner) == VoiceActivity.reading && _run?.message == message;
 
   Future<VoiceIssue?> prepareCall(
     Object owner,
@@ -222,8 +229,9 @@ class ChatVoice extends ChangeNotifier {
 
   Future<VoiceIssue?> read(
     Object owner,
-    String markdown,
+    String text,
     String language, {
+    Object? message,
     Duration? pauseAfterSpeech,
     bool captureInput = true,
     ValueChanged<bool>? onMonitoring,
@@ -234,61 +242,81 @@ class ChatVoice extends ChangeNotifier {
     ValueChanged<double>? onPlaybackLevel,
   }) async {
     if (busy) return null;
-    final text = spokenReply(markdown);
-    if (text.isEmpty) return VoiceIssue.readingUnavailable;
-    final run = _VoiceRun(owner, VoiceActivity.reading, isDictation: false);
+    if (text.trim().isEmpty) return VoiceIssue.readingUnavailable;
+    final run = _VoiceRun(
+      owner,
+      VoiceActivity.reading,
+      isDictation: false,
+      message: message,
+    );
     _run = run;
     notifyListeners();
     try {
       final engine = _engine;
-      if (pauseAfterSpeech != null && engine is VoiceInterruptionEngine) {
-        final duplex = engine as VoiceInterruptionEngine;
-        run.stopDuplex = duplex.stopInterruptibleReading;
-        run.setDuplexInputEnabled = duplex.setInterruptionInputEnabled;
-        run.duplexInputEnabled = captureInput;
-        final handled = await duplex.readWithInterruptions(
+      run.duplexInputEnabled = captureInput;
+      final phrases = await planSpokenPhrases(
+        text,
+        language,
+        engine.identifySpeechLanguages,
+      );
+      var interrupted = false;
+      for (final phrase in phrases) {
+        if (run.cancelled || interrupted) break;
+        if (pauseAfterSpeech != null && engine is VoiceInterruptionEngine) {
+          final duplex = engine as VoiceInterruptionEngine;
+          run.stopDuplex = duplex.stopInterruptibleReading;
+          run.setDuplexInputEnabled = duplex.setInterruptionInputEnabled;
+          final handled = await duplex.readWithInterruptions(
+            language,
+            phrase.text,
+            speechLocale: phrase.locale,
+            pauseAfterSpeech: pauseAfterSpeech,
+            captureInput: run.duplexInputEnabled,
+            cancelled: () => run.cancelled,
+            onMonitoring: (active) {
+              if (!run.cancelled) onMonitoring?.call(active);
+            },
+            onSpeech: () {
+              if (run.cancelled || !run.duplexInputEnabled) return;
+              interrupted = true;
+              run.activity = VoiceActivity.listening;
+              onSpeech?.call();
+              notifyListeners();
+            },
+            onLevel: onLevel == null
+                ? null
+                : (level) {
+                    if (identical(_run, run) &&
+                        run.activity == VoiceActivity.listening) {
+                      onLevel(level);
+                    }
+                  },
+            onPlaybackLevel: onPlaybackLevel == null
+                ? null
+                : (level) {
+                    if (identical(_run, run) &&
+                        run.activity == VoiceActivity.reading) {
+                      onPlaybackLevel(level);
+                    }
+                  },
+            onPartialWords: (words) {
+              if (!run.cancelled) onPartialWords?.call(words);
+            },
+            onWords: (words) {
+              if (!run.cancelled) onWords?.call(words);
+            },
+          );
+          run.stopDuplex = null;
+          run.setDuplexInputEnabled = null;
+          if (handled || run.cancelled) continue;
+        }
+        await engine.read(
           language,
-          text,
-          pauseAfterSpeech: pauseAfterSpeech,
-          captureInput: captureInput,
+          phrase.text,
+          speechLocale: phrase.locale,
           cancelled: () => run.cancelled,
-          onMonitoring: (active) {
-            if (!run.cancelled) onMonitoring?.call(active);
-          },
-          onSpeech: () {
-            if (run.cancelled || !run.duplexInputEnabled) return;
-            run.activity = VoiceActivity.listening;
-            onSpeech?.call();
-            notifyListeners();
-          },
-          onLevel: onLevel == null
-              ? null
-              : (level) {
-                  if (identical(_run, run) &&
-                      run.activity == VoiceActivity.listening) {
-                    onLevel(level);
-                  }
-                },
-          onPlaybackLevel: onPlaybackLevel == null
-              ? null
-              : (level) {
-                  if (identical(_run, run) &&
-                      run.activity == VoiceActivity.reading) {
-                    onPlaybackLevel(level);
-                  }
-                },
-          onPartialWords: (words) {
-            if (!run.cancelled) onPartialWords?.call(words);
-          },
-          onWords: (words) {
-            if (!run.cancelled) onWords?.call(words);
-          },
         );
-        if (handled || run.cancelled) return null;
-        run.stopDuplex = null;
-        run.setDuplexInputEnabled = null;
       }
-      await _engine.read(language, text, cancelled: () => run.cancelled);
       return null;
     } catch (_) {
       return run.cancelled ? null : VoiceIssue.readingUnavailable;
@@ -302,8 +330,10 @@ class ChatVoice extends ChangeNotifier {
     if (run == null || !identical(run.owner, owner) || run.cancelled) return;
     if (run.isDictation) {
       if (!enabled) await cancel(owner);
-    } else if (run.setDuplexInputEnabled case final setInputEnabled?) {
-      run.duplexInputEnabled = enabled;
+      return;
+    }
+    run.duplexInputEnabled = enabled;
+    if (run.setDuplexInputEnabled case final setInputEnabled?) {
       try {
         await setInputEnabled(enabled);
       } catch (_) {
@@ -364,11 +394,13 @@ class _VoiceRun {
     this.activity, {
     this.isDictation = true,
     this.isPreflight = false,
+    this.message,
   });
 
   final Object owner;
   final bool isDictation;
   final bool isPreflight;
+  final Object? message;
   VoiceActivity activity;
   bool cancelled = false;
   final finished = Completer<void>();
@@ -405,23 +437,60 @@ class DictationDraft {
   }
 }
 
-/// Reads the words of a Markdown reply without formatting marks or link targets.
+// The parser treats unmatched delimiters as literal text. That happens
+// regularly while a reply is still streaming inside emphasis or inline code.
+final _unfinishedSpeechMarkup = RegExp(
+  r'`+|(?<![\p{L}\p{N}])(?:\*+|_+|~~+)(?=\S)|'
+  r'(?<=\S)(?:\*+|_+|~~+)(?![\p{L}\p{N}])',
+  unicode: true,
+);
+final _standaloneSpeechMarkup = RegExp(
+  r'^[ \t]*(?:#{1,6}|>+|\*+|_+|~+|[-+])[ \t]*$',
+  multiLine: true,
+);
+
+// Keep ordinary numbers and text symbols. Strip whole emoji sequences,
+// including keycaps, flags, skin tones and joined pictographs.
+const _speechEmoji =
+    r'(?:[#*0-9]?\uFE0F?\u20E3|'
+    r'(?:\p{Emoji}\uFE0F|[\p{Emoji_Presentation}☺☹❤](?!\uFE0E))'
+    r'[\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*'
+    r'(?:\u200D\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]*)*)';
+final _speechEmojiRun = RegExp(
+  r'[ \t]*'
+  '$_speechEmoji'
+  '(?:[ \t]*$_speechEmoji)*'
+  r'[ \t]*',
+  unicode: true,
+);
+final _afterSpeechEmoji = RegExp(r'^[\s,.;:!?…)\]}»]');
+final _beforeSpeechEmoji = RegExp(r'[\s(\[{«„“¿¡]$');
+
+String _spokenMarkdownText(String text) => text
+    .replaceAll(_unfinishedSpeechMarkup, '')
+    .replaceAll(_standaloneSpeechMarkup, '');
+
+/// Converts a Markdown reply to speech without formatting, targets or emoji.
 String spokenReply(String markdown) {
-  final blocks = md.Document(extensionSet: md.ExtensionSet.gitHubFlavored)
-      .parseLines(const LineSplitter().convert(markdown));
+  final blocks = md.Document(
+    extensionSet: md.ExtensionSet.gitHubFlavored,
+    encodeHtml: false,
+  ).parseLines(const LineSplitter().convert(markdown));
   final result = StringBuffer();
   const separated = {'p', 'blockquote', 'li', 'br', 'tr', 'td', 'th'};
   void write(md.Node node) {
     if (node is md.Element) {
       if (node.tag == 'pre' || node.tag == 'hr') return;
       if (node.tag == 'img') {
-        result.write(node.attributes['alt'] ?? '');
+        result.write(_spokenMarkdownText(node.attributes['alt'] ?? ''));
+      } else if (node.tag == 'code') {
+        result.write(node.textContent);
       } else {
         node.children?.forEach(write);
       }
       if (separated.contains(node.tag)) result.write('\n');
     } else {
-      result.write(node.textContent);
+      result.write(_spokenMarkdownText(node.textContent));
     }
   }
 
@@ -429,7 +498,19 @@ String spokenReply(String markdown) {
     write(block);
     result.write('\n');
   }
-  return result.toString().replaceAll(RegExp(r'\n{2,}'), '\n').trim();
+  final plain = result.toString();
+  return plain
+      .replaceAllMapped(_speechEmojiRun, (emoji) {
+        if (emoji.start == 0 ||
+            emoji.end == plain.length ||
+            _beforeSpeechEmoji.hasMatch(plain[emoji.start - 1]) ||
+            _afterSpeechEmoji.hasMatch(plain[emoji.end])) {
+          return '';
+        }
+        return ' ';
+      })
+      .replaceAll(RegExp(r'\n{2,}'), '\n')
+      .trim();
 }
 
 Iterable<String> spokenChunks(String text, int limit) sync* {
@@ -504,10 +585,32 @@ class _DeviceVoiceEngine implements VoiceEngine, VoiceInterruptionEngine {
   }
 
   @override
+  Future<List<String?>> identifySpeechLanguages(List<String> phrases) async {
+    if (!kIsWeb) {
+      try {
+        final languages = await _callAudio
+            .invokeListMethod<String?>('identifySpeechLanguages', phrases)
+            .timeout(const Duration(milliseconds: 350));
+        if (languages != null && languages.length == phrases.length) {
+          return languages;
+        }
+      } on MissingPluginException {
+        // Devices without language detection use the configured voice.
+      } on PlatformException {
+        // Continue with the configured voice when detection fails.
+      } on TimeoutException {
+        // Do not let a slow system language detector hold up playback.
+      }
+    }
+    return List<String?>.filled(phrases.length, null);
+  }
+
+  @override
   Future<bool> readWithInterruptions(
     String language,
     String text, {
     required Duration pauseAfterSpeech,
+    required String? speechLocale,
     required bool captureInput,
     required bool Function() cancelled,
     required ValueChanged<bool> onMonitoring,
@@ -549,6 +652,7 @@ class _DeviceVoiceEngine implements VoiceEngine, VoiceInterruptionEngine {
       final handled = await _callAudio.invokeMethod<bool>('read', {
         'id': id,
         'locale': _localeTag(language),
+        'speechLocale': ?speechLocale,
         'text': text,
         'pauseMs': pauseAfterSpeech.inMilliseconds,
         'captureInput': captureInput,
@@ -764,7 +868,7 @@ class _DeviceVoiceEngine implements VoiceEngine, VoiceInterruptionEngine {
     }
   }
 
-  Future<void> _selectVoice(String language) async {
+  Future<void> _selectVoice(String language, {String? speechLocale}) async {
     try {
       if (defaultTargetPlatform == TargetPlatform.iOS) {
         final configured = await _tts.setIosAudioCategory(
@@ -774,6 +878,11 @@ class _DeviceVoiceEngine implements VoiceEngine, VoiceInterruptionEngine {
         if (configured != 1 && configured != true) {
           throw VoiceIssue.readingUnavailable;
         }
+      }
+      if (speechLocale != null &&
+          await _tts.isLanguageAvailable(speechLocale) == true) {
+        final selected = await _tts.setLanguage(speechLocale);
+        if (selected == 1 || selected == true) return;
       }
       final locale = _localeTag(language);
       if (await _tts.isLanguageAvailable(locale) != true) {
@@ -793,9 +902,10 @@ class _DeviceVoiceEngine implements VoiceEngine, VoiceInterruptionEngine {
   Future<void> read(
     String language,
     String text, {
+    required String? speechLocale,
     required bool Function() cancelled,
   }) async {
-    await _selectVoice(language);
+    await _selectVoice(language, speechLocale: speechLocale);
     for (final chunk in spokenChunks(text, 1000)) {
       if (cancelled()) return;
       final done = _utterance = Completer<bool>();

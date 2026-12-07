@@ -1,5 +1,21 @@
 import 'package:flutter/material.dart';
 
+class ChatColumn extends StatelessWidget {
+  const ChatColumn({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.topCenter,
+    heightFactor: 1,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 680),
+      child: child,
+    ),
+  );
+}
+
 class ChatComposerFrame extends StatelessWidget {
   const ChatComposerFrame({
     super.key,

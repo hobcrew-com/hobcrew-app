@@ -9,6 +9,7 @@ import '../l10n/strings.dart';
 import '../state/chat_voice.dart';
 import '../state/voice_call.dart';
 import '../state/app_state.dart';
+import 'format.dart';
 import 'sheets.dart';
 
 /// An OS permission dialog can make the app briefly inactive. Cancel on
@@ -43,6 +44,19 @@ mixin ChatVoiceLifecycle<T extends StatefulWidget> on State<T> {
     if (voice != null) unawaited(voice.cancel(this));
   }
 
+  Widget? messageReadButton(Object message, String markdown) {
+    if (!voiceCallsSupported ||
+        _voiceCall?.active == true ||
+        markdown.trim().isEmpty) {
+      return null;
+    }
+    return _MessageReadButton(
+      owner: this,
+      message: message,
+      markdown: markdown,
+    );
+  }
+
   Widget buildVoiceChat(WidgetBuilder builder) {
     final call = _voiceCall;
     if (call == null) return Builder(builder: builder);
@@ -53,6 +67,7 @@ mixin ChatVoiceLifecycle<T extends StatefulWidget> on State<T> {
         onPopInvokedWithResult: (didPop, _) {
           if (didPop) {
             call.end(keepDraft: false);
+            stopVoice();
           } else if (call.active) {
             call.hangUp();
           }
@@ -210,6 +225,229 @@ class VoiceCallButton extends StatelessWidget {
         : onStart,
     icon: const Icon(Icons.call_outlined, size: 21),
   );
+}
+
+class _MessageReadButton extends StatelessWidget {
+  const _MessageReadButton({
+    required this.owner,
+    required this.message,
+    required this.markdown,
+  });
+
+  final Object owner;
+  final Object message;
+  final String markdown;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = spokenReply(markdown);
+    if (text.isEmpty) return const SizedBox.shrink();
+    final s = Strings.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final (busy, reading) = context.select<ChatVoice, (bool, bool)>(
+      (voice) => (voice.busy, voice.readingMessage(owner, message)),
+    );
+    return IconButton(
+      tooltip: reading ? s.voiceStopReading : s.voiceReadMessage,
+      style: _messageActionStyle(
+        reading ? colors.primary : colors.onSurfaceVariant,
+        colors.primary,
+      ),
+      isSelected: reading,
+      icon: const Icon(Icons.volume_up_outlined),
+      selectedIcon: const Icon(Icons.stop_rounded),
+      onPressed: busy && !reading
+          ? null
+          : () async {
+              final voice = context.read<ChatVoice>();
+              if (voice.readingMessage(owner, message)) {
+                await voice.cancel(owner);
+                return;
+              }
+              final issue = await voice.read(
+                owner,
+                text,
+                s.code,
+                message: message,
+              );
+              if (context.mounted && issue != null) _showIssue(context, issue);
+            },
+    );
+  }
+}
+
+ButtonStyle _messageActionStyle(Color foreground, Color focus) =>
+    IconButton.styleFrom(
+      foregroundColor: foreground,
+      backgroundColor: Colors.transparent,
+      disabledBackgroundColor: Colors.transparent,
+      overlayColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      splashFactory: NoSplash.splashFactory,
+      iconSize: 16,
+      minimumSize: const Size.square(48),
+      padding: EdgeInsets.zero,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.standard,
+    ).copyWith(
+      side: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.focused)
+            ? BorderSide(color: focus)
+            : BorderSide.none,
+      ),
+    );
+
+/// Places the message actions beside the timestamp.
+class MessageActionBar extends StatelessWidget {
+  const MessageActionBar({
+    super.key,
+    required this.text,
+    this.readButton,
+    this.time,
+  });
+
+  final String text;
+  final Widget? readButton;
+  final DateTime? time;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final hasActions = text.trim().isNotEmpty;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (hasActions)
+          Stack(
+            children: [
+              Positioned.fill(
+                top: 8,
+                bottom: 8,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: colors.surfaceContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ?readButton,
+                  _MessageCopyButton(text: text),
+                ],
+              ),
+            ],
+          ),
+        if (time case final timestamp?) ...[
+          if (hasActions) const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              clockTime(timestamp),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: Color.lerp(
+                  colors.outline,
+                  colors.surface,
+                  colors.brightness == Brightness.dark ? 0.10 : 0.03,
+                ),
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _MessageCopyButton extends StatefulWidget {
+  const _MessageCopyButton({required this.text});
+
+  final String text;
+
+  @override
+  State<_MessageCopyButton> createState() => _MessageCopyButtonState();
+}
+
+class _MessageCopyButtonState extends State<_MessageCopyButton> {
+  Timer? _reset;
+  bool get _copied => _reset != null;
+
+  @override
+  void didUpdateWidget(covariant _MessageCopyButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text) {
+      _reset?.cancel();
+      _reset = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _reset?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _copy() async {
+    final text = widget.text;
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted || text != widget.text) return;
+    _reset?.cancel();
+    setState(() {
+      _reset = Timer(const Duration(milliseconds: 1600), () {
+        setState(() => _reset = null);
+      });
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(
+      liveRegion: _copied,
+      child: IconButton(
+        tooltip: _copied ? s.copied : s.copy,
+        style: _messageActionStyle(
+          _copied ? colors.primary : colors.onSurfaceVariant,
+          colors.primary,
+        ),
+        onPressed: _copy,
+        icon: AnimatedSwitcher(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 140),
+          child: _copied
+              ? const Icon(Icons.check_rounded, key: ValueKey(true))
+              : const Icon(Icons.copy_outlined, key: ValueKey(false)),
+        ),
+      ),
+    );
+  }
+}
+
+/// Keeps the read control beside an outgoing bubble, clear of its text.
+class MessageReadSide extends StatelessWidget {
+  const MessageReadSide({super.key, required this.button, required this.child});
+
+  final Widget? button;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final control = button;
+    if (control == null) return child;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        control,
+        Flexible(child: child),
+      ],
+    );
+  }
 }
 
 /// A live draft at the same position as the next outgoing chat message.

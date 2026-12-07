@@ -282,7 +282,7 @@ class _GroupChatViewState extends State<_GroupChatView>
                 (e.threadId == thread || e.discussionId == thread) &&
                 emitted.add(e.eventId))
               (
-                text: e.text,
+                text: spokenReply(e.text),
                 speakerId: e.memberId.isEmpty ? e.actorId : e.memberId,
               ),
         ];
@@ -477,13 +477,15 @@ class _GroupChatViewState extends State<_GroupChatView>
             const Divider(height: 1),
           ],
           Expanded(
-            child: _buildLog(
-              c,
-              app,
-              theme,
-              offline: offline,
-              selected: selected,
-              call: callPanel?.call,
+            child: ChatColumn(
+              child: _buildLog(
+                c,
+                app,
+                theme,
+                offline: offline,
+                selected: selected,
+                call: callPanel?.call,
+              ),
             ),
           ),
           if (!readingSaved && (c.sendError != null || c.error != null))
@@ -516,25 +518,27 @@ class _GroupChatViewState extends State<_GroupChatView>
             if (request != null) Flexible(flex: 2, child: request),
             callPanel,
           ] else if (canCompose && !_searching)
-            _GroupComposer(
-              controller: _input,
-              focusNode: _focus,
-              chat: c,
-              onStartCall: !_canCall(c)
-                  ? null
-                  : () => startVoiceCall(
-                      canStart: () =>
-                          _canCall(c) && !isOffline(context, listen: false),
-                      focus: _focus,
-                      input: _input,
-                      scroll: _scroll,
-                      prompts: c,
-                      awaitingInput: () =>
-                          c.driver?.actions.isNotEmpty ?? false,
-                      exchange: (words, ended, submitted) =>
-                          _voiceExchange(c, words, ended, submitted),
-                    ),
-              onSend: () => _send(c),
+            ChatColumn(
+              child: _GroupComposer(
+                controller: _input,
+                focusNode: _focus,
+                chat: c,
+                onStartCall: !_canCall(c)
+                    ? null
+                    : () => startVoiceCall(
+                        canStart: () =>
+                            _canCall(c) && !isOffline(context, listen: false),
+                        focus: _focus,
+                        input: _input,
+                        scroll: _scroll,
+                        prompts: c,
+                        awaitingInput: () =>
+                            c.driver?.actions.isNotEmpty ?? false,
+                        exchange: (words, ended, submitted) =>
+                            _voiceExchange(c, words, ended, submitted),
+                      ),
+                onSend: () => _send(c),
+              ),
             ),
         ],
       ),
@@ -659,6 +663,7 @@ class _GroupChatViewState extends State<_GroupChatView>
         message = _UserBubble(
           text: e.text,
           time: e.createdAt,
+          readButton: messageReadButton(e.eventId, e.text),
           queued: c.isQueued(e),
           reserveTime:
               _voiceThreads.contains(e.eventId) ||
@@ -669,9 +674,11 @@ class _GroupChatViewState extends State<_GroupChatView>
         if (!hasContent) continue;
         final m = byId[e.memberId.isNotEmpty ? e.memberId : e.actorId];
         message = _MemberMessage(
+          key: ValueKey(e.eventId),
           hob: m == null ? null : app.memberHob(m),
           name: m == null ? e.actorId : app.memberName(m),
           text: e.text,
+          readButton: messageReadButton(e.eventId, e.text),
           time: e.createdAt,
           attachments: attachments,
         );
@@ -996,6 +1003,7 @@ class _UserBubble extends StatelessWidget {
     this.pending = false,
     this.queued = false,
     this.reserveTime = false,
+    this.readButton,
   });
 
   final String text;
@@ -1003,6 +1011,7 @@ class _UserBubble extends StatelessWidget {
   final bool pending;
   final bool queued;
   final bool reserveTime;
+  final Widget? readButton;
   final Widget attachments;
 
   @override
@@ -1017,44 +1026,47 @@ class _UserBubble extends StatelessWidget {
     // Yours on the right like in a Hob's chat; the members answer on the
     // left under their faces.
     return Padding(
-      padding: const EdgeInsets.only(top: 14, bottom: 6),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Opacity(
         opacity: pending ? 0.6 : 1,
         child: LayoutBuilder(
           builder: (context, box) => Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: (box.maxWidth * 0.82).clamp(0, 620),
-                ),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
+              MessageReadSide(
+                button: readButton,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: (box.maxWidth * 0.82).clamp(0, 620),
                   ),
-                  decoration: BoxDecoration(
-                    color: cs.primaryContainer,
-                    borderRadius: const BorderRadius.only(
-                      topLeft: Radius.circular(18),
-                      topRight: Radius.circular(18),
-                      bottomLeft: Radius.circular(18),
-                      bottomRight: Radius.circular(6),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
                     ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (text.isNotEmpty)
-                        MessageText(
-                          text,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: cs.onPrimaryContainer,
+                    decoration: BoxDecoration(
+                      color: cs.primaryContainer,
+                      borderRadius: const BorderRadius.only(
+                        topLeft: Radius.circular(16),
+                        topRight: Radius.circular(16),
+                        bottomLeft: Radius.circular(16),
+                        bottomRight: Radius.circular(6),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (text.isNotEmpty)
+                          MessageText(
+                            text,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: cs.onPrimaryContainer,
+                            ),
                           ),
-                        ),
-                      attachments,
-                    ],
+                        attachments,
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -1076,13 +1088,15 @@ class _UserBubble extends StatelessWidget {
   }
 }
 
-class _MemberMessage extends StatefulWidget {
+class _MemberMessage extends StatelessWidget {
   const _MemberMessage({
+    super.key,
     required this.hob,
     required this.name,
     required this.text,
     this.time,
     required this.attachments,
+    this.readButton,
   });
 
   final Hob? hob;
@@ -1090,125 +1104,64 @@ class _MemberMessage extends StatefulWidget {
   final String text;
   final DateTime? time;
   final Widget attachments;
-
-  @override
-  State<_MemberMessage> createState() => _MemberMessageState();
-}
-
-class _MemberMessageState extends State<_MemberMessage> {
-  /// The copy button shows under a mouse; on touch, selecting text copies.
-  bool _hover = false;
-
-  static bool get _pointer => switch (defaultTargetPlatform) {
-    TargetPlatform.macOS ||
-    TargetPlatform.windows ||
-    TargetPlatform.linux => true,
-    _ => false,
-  };
+  final Widget? readButton;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final hob = widget.hob;
-    final name = widget.name;
-    final text = widget.text;
-    final time = widget.time;
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (hob case final h?)
-              HobAvatar(hob: h, size: 28)
-            else
-              const SizedBox(width: 28),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: _Byline(name: name, time: time),
-                      ),
-                      if (_pointer)
-                        Visibility.maintain(
-                          visible: _hover,
-                          child: IconButton(
-                            tooltip: Strings.of(context).copy,
-                            visualDensity: VisualDensity.compact,
-                            iconSize: 14,
-                            color: cs.outline,
-                            onPressed: () {
-                              Clipboard.setData(ClipboardData(text: text));
-                              showToast(
-                                context,
-                                Strings.of(context).copied,
-                                icon: Icons.content_copy,
-                              );
-                            },
-                            icon: const Icon(Icons.copy_outlined),
-                          ),
-                        ),
-                    ],
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (hob case final h?)
+            HobAvatar(hob: h, size: 28)
+          else
+            const SizedBox(width: 28),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
                   ),
-                  if (text.isNotEmpty)
-                    MessageMarkdown(
-                      data: text,
-                      styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
-                        p: theme.textTheme.bodyMedium?.copyWith(height: 1.5),
-                        code: theme.textTheme.bodySmall?.copyWith(
-                          fontFamily: HobsTheme.monoFamily,
-                          backgroundColor: cs.surfaceContainerHighest,
-                        ),
-                        codeblockDecoration: BoxDecoration(
-                          color: cs.surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (text.isNotEmpty)
+                  MessageMarkdown(
+                    data: text,
+                    styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
+                      p: theme.textTheme.bodyMedium?.copyWith(
+                        fontSize: 15,
+                        height: 23 / 15,
+                      ),
+                      blockSpacing: 6,
+                      code: theme.textTheme.bodySmall?.copyWith(
+                        fontFamily: HobsTheme.monoFamily,
+                        backgroundColor: cs.surfaceContainerHighest,
+                      ),
+                      codeblockDecoration: BoxDecoration(
+                        color: cs.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(8),
                       ),
                     ),
-                  widget.attachments,
-                ],
-              ),
+                  ),
+                attachments,
+                if (text.trim().isNotEmpty || time != null)
+                  MessageActionBar(
+                    text: text,
+                    readButton: readButton,
+                    time: time,
+                  ),
+              ],
             ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Byline extends StatelessWidget {
-  const _Byline({required this.name, this.time});
-
-  final String name;
-  final DateTime? time;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final t = time;
-    return Text.rich(
-      TextSpan(
-        children: [
-          TextSpan(
-            text: name,
-            style: const TextStyle(fontWeight: FontWeight.w600),
           ),
-          if (t != null)
-            TextSpan(
-              text: '  ${clockTime(t)}',
-              style: TextStyle(color: theme.colorScheme.outline),
-            ),
         ],
       ),
-      style: theme.textTheme.labelMedium,
-      overflow: TextOverflow.ellipsis,
     );
   }
 }
@@ -1416,7 +1369,7 @@ class _GroupComposer extends StatelessWidget {
       builder: (context, _) => SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
+          padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,

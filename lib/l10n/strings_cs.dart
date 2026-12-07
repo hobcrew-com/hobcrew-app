@@ -598,8 +598,12 @@ class StringsCs extends Strings {
   @override
   String get voiceNoWords => 'Nic jsem nezachytil. Zkus to znovu.';
   @override
+  String get voiceReadMessage => 'Přečíst nahlas';
+  @override
+  String get voiceStopReading => 'Zastavit předčítání';
+  @override
   String get voiceReadingUnavailable =>
-      'Odpověď se nepodařilo přečíst. Zkontroluj hlas pro tento jazyk v nastavení zařízení.';
+      'Zprávu se nepodařilo přečíst. Zkontroluj hlas pro tento jazyk v nastavení zařízení.';
 
   @override
   String get copy => 'Kopírovat';

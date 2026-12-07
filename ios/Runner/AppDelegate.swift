@@ -1,5 +1,6 @@
 import AVFoundation
 import Flutter
+import NaturalLanguage
 import UIKit
 import UserNotifications
 
@@ -41,6 +42,18 @@ import UserNotifications
           } else {
             result(session.outputVolume > 0 ? "ready" : "muted")
           }
+        case "identifySpeechLanguages":
+          let phrases = call.arguments as? [String] ?? []
+          result(phrases.map { phrase -> Any in
+            let recognizer = NLLanguageRecognizer()
+            recognizer.processString(String(phrase.prefix(600)))
+            if let match = recognizer.languageHypotheses(withMaximum: 1).first,
+              match.value >= 0.75
+            {
+              return match.key.rawValue
+            }
+            return NSNull()
+          })
         case "startCallTone":
           callTone?.stop()
           callTone = nil

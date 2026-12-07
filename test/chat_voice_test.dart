@@ -17,10 +17,13 @@ import 'package:hobs/l10n/strings_cs.dart';
 import 'package:hobs/state/chat_controller.dart';
 import 'package:hobs/state/chat_voice.dart';
 import 'package:hobs/state/voice_call.dart';
+import 'package:hobs/state/voice_language.dart';
 import 'package:hobs/state/voice_reply_buffer.dart';
 import 'package:hobs/state/composer_draft.dart';
+import 'package:hobs/ui/chat_composer_frame.dart';
 import 'package:hobs/ui/chat_screen.dart';
 import 'package:hobs/ui/chat_voice_controls.dart';
+import 'package:hobs/ui/format.dart';
 import 'package:hobs/ui/placeholders.dart';
 import 'package:hobs/ui/theme.dart';
 import 'package:hobs/ui/voice_call_screen.dart';
@@ -34,6 +37,39 @@ import 'fake_voice_engine.dart';
 const _preview = String.fromEnvironment('HOB_VOICE_PREVIEW');
 
 void main() {
+  testWidgets('message time stays legible when muted in both themes', (
+    tester,
+  ) async {
+    final time = DateTime(2026, 12, 7, 23, 40);
+    for (final theme in [HobsTheme.lightTheme(), HobsTheme.darkTheme()]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          themeAnimationDuration: Duration.zero,
+          theme: theme,
+          home: Scaffold(
+            body: MessageActionBar(text: '', time: time),
+          ),
+        ),
+      );
+      final timeColor = tester
+          .widget<Text>(find.text(clockTime(time)))
+          .style!
+          .color!;
+      final colors = theme.colorScheme;
+      final surface = colors.surface.computeLuminance();
+      final timeLuminance = timeColor.computeLuminance();
+      final outline = colors.outline.computeLuminance();
+      expect(
+        (timeLuminance - surface).abs(),
+        lessThan((outline - surface).abs()),
+      );
+      final contrast = surface > timeLuminance
+          ? (surface + 0.05) / (timeLuminance + 0.05)
+          : (timeLuminance + 0.05) / (surface + 0.05);
+      expect(contrast, greaterThanOrEqualTo(4.5));
+    }
+  });
+
   test('partial and final words only replace the selected part of a draft', () {
     const draft = DictationDraft(
       TextEditingValue(
@@ -55,11 +91,43 @@ void main() {
       ),
       'Zítra\nPrvní\nDruhý',
     );
+    expect(
+      spokenReply('> **A & B**, ~~původně~~ `file_name`. 2 * 3.'),
+      'A & B, původně file_name. 2 * 3.',
+    );
     expect(spokenChunks('Ahoj! Druhá věta. Nakonec.', 17), [
       'Ahoj! Druhá věta.',
       'Nakonec.',
     ]);
     expect(spokenChunks('abc🟢def', 4), ['abc', '🟢de', 'f']);
+  });
+
+  test('speech skips emoji and preserves nearby words and punctuation', () {
+    expect(
+      spokenReply(
+        '100 se španělsky řekne cien. 😊¿Estás viendo un programa que se llama «100»?',
+      ),
+      '100 se španělsky řekne cien. ¿Estás viendo un programa que se llama «100»?',
+    );
+    expect(
+      spokenReply('**Ahoj**👩🏽‍💻**světe** 🇨🇿 ❤️! Krok 1️⃣ a číslo 100.'),
+      'Ahoj světe! Krok a číslo 100.',
+    );
+    expect(spokenReply('Symbol © a hodnota #100.'), 'Symbol © a hodnota #100.');
+    expect(spokenReply('👋🏽 🇨🇿 ❤️'), isEmpty);
+  });
+
+  test('emoji do not hide sentence boundaries in a streamed reply', () {
+    final buffer = VoiceReplyBuffer();
+    expect(buffer.update(['Hotovo. 😊¿Estás viendo'], complete: false), [
+      'Hotovo.',
+    ]);
+    expect(
+      buffer.update([
+        'Hotovo. 😊¿Estás viendo la televisión? 👋🏽',
+      ], complete: true),
+      ['¿Estás viendo la televisión?'],
+    );
   });
 
   test('streamed speech keeps incomplete sentences and links buffered', () {
@@ -90,6 +158,138 @@ void main() {
       ['Končíme'],
     );
     expect(buffer.update(['Případný pozdní přepis.'], complete: true), isEmpty);
+  });
+
+  test('streamed speech skips Markdown marks before formatting closes', () {
+    final buffer = VoiceReplyBuffer();
+    expect(buffer.update(['**První věta. Druhá'], complete: false), [
+      'První věta.',
+    ]);
+    expect(
+      buffer.update([
+        '**První věta. Druhá** je `hotová`. ~~Třetí',
+      ], complete: false),
+      ['Druhá je hotová.'],
+    );
+    expect(
+      buffer.update([
+        '**První věta. Druhá** je `hotová`. ~~Třetí věta.',
+      ], complete: true),
+      ['Třetí věta.'],
+    );
+
+    final image = VoiceReplyBuffer();
+    expect(image.update(['Tady je ![obrázek'], complete: false), isEmpty);
+    expect(
+      image.update([
+        'Tady je ![obrázek](https://example.com/obrazek.png).',
+      ], complete: true),
+      ['Tady je obrázek.'],
+    );
+  });
+
+  test(
+    'explicit language applies to a single word, with or without quotes',
+    () async {
+      for (final (source, translation) in [
+        ('100 se španělsky řekne cien.', 'cien.'),
+        ('100 se řekne španělsky: „cien“.', '„cien“.'),
+        ('100 se španělsky píše **cien**.', 'cien.'),
+      ]) {
+        final plan = await planSpokenPhrases(
+          spokenReply('$source 😊 Teď pokračuj česky.'),
+          'cs',
+          (parts) async {
+            expect(parts, hasLength(2));
+            expect(parts.last, 'Teď pokračuj česky.');
+            return ['cs', 'cs'];
+          },
+        );
+        expect(plan.map((phrase) => phrase.locale), [null, 'es-ES', null]);
+        expect(plan[1].text, translation);
+        expect(plan.last.text, 'Teď pokračuj česky.');
+      }
+
+      final ordinary = await planSpokenPhrases(
+        'To se řekne snadno.',
+        'cs',
+        (parts) async => ['cs'],
+      );
+      expect(ordinary, [(text: 'To se řekne snadno.', locale: null)]);
+    },
+  );
+
+  testWidgets('a streamed single word uses the voice named in the sentence', (
+    tester,
+  ) async {
+    final engine = FakeInterruptibleVoiceEngine()..duplexEnabled = true;
+    final voice = ChatVoice(engine);
+    addTearDown(voice.dispose);
+    final buffer = VoiceReplyBuffer();
+    expect(
+      buffer.update(['100 se španělsky řekne ci'], complete: false),
+      isEmpty,
+    );
+    final chunk = buffer.update([
+      '100 se španělsky řekne cien. 😊¿Estás',
+    ], complete: false).single;
+    final reading = voice.read(
+      Object(),
+      chunk,
+      'cs',
+      pauseAfterSpeech: VoiceCall.pauseAfterSpeech,
+    );
+    await tester.pump();
+    expect(engine.spokenPhrases.single, (
+      text: '100 se španělsky řekne',
+      inputLanguage: 'cs',
+      speechLocale: null,
+    ));
+    engine.playback!.complete();
+    await tester.pump();
+    expect(engine.spokenPhrases.last, (
+      text: 'cien.',
+      inputLanguage: 'cs',
+      speechLocale: 'es-ES',
+    ));
+    engine.playback!.complete();
+    await tester.pump();
+    expect(await reading, isNull);
+  });
+
+  testWidgets('a translation changes voice while the microphone keeps Czech', (
+    tester,
+  ) async {
+    final engine = FakeInterruptibleVoiceEngine()..duplexEnabled = true;
+    engine.languagesByPhrase['Estoy viendo la televisión.'] = 'es';
+    final voice = ChatVoice(engine);
+    addTearDown(voice.dispose);
+    final reading = voice.read(
+      Object(),
+      '„Koukám na televizi“ se řekne Estoy viendo la televisión. A teď pokračuj.',
+      'cs',
+      pauseAfterSpeech: VoiceCall.pauseAfterSpeech,
+    );
+    await tester.pump();
+    expect(engine.spokenPhrases, [
+      (
+        text: '„Koukám na televizi“ se řekne',
+        inputLanguage: 'cs',
+        speechLocale: null,
+      ),
+    ]);
+    engine.playback!.complete();
+    await tester.pump();
+    expect(engine.spokenPhrases.last, (
+      text: 'Estoy viendo la televisión.',
+      inputLanguage: 'cs',
+      speechLocale: 'es-ES',
+    ));
+    engine.cutIn!();
+    engine.capture!.complete();
+    await tester.pump();
+    expect(await reading, isNull);
+    expect(engine.spokenPhrases, hasLength(2));
   });
 
   test(
@@ -768,7 +968,7 @@ void main() {
             },
           ]
           ..replyText =
-              'V pátek v **10:00** máme kontrolu návrhu. V **15:00** pošli podklady týmu.';
+              'V pátek v **10:00** máme kontrolu návrhu. 😊V **15:00** pošli podklady týmu.';
         final boundary = GlobalKey();
         final navigator = GlobalKey<NavigatorState>();
         final originalSize = tester.view.physicalSize;
@@ -837,7 +1037,9 @@ void main() {
               key: boundary,
               child: MaterialApp(
                 navigatorKey: navigator,
-                theme: HobsTheme.lightTheme(),
+                theme: _preview.isEmpty
+                    ? HobsTheme.lightTheme()
+                    : HobsTheme.darkTheme(),
                 debugShowCheckedModeBanner: false,
                 localizationsDelegates: const [
                   Strings.delegate,
@@ -889,9 +1091,16 @@ void main() {
 
         debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
         addTearDown(() => debugDefaultTargetPlatformOverride = null);
-        tester.view.physicalSize = const Size(680, 740);
+        tester.view.physicalSize = const Size(900, 740);
         await openChat();
         expectAlignedComposer(Icons.call_outlined);
+        final composer = tester.getRect(find.byType(ChatComposerFrame));
+        expect(composer.width, 648);
+        expect(composer.center.dx, 450);
+        final log = tester.getRect(find.byType(ListView));
+        expect(log.width, 680);
+        expect(log.left + 16, composer.left);
+        expect(log.right - 16, composer.right);
         expect(find.byIcon(Icons.mic_none_rounded), findsNothing);
         final hint = find.text(s.messageHint);
         expect(
@@ -950,8 +1159,126 @@ void main() {
         await tester.pumpAndSettle();
         expect((messages().first['params'] as Map)['text'], 'Psaná zpráva');
         expect(engine.playback, isNull);
-        expect(find.byIcon(Icons.volume_up_outlined), findsNothing);
         expect(find.text('Přečíst nahlas'), findsNothing);
+        final readButtons = find.byTooltip(s.voiceReadMessage).hitTestable();
+        expect(readButtons, findsAtLeastNWidgets(2));
+        expect(
+          find.descendant(
+            of: readButtons.first,
+            matching: find.byIcon(Icons.volume_up_outlined),
+          ),
+          findsOneWidget,
+        );
+        final actions = find.ancestor(
+          of: readButtons.first,
+          matching: find.byType(MessageActionBar),
+        );
+        final actionButtons = tester.widgetList<IconButton>(
+          find.descendant(of: actions, matching: find.byType(IconButton)),
+        );
+        expect(actionButtons, hasLength(2));
+        for (final button in actionButtons) {
+          final style = button.style!;
+          for (final states in [
+            <WidgetState>{},
+            {WidgetState.hovered},
+            {WidgetState.pressed},
+            {WidgetState.focused},
+            {WidgetState.selected},
+            {WidgetState.disabled},
+          ]) {
+            expect(style.backgroundColor!.resolve(states), Colors.transparent);
+            expect(style.overlayColor!.resolve(states), Colors.transparent);
+          }
+          expect(style.side!.resolve({WidgetState.focused})!.width, 1);
+        }
+        final copy = find.descendant(
+          of: actions,
+          matching: find.byTooltip(s.copy),
+        );
+        final timestamp = tester.widget<MessageActionBar>(actions).time!;
+        final time = find.descendant(
+          of: actions,
+          matching: find.text(clockTime(timestamp)),
+        );
+        final readRect = tester.getRect(readButtons.first);
+        final copyRect = tester.getRect(copy);
+        expect(readRect.size, const Size(48, 48));
+        expect(copyRect.size, const Size(48, 48));
+        expect(copyRect.center.dy, readRect.center.dy);
+        expect(copyRect.left, readRect.right);
+        expect(tester.getRect(time).left, copyRect.right + 6);
+        final actionColors = Theme.of(tester.element(actions)).colorScheme;
+        final background = find.descendant(
+          of: actions,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is DecoratedBox &&
+                widget.decoration ==
+                    BoxDecoration(
+                      color: actionColors.surfaceContainer,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+          ),
+        );
+        expect(actionColors.surfaceContainer, isNot(actionColors.surface));
+        expect(
+          tester.getRect(background),
+          Rect.fromLTRB(
+            readRect.left,
+            readRect.top + 8,
+            copyRect.right,
+            copyRect.bottom - 8,
+          ),
+        );
+        await capture('message-actions-${platform.name}');
+        final messenger = tester.binding.defaultBinaryMessenger;
+        Object? copiedText;
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (
+          call,
+        ) async {
+          if (call.method == 'Clipboard.setData') {
+            copiedText = (call.arguments as Map)['text'];
+          }
+          return null;
+        });
+        addTearDown(
+          () =>
+              messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+        );
+        await tester.tap(copy);
+        await tester.pump();
+        final copied = find.descendant(
+          of: actions,
+          matching: find.byTooltip(s.copied),
+        );
+        expect(copied, findsOneWidget);
+        expect(tester.getRect(copied), copyRect);
+        expect(copiedText, server.replyText);
+        messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pumpAndSettle();
+        expect(copy, findsOneWidget);
+        await tester.tap(readButtons.first);
+        await tester.pump();
+        expect(
+          engine.spoken,
+          startsWith('V pátek v 10:00 máme kontrolu návrhu.'),
+        );
+        expect(engine.spoken, isNot(contains('😊')));
+        expect(engine.recording, isNull);
+        final manualReading = engine.playback!;
+        final stopReading = find.byTooltip(s.voiceStopReading);
+        expect(
+          find.descendant(
+            of: stopReading,
+            matching: find.byIcon(Icons.stop_rounded),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(stopReading);
+        await tester.pump();
+        expect(manualReading.isCompleted, isTrue);
 
         final replyStart = server.replyStartHold = Completer<void>();
         final streamHold = server.replyStreamHold = Completer<void>();
@@ -960,8 +1287,8 @@ void main() {
           if (!streamHold.isCompleted) streamHold.complete();
         });
         server.replyParts = [
-          'V pátek v **10:00** máme kontrolu návrhu.',
-          'V **15:00** pošli podklady',
+          '**V pátek v 10:00 máme kontrolu návrhu. 😊',
+          'V **15:00** pošli podklady 📎',
         ];
         await tester.enterText(input, 'Rozepsaná zpráva');
         final preflight = engine.preflight = Completer<void>();
@@ -1004,7 +1331,13 @@ void main() {
         );
         expect(engine.locale, 'cs');
         expect(engine.pauseAfterSpeech, VoiceCall.pauseAfterSpeech);
-        expect(find.byIcon(Icons.volume_up_outlined), findsNothing);
+        expect(
+          find.descendant(
+            of: surface,
+            matching: find.byIcon(Icons.volume_up_outlined),
+          ),
+          findsNothing,
+        );
         void expectPanelPlacement(Size viewport) {
           expect(tester.getSize(surface).width, viewport.width);
           expect(tester.getSize(surface).height, lessThan(150));
@@ -1154,7 +1487,7 @@ void main() {
         expect(waveformPaint, isNot(paints..line()));
         server.replyStartHold = null;
         replyStart.complete();
-        await pumpUntil(() => engine.playback != null);
+        await pumpUntil(() => !identical(engine.playback, manualReading));
         expect(
           (messages().last['params'] as Map)['text'],
           'Připomeň mi, co máme v pátek.',

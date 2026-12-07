@@ -8,7 +8,7 @@ class VoiceReplyBuffer {
 
   static final _whitespace = RegExp(r'\s+');
   static final _unfinishedLink = RegExp(
-    r'\[[^\[\]\n]*$|\[[^\[\]\n]*\]\([^)\n]*$',
+    r'!?\[[^\[\]\n]*$|!?\[[^\[\]\n]*\]\([^)\n]*$',
   );
   static final _boundary = RegExp(r'''[.!?…]+["“”’»)]*(?=\s|$)|\n+''');
   static final _wordBeforePeriod = RegExp(r'[\p{L}\d]+$', unicode: true);

@@ -328,6 +328,8 @@ abstract class Strings {
   String get voiceMicrophone;
   String get voiceDictationUnavailable;
   String get voiceNoWords;
+  String get voiceReadMessage;
+  String get voiceStopReading;
   String get voiceReadingUnavailable;
 
   String get copy;

@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreAudio
 import FlutterMacOS
+import NaturalLanguage
 import Speech
 
 /// Implements the same call-audio channel as Android.
@@ -23,6 +24,18 @@ final class MacCallAudio {
         }
       case "outputStatus":
         result(Self.outputStatus())
+      case "identifySpeechLanguages":
+        let phrases = call.arguments as? [String] ?? []
+        result(phrases.map { phrase -> Any in
+          let recognizer = NLLanguageRecognizer()
+          recognizer.processString(String(phrase.prefix(600)))
+          if let match = recognizer.languageHypotheses(withMaximum: 1).first,
+            match.value >= 0.75
+          {
+            return match.key.rawValue
+          }
+          return NSNull()
+        })
       case "startCallTone":
         self.callTone?.stop()
         self.callTone = nil
@@ -46,7 +59,9 @@ final class MacCallAudio {
           let text = args["text"] as? String, !text.isEmpty,
           let locale = args["locale"] as? String,
           let pause = args["pauseMs"] as? Int,
-          let voice = AVSpeechSynthesisVoice(language: locale)
+          let voice = (args["speechLocale"] as? String).flatMap({
+            AVSpeechSynthesisVoice(language: $0)
+          }) ?? AVSpeechSynthesisVoice(language: locale)
         else {
           result(false)
           return
