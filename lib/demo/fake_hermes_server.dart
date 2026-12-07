@@ -156,6 +156,9 @@ class FakeHermesServer {
     String storedId, {
     bool approval = false,
     String text = 'Hotovo z dashboardu.',
+    Map<String, dynamic>? startPayload,
+    int? generation,
+    bool replayStart = false,
   }) async {
     final targets = [
       for (final e in _storedOf.entries)
@@ -168,14 +171,15 @@ class FakeHermesServer {
           'params': {
             'type': type,
             'session_id': sid,
-            'execution_generation': ?gen,
+            'execution_generation': ?(gen ?? generation),
             'payload': ?payload,
           },
         });
       }
     }
 
-    each('message.start');
+    each('message.start', startPayload);
+    if (replayStart) each('message.start', startPayload);
     if (approval && canonical) {
       each('approval.request', {
         'prompt_id': 'p-ext',
