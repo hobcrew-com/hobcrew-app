@@ -13,14 +13,11 @@ and an app with a million installs in the EU.
 The app is iPhone only (`TARGETED_DEVICE_FAMILY = 1`). On an iPad it runs in
 the iPhone window, and the listing needs no iPad screenshots.
 
-## Current state
+## Public release
 
-- The project signs automatically with team `WHD54925U2`. The first
-  `tool/release_ios.sh --local` (November 26, 2026, build 191) created the
-  Apple Distribution certificate, the App IDs and the app group in the
-  developer account through Xcode, and exported a signed `.ipa`.
-- Not done yet: the app record in App Store Connect, the API key, the first
-  upload, the listing and review.
+[HobCrew on the App Store](https://apps.apple.com/us/app/hobcrew/id6839559664)
+first shipped as version 1.0.21 on December 7, 2026. It requires iOS 15 or
+later. The App Store app ID is `6839559664`.
 
 ## Set up once
 
