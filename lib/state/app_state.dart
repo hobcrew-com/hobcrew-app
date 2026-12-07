@@ -23,6 +23,7 @@ import 'composer_draft.dart';
 import 'credentials_store.dart';
 import 'group_chat_controller.dart';
 import 'hob_names.dart';
+import 'hob_voice.dart';
 import 'notifications.dart';
 import 'offline_history.dart';
 
@@ -2801,6 +2802,9 @@ class AppState extends ChangeNotifier {
   String get _localKey => 'local::$serverUrl::$username';
 
   Future<void> _forgetLocal(ServerAccount account) async {
+    try {
+      await HobVoiceSettings.forgetAccount(account.id);
+    } catch (_) {}
     try {
       final p = await SharedPreferences.getInstance();
       final prefix = 'local::${account.serverUrl}::${account.username}::';

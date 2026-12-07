@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:hobs/state/chat_voice.dart';
+import 'package:hobs/state/hob_voice.dart';
 
 class FakeVoiceEngine implements VoiceEngine {
   late ValueChanged<String> words;
@@ -11,6 +12,8 @@ class FakeVoiceEngine implements VoiceEngine {
   Completer<void>? permission;
   String? spoken;
   String? locale;
+  HobVoiceSettings? selection;
+  List<SystemVoice> voices = [];
   Duration? pauseAfterSpeech;
   VoiceIssue? dictationError;
   var cancelledRecordings = 0;
@@ -86,14 +89,19 @@ class FakeVoiceEngine implements VoiceEngine {
   }
 
   @override
+  Future<List<SystemVoice>> availableVoices() async => voices;
+
+  @override
   Future<void> read(
     String language,
     String text, {
     required String? speechLocale,
+    HobVoiceSettings? settings,
     required bool Function() cancelled,
   }) async {
     locale = language;
     spoken = text;
+    selection = settings;
     spokenPhrases.add((
       text: text,
       inputLanguage: language,
@@ -104,7 +112,9 @@ class FakeVoiceEngine implements VoiceEngine {
   }
 
   @override
-  Future<void> stopReading() async => playback?.complete();
+  Future<void> stopReading() async {
+    if (playback case final run? when !run.isCompleted) run.complete();
+  }
 }
 
 class FakeInterruptibleVoiceEngine extends FakeVoiceEngine

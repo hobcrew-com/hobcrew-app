@@ -330,6 +330,19 @@ abstract class Strings {
   String get voiceNoWords;
   String get voiceReadMessage;
   String get voiceStopReading;
+  String get hobSpeechSettings;
+  String get hobSpeechLanguage;
+  String get hobSpeechVoice;
+  String get hobSpeechAppLanguage;
+  String get hobSpeechDefaultVoice;
+  String get hobSpeechPreview;
+  String get hobSpeechSample;
+  String get hobSpeechLoading;
+  String get hobSpeechLoadFailed;
+  String get hobSpeechSaveFailed;
+  String get hobSpeechMissingVoice;
+  String get hobSpeechMissingLanguage;
+  String hobSpeechVoiceNumber(int number);
   String get voiceReadingUnavailable;
 
   String get copy;

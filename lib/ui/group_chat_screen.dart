@@ -678,7 +678,11 @@ class _GroupChatViewState extends State<_GroupChatView>
           hob: m == null ? null : app.memberHob(m),
           name: m == null ? e.actorId : app.memberName(m),
           text: e.text,
-          readButton: messageReadButton(e.eventId, e.text),
+          readButton: messageReadButton(
+            e.eventId,
+            e.text,
+            profile: e.actorProfile.isNotEmpty ? e.actorProfile : m?.profile,
+          ),
           time: e.createdAt,
           attachments: attachments,
         );

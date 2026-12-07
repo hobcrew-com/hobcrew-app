@@ -253,7 +253,11 @@ class OfflineHistory {
                   'seq': e.seq,
                   'event_id': e.eventId,
                   'kind': e.kind,
-                  'actor': {'kind': e.actorKind, 'id': e.actorId},
+                  'actor': {
+                    'kind': e.actorKind,
+                    'id': e.actorId,
+                    if (e.actorProfile.isNotEmpty) 'profile': e.actorProfile,
+                  },
                   'created_at': _seconds(e.createdAt),
                   'payload': {'text': e.text, 'member_id': e.memberId},
                 },

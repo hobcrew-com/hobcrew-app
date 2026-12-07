@@ -8,6 +8,7 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:speech_to_text/speech_to_text.dart';
 
+import 'hob_voice.dart';
 import 'voice_language.dart';
 
 const _initialDictationPause = Duration(seconds: 3);
@@ -47,10 +48,12 @@ abstract interface class VoiceEngine {
   });
   Future<void> cancelDictation();
   Future<List<String?>> identifySpeechLanguages(List<String> phrases);
+  Future<List<SystemVoice>> availableVoices();
   Future<void> read(
     String language,
     String text, {
     required String? speechLocale,
+    HobVoiceSettings? settings,
     required bool Function() cancelled,
   });
   Future<void> stopReading();
@@ -227,11 +230,15 @@ class ChatVoice extends ChangeNotifier {
     await _engine.startCallTone(CallTone.hangup, cancelled: () => busy);
   }
 
+  Future<List<SystemVoice>> availableVoices() => _engine.availableVoices();
+
   Future<VoiceIssue?> read(
     Object owner,
     String text,
     String language, {
     Object? message,
+    HobVoiceScope? hob,
+    HobVoiceSettings? settings,
     Duration? pauseAfterSpeech,
     bool captureInput = true,
     ValueChanged<bool>? onMonitoring,
@@ -254,11 +261,20 @@ class ChatVoice extends ChangeNotifier {
     try {
       final engine = _engine;
       run.duplexInputEnabled = captureInput;
-      final phrases = await planSpokenPhrases(
-        text,
-        language,
-        engine.identifySpeechLanguages,
-      );
+      final selection =
+          settings ??
+          (hob == null
+              ? null
+              : await HobVoiceSettings.load(hob)
+                    .onError((_, _) => const HobVoiceSettings()));
+      if (run.cancelled) return null;
+      final phrases = selection == null
+          ? await planSpokenPhrases(
+              text,
+              language,
+              engine.identifySpeechLanguages,
+            )
+          : <SpokenPhrase>[(text: text, locale: selection.locale)];
       var interrupted = false;
       for (final phrase in phrases) {
         if (run.cancelled || interrupted) break;
@@ -314,6 +330,7 @@ class ChatVoice extends ChangeNotifier {
           language,
           phrase.text,
           speechLocale: phrase.locale,
+          settings: selection,
           cancelled: () => run.cancelled,
         );
       }
@@ -709,7 +726,7 @@ class _DeviceVoiceEngine implements VoiceEngine, VoiceInterruptionEngine {
     if (!available) throw VoiceIssue.dictationUnavailable;
     if (cancelled()) return;
 
-    await _selectVoice(language);
+    await _selectVoice(language, cancelled: cancelled);
     if (cancelled()) return;
     final output = await _callAudio.invokeMethod<String>('outputStatus');
     switch (output) {
@@ -868,7 +885,74 @@ class _DeviceVoiceEngine implements VoiceEngine, VoiceInterruptionEngine {
     }
   }
 
-  Future<void> _selectVoice(String language, {String? speechLocale}) async {
+  @override
+  Future<List<SystemVoice>> availableVoices() async {
+    final entries = await _tts.getVoices;
+    if (entries is! List) return [];
+    final voices = <String, SystemVoice>{};
+    for (final entry in entries.whereType<Map>()) {
+      final name = entry['name'];
+      final locale = entry['locale'];
+      if (name is! String ||
+          name.isEmpty ||
+          locale is! String ||
+          locale.isEmpty ||
+          entry['network_required'] == '1' ||
+          entry['features'].toString().split('\t').contains('notInstalled')) {
+        continue;
+      }
+      final identifier = entry['identifier'];
+      final voice = SystemVoice(
+        name: name,
+        locale: locale,
+        identifier: identifier is String && identifier.isNotEmpty
+            ? identifier
+            : null,
+      );
+      voices[voice.id] = voice;
+    }
+    return voices.values.toList()..sort((a, b) {
+      final locale = a.locale.compareTo(b.locale);
+      if (locale != 0) return locale;
+      final name = a.name.compareTo(b.name);
+      return name != 0 ? name : a.id.compareTo(b.id);
+    });
+  }
+
+  Future<SystemVoice?> _findVoice(
+    HobVoiceSettings settings,
+    String locale,
+  ) async {
+    final id = settings.voiceId;
+    if (id == null) return null;
+    try {
+      return (await availableVoices())
+          .where(
+            (voice) =>
+                voice.id == id &&
+                voice.matches(locale, exact: settings.locale != null),
+          )
+          .firstOrNull;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<bool> _setReadingVoice(SystemVoice voice) async {
+    try {
+      final result = await _tts.setVoice(voice.platformVoice);
+      return result == 1 || result == true;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  Future<void> _selectVoice(
+    String language, {
+    String? speechLocale,
+    HobVoiceSettings? settings,
+    required bool Function() cancelled,
+  }) async {
     try {
       if (defaultTargetPlatform == TargetPlatform.iOS) {
         final configured = await _tts.setIosAudioCategory(
@@ -879,6 +963,15 @@ class _DeviceVoiceEngine implements VoiceEngine, VoiceInterruptionEngine {
           throw VoiceIssue.readingUnavailable;
         }
       }
+      if (settings != null) {
+        final selected = await _findVoice(
+          settings,
+          settings.locale ?? _localeTag(language),
+        );
+        if (cancelled()) return;
+        if (selected != null && await _setReadingVoice(selected)) return;
+      }
+      if (cancelled()) return;
       if (speechLocale != null &&
           await _tts.isLanguageAvailable(speechLocale) == true) {
         final selected = await _tts.setLanguage(speechLocale);
@@ -903,9 +996,15 @@ class _DeviceVoiceEngine implements VoiceEngine, VoiceInterruptionEngine {
     String language,
     String text, {
     required String? speechLocale,
+    HobVoiceSettings? settings,
     required bool Function() cancelled,
   }) async {
-    await _selectVoice(language, speechLocale: speechLocale);
+    await _selectVoice(
+      language,
+      speechLocale: speechLocale,
+      settings: settings,
+      cancelled: cancelled,
+    );
     for (final chunk in spokenChunks(text, 1000)) {
       if (cancelled()) return;
       final done = _utterance = Completer<bool>();
