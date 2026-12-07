@@ -20,6 +20,14 @@ class FakeVoiceEngine implements VoiceEngine {
   var preflightCalls = 0;
   final audioEvents = <String>[];
   Duration connectedToneDuration = Duration.zero;
+  final languagesByPhrase = <String, String>{};
+  final spokenPhrases =
+      <({String text, String inputLanguage, String? speechLocale})>[];
+
+  @override
+  Future<List<String?>> identifySpeechLanguages(List<String> phrases) async => [
+    for (final phrase in phrases) languagesByPhrase[phrase],
+  ];
 
   @override
   Future<Duration?> startCallTone(
@@ -81,10 +89,16 @@ class FakeVoiceEngine implements VoiceEngine {
   Future<void> read(
     String language,
     String text, {
+    required String? speechLocale,
     required bool Function() cancelled,
   }) async {
     locale = language;
     spoken = text;
+    spokenPhrases.add((
+      text: text,
+      inputLanguage: language,
+      speechLocale: speechLocale,
+    ));
     final run = playback = Completer<void>();
     await run.future;
   }
@@ -108,6 +122,7 @@ class FakeInterruptibleVoiceEngine extends FakeVoiceEngine
     String language,
     String text, {
     required Duration pauseAfterSpeech,
+    required String? speechLocale,
     required bool captureInput,
     required bool Function() cancelled,
     required ValueChanged<bool> onMonitoring,
@@ -135,7 +150,12 @@ class FakeInterruptibleVoiceEngine extends FakeVoiceEngine
     lastCaptureInput = captureInput;
     onMonitoring(captureInput);
     try {
-      await read(language, text, cancelled: cancelled);
+      await read(
+        language,
+        text,
+        speechLocale: speechLocale,
+        cancelled: cancelled,
+      );
       await capture?.future;
       return true;
     } finally {

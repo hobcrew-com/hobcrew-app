@@ -548,8 +548,16 @@ void main() {
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
         await tester.pump();
         expect(voice.busy, isFalse);
-        expect(find.byIcon(Icons.volume_up_outlined), findsNothing);
         expect(find.text('Přečíst nahlas'), findsNothing);
+        final readButtons = find.byTooltip(s.voiceReadMessage).hitTestable();
+        expect(readButtons, findsAtLeastNWidgets(2));
+        expect(
+          find.descendant(
+            of: readButtons,
+            matching: find.byIcon(Icons.volume_up_outlined),
+          ),
+          findsAtLeastNWidgets(2),
+        );
         tester.binding.handleAppLifecycleStateChanged(
           AppLifecycleState.inactive,
         );

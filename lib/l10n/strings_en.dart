@@ -587,8 +587,12 @@ class StringsEn extends Strings {
   @override
   String get voiceNoWords => 'I couldn’t make that out. Try again.';
   @override
+  String get voiceReadMessage => 'Read aloud';
+  @override
+  String get voiceStopReading => 'Stop reading';
+  @override
   String get voiceReadingUnavailable =>
-      'Couldn’t read this reply. Check the voice for this language in your device settings.';
+      'Couldn’t read this message. Check the voice for this language in your device settings.';
 
   @override
   String get copy => 'Copy';

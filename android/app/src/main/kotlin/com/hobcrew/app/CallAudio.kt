@@ -27,6 +27,8 @@ import android.speech.tts.UtteranceProgressListener
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
+import android.view.textclassifier.TextClassificationManager
+import android.view.textclassifier.TextLanguage
 import io.flutter.FlutterInjector
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
@@ -53,6 +55,7 @@ internal class CallAudio(private val activity: Activity, messenger: BinaryMessen
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "outputStatus" -> result.success(outputStatus())
+                "identifySpeechLanguages" -> identifySpeechLanguages(call.arguments as? List<*>, result)
                 "startCallTone" -> result.success(startCallTone(call.argument<String>("name")))
                 "stopCallTone" -> {
                     stopCallTone()
@@ -62,6 +65,7 @@ internal class CallAudio(private val activity: Activity, messenger: BinaryMessen
                     val id = call.argument<Int>("id")
                     val text = call.argument<String>("text")
                     val locale = call.argument<String>("locale")
+                    val speechLocale = call.argument<String>("speechLocale")
                     val pause = call.argument<Int>("pauseMs")
                     val captureInput = call.argument<Boolean>("captureInput") ?: true
                     if (id == null || text.isNullOrBlank() || locale == null || pause == null ||
@@ -69,7 +73,7 @@ internal class CallAudio(private val activity: Activity, messenger: BinaryMessen
                     ) {
                         result.success(false)
                     } else {
-                        val run = Reading(id, text, locale, pause, captureInput, result)
+                        val run = Reading(id, text, locale, speechLocale, pause, captureInput, result)
                         running = run
                         run.prepare()
                     }
@@ -85,6 +89,26 @@ internal class CallAudio(private val activity: Activity, messenger: BinaryMessen
                 }
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    private fun identifySpeechLanguages(phrases: List<*>?, result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < 29 || phrases == null) {
+            result.success(null)
+            return
+        }
+        worker.execute {
+            val classifier = activity.getSystemService(TextClassificationManager::class.java)?.textClassifier
+            val languages = phrases.map { value ->
+                val phrase = value as? String
+                if (phrase == null || classifier == null) return@map null
+                runCatching {
+                    val detected = classifier.detectLanguage(TextLanguage.Request.Builder(phrase.take(600)).build())
+                    val locale = if (detected.localeHypothesisCount > 0) detected.getLocale(0) else null
+                    locale?.takeIf { detected.getConfidenceScore(it) >= 0.75f }?.toLanguageTag()
+                }.getOrNull()
+            }
+            main.post { result.success(languages) }
         }
     }
 
@@ -153,6 +177,7 @@ internal class CallAudio(private val activity: Activity, messenger: BinaryMessen
         private val id: Int,
         private val text: String,
         private val locale: String,
+        private val speechLocale: String?,
         private val pauseMs: Int,
         captureInput: Boolean,
         private val result: MethodChannel.Result,
@@ -215,7 +240,7 @@ internal class CallAudio(private val activity: Activity, messenger: BinaryMessen
             main.removeCallbacks(initTimeout)
             val player = tts
             if (Build.VERSION.SDK_INT < 33 || player == null ||
-                player.setLanguage(Locale.forLanguageTag(locale)) < 0 ||
+                !selectVoice(player) ||
                 text.length > TextToSpeech.getMaxSpeechInputLength()
             ) {
                 finish(handled = false)
@@ -293,6 +318,13 @@ internal class CallAudio(private val activity: Activity, messenger: BinaryMessen
             }
             main.postDelayed(playbackTimeout, 120_000)
             emit("monitoring", "active" to (record != null))
+        }
+
+        private fun selectVoice(player: TextToSpeech): Boolean {
+            if (speechLocale != null && player.setLanguage(Locale.forLanguageTag(speechLocale)) >= 0) {
+                return true
+            }
+            return player.setLanguage(Locale.forLanguageTag(locale)) >= 0
         }
 
         @SuppressLint("MissingPermission")

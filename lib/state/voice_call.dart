@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart' show TextEditingController;
 
 import 'chat_voice.dart';
 
+/// A plain-text segment ready for the speech engine.
 typedef VoiceReplyChunk = ({String text, String? speakerId});
 
 typedef VoiceExchange = Stream<VoiceReplyChunk> Function(
@@ -209,7 +210,7 @@ class VoiceCall extends ChangeNotifier {
           // An approval can still arrive after the customer cuts in.
           if (interrupted ||
               run.awaitingInput?.call() == true ||
-              spokenReply(chunk.text).isEmpty) {
+              chunk.text.isEmpty) {
             continue;
           }
           run.speakerId = chunk.speakerId;

@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
@@ -578,11 +577,13 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
               children: [
                 PullUpReload(
                   onReload: c.reload,
-                  child: _buildMessages(
-                    c,
-                    theme,
-                    offline: offline,
-                    call: callPanel?.call,
+                  child: ChatColumn(
+                    child: _buildMessages(
+                      c,
+                      theme,
+                      offline: offline,
+                      call: callPanel?.call,
+                    ),
                   ),
                 ),
                 if (_awayFromBottom)
@@ -664,27 +665,29 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
                           _dismissMention,
                     }
                   : const {},
-              child: _Composer(
-                controller: _input,
-                focusNode: _focus,
-                chat: c,
-                draft: draft,
-                onStartCall: !_canCall(c)
-                    ? null
-                    : () => startVoiceCall(
-                        canStart: () =>
-                            _canCall(c) && !isOffline(context, listen: false),
-                        focus: _focus,
-                        input: _input,
-                        scroll: _scroll,
-                        prompts: c,
-                        awaitingInput: () =>
-                            c.approval != null || c.clarify != null,
-                        exchange: (words, ended, submitted) =>
-                            _voiceExchange(c, words, ended, submitted),
-                      ),
-                onSend: () => _send(c),
-                onSteer: () => _send(c, steer: true),
+              child: ChatColumn(
+                child: _Composer(
+                  controller: _input,
+                  focusNode: _focus,
+                  chat: c,
+                  draft: draft,
+                  onStartCall: !_canCall(c)
+                      ? null
+                      : () => startVoiceCall(
+                          canStart: () =>
+                              _canCall(c) && !isOffline(context, listen: false),
+                          focus: _focus,
+                          input: _input,
+                          scroll: _scroll,
+                          prompts: c,
+                          awaitingInput: () =>
+                              c.approval != null || c.clarify != null,
+                          exchange: (words, ended, submitted) =>
+                              _voiceExchange(c, words, ended, submitted),
+                        ),
+                  onSend: () => _send(c),
+                  onSteer: () => _send(c, steer: true),
+                ),
               ),
             ),
         ],
@@ -699,14 +702,6 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
     final last = c.hob.lastActive;
     return last != null ? s.activeSince(last) : c.hob.description;
   }
-
-  /// Desktops have a pointer to hover with.
-  static bool get _pointer => switch (defaultTargetPlatform) {
-    TargetPlatform.macOS ||
-    TargetPlatform.windows ||
-    TargetPlatform.linux => true,
-    _ => false,
-  };
 
   String? _marketplaceIntroId;
   Future<MarketplaceHob>? _marketplaceIntroRequest;
@@ -833,11 +828,6 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
           (i == 0 || items[i - 1].role == ChatRole.user);
     }
 
-    // Time and copy stay out under the newest reply only; older replies
-    // show them under a mouse pointer (on touch, text selection copies).
-    final newestEnd = [for (var i = 0; i < items.length; i++) i]
-        .where(endOfTurn)
-        .firstOrNull;
     final newestUser = items.indexWhere(
       (m) => m.role == ChatRole.user && !queued.contains(m),
     );
@@ -860,7 +850,6 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
                   child: _MessageRow(
                     message: ChatMessage(role: ChatRole.user, text: text),
                     queued: false,
-                    meta: _Meta.none,
                     controller: c,
                   ),
                 ),
@@ -878,14 +867,9 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
           final row = _MessageRow(
             key: i == newestUser ? _lastUserKey : null,
             message: m,
+            readButton: m.streaming ? null : messageReadButton(m, m.text),
             queued: queued.contains(m),
-            meta: !endOfTurn(i)
-                ? _Meta.none
-                : i == newestEnd
-                ? _Meta.shown
-                : _pointer
-                ? _Meta.onHover
-                : _Meta.none,
+            showTime: endOfTurn(i),
             controller: c,
           );
           // Just written or just started: it slides in. Older rows built
@@ -1071,29 +1055,21 @@ class _PinnedPrompt extends StatelessWidget {
   }
 }
 
-/// Whether a reply shows its time and copy button.
-enum _Meta { none, shown, onHover }
-
-class _MessageRow extends StatefulWidget {
+class _MessageRow extends StatelessWidget {
   const _MessageRow({
     super.key,
     required this.message,
     required this.queued,
-    required this.meta,
     required this.controller,
+    this.showTime = false,
+    this.readButton,
   });
 
   final ChatMessage message;
   final bool queued;
-  final _Meta meta;
   final ChatController controller;
-
-  @override
-  State<_MessageRow> createState() => _MessageRowState();
-}
-
-class _MessageRowState extends State<_MessageRow> {
-  bool _hover = false;
+  final bool showTime;
+  final Widget? readButton;
 
   /// Announce the author while keeping each link and action accessible.
   static Widget _spoken(BuildContext context, String who, Widget child) =>
@@ -1106,10 +1082,6 @@ class _MessageRowState extends State<_MessageRow> {
 
   @override
   Widget build(BuildContext context) {
-    final message = widget.message;
-    final controller = widget.controller;
-    final showMeta =
-        widget.meta == _Meta.shown || (widget.meta == _Meta.onHover && _hover);
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     switch (message.role) {
@@ -1122,7 +1094,7 @@ class _MessageRowState extends State<_MessageRow> {
         return _spoken(
           context,
           Strings.of(context).scheduledRun,
-          _ScheduledOutputCard(message: message),
+          _ScheduledOutputCard(message: message, readButton: readButton),
         );
       case ChatRole.user:
         // Your side of the conversation: on the right, never full width,
@@ -1132,64 +1104,67 @@ class _MessageRowState extends State<_MessageRow> {
           context,
           Strings.of(context).you,
           Padding(
-            padding: const EdgeInsets.only(top: 14, bottom: 6),
+            padding: const EdgeInsets.symmetric(vertical: 6),
             child: LayoutBuilder(
               builder: (context, box) => Align(
                 alignment: Alignment.centerRight,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: (box.maxWidth * 0.82).clamp(0, 620),
-                  ),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
+                child: MessageReadSide(
+                  button: readButton,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: (box.maxWidth * 0.82).clamp(0, 620),
                     ),
-                    decoration: BoxDecoration(
-                      color: cs.primaryContainer,
-                      borderRadius: const BorderRadius.only(
-                        topLeft: Radius.circular(18),
-                        topRight: Radius.circular(18),
-                        bottomLeft: Radius.circular(18),
-                        bottomRight: Radius.circular(6),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
                       ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (message.attachments.isNotEmpty)
-                          Padding(
-                            padding: EdgeInsets.only(
-                              bottom: message.text.isEmpty ? 0 : 8,
+                      decoration: BoxDecoration(
+                        color: cs.primaryContainer,
+                        borderRadius: const BorderRadius.only(
+                          topLeft: Radius.circular(16),
+                          topRight: Radius.circular(16),
+                          bottomLeft: Radius.circular(16),
+                          bottomRight: Radius.circular(6),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (message.attachments.isNotEmpty)
+                            Padding(
+                              padding: EdgeInsets.only(
+                                bottom: message.text.isEmpty ? 0 : 8,
+                              ),
+                              child: MessageAttachments(
+                                attachments: message.attachments,
+                                profile: controller.hob.name,
+                              ),
                             ),
-                            child: MessageAttachments(
-                              attachments: message.attachments,
-                              profile: controller.hob.name,
-                            ),
-                          ),
-                        if (message.text.isNotEmpty)
-                          MessageText(
-                            message.text,
-                            plainSpan: (text) => _withMentions(
-                              text,
-                              controller,
-                              const TextStyle(fontWeight: FontWeight.w600),
-                            ),
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: cs.onPrimaryContainer,
-                            ),
-                          ),
-                        if (widget.queued)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 4),
-                            child: Text(
-                              Strings.of(context).queuedMessage,
-                              style: theme.textTheme.labelSmall?.copyWith(
+                          if (message.text.isNotEmpty)
+                            MessageText(
+                              message.text,
+                              plainSpan: (text) => _withMentions(
+                                text,
+                                controller,
+                                const TextStyle(fontWeight: FontWeight.w600),
+                              ),
+                              style: theme.textTheme.bodyMedium?.copyWith(
                                 color: cs.onPrimaryContainer,
                               ),
                             ),
-                          ),
-                      ],
+                          if (queued)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                Strings.of(context).queuedMessage,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: cs.onPrimaryContainer,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -1206,7 +1181,11 @@ class _MessageRowState extends State<_MessageRow> {
               MessageMarkdown(
                 data: message.text + (message.streaming ? ' ▍' : ''),
                 styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
-                  p: theme.textTheme.bodyMedium?.copyWith(height: 1.5),
+                  p: theme.textTheme.bodyMedium?.copyWith(
+                    fontSize: 15,
+                    height: 23 / 15,
+                  ),
+                  blockSpacing: 6,
                   code: theme.textTheme.bodySmall?.copyWith(
                     fontFamily: HobsTheme.monoFamily,
                     backgroundColor: cs.surfaceContainerHighest,
@@ -1227,48 +1206,18 @@ class _MessageRowState extends State<_MessageRow> {
                     ),
                   ),
                 ),
-              if (widget.meta != _Meta.none)
-                // Keeps its height while hidden, so hovering never moves
-                // the messages below.
-                Visibility.maintain(
-                  visible: showMeta,
-                  child: Row(
-                    children: [
-                      Text(
-                        clockTime(message.time),
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: cs.outline,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      IconButton(
-                        tooltip: Strings.of(context).copy,
-                        visualDensity: VisualDensity.compact,
-                        iconSize: 16,
-                        color: cs.outline,
-                        onPressed: () {
-                          Clipboard.setData(ClipboardData(text: message.text));
-                          showToast(
-                            context,
-                            Strings.of(context).copied,
-                            icon: Icons.content_copy,
-                          );
-                        },
-                        icon: const Icon(Icons.copy_outlined),
-                      ),
-                    ],
-                  ),
+              if (!message.streaming &&
+                  (message.text.trim().isNotEmpty || showTime))
+                MessageActionBar(
+                  key: ObjectKey(message),
+                  text: message.text,
+                  readButton: readButton,
+                  time: showTime ? message.time : null,
                 ),
             ],
           ),
         );
-        final spoken = _spoken(context, controller.hob.displayName, body);
-        if (widget.meta != _Meta.onHover) return spoken;
-        return MouseRegion(
-          onEnter: (_) => setState(() => _hover = true),
-          onExit: (_) => setState(() => _hover = false),
-          child: spoken,
-        );
+        return _spoken(context, controller.hob.displayName, body);
       case ChatRole.activity:
         return _ActivityRow(
           message: message,
@@ -1316,9 +1265,10 @@ class _MessageRowState extends State<_MessageRow> {
 /// wrote, so not a bubble on their side. A card across the chat, headed by
 /// the job's name; a long output folds until it is opened.
 class _ScheduledOutputCard extends StatefulWidget {
-  const _ScheduledOutputCard({required this.message});
+  const _ScheduledOutputCard({required this.message, this.readButton});
 
   final ChatMessage message;
+  final Widget? readButton;
 
   @override
   State<_ScheduledOutputCard> createState() => _ScheduledOutputCardState();
@@ -1377,6 +1327,7 @@ class _ScheduledOutputCardState extends State<_ScheduledOutputCard> {
                     color: cs.outline,
                   ),
                 ),
+                ?widget.readButton,
               ],
             ),
             if (text.isNotEmpty) ...[
@@ -1792,7 +1743,7 @@ class _Composer extends StatelessWidget {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
+        padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
