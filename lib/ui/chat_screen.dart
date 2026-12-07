@@ -867,7 +867,13 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
           final row = _MessageRow(
             key: i == newestUser ? _lastUserKey : null,
             message: m,
-            readButton: m.streaming ? null : messageReadButton(m, m.text),
+            readButton: m.streaming
+                ? null
+                : messageReadButton(
+                    m,
+                    m.text,
+                    profile: m.role == ChatRole.assistant ? c.hob.name : null,
+                  ),
             queued: queued.contains(m),
             showTime: endOfTurn(i),
             controller: c,

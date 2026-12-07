@@ -4,7 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobs/api/models.dart';
+import 'package:hobs/l10n/strings_cs.dart';
 import 'package:hobs/state/app_state.dart';
+import 'package:hobs/state/chat_voice.dart';
+import 'package:hobs/state/credentials_store.dart';
+import 'package:hobs/state/hob_voice.dart';
 import 'package:hobs/ui/hob_avatar.dart';
 import 'package:hobs/ui/hob_detail_screen.dart';
 import 'package:hobs/ui/hobs_screen.dart';
@@ -13,6 +17,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'credentials_test.dart' show settle;
 import 'fake_hermes_server.dart';
+import 'fake_voice_engine.dart';
+
+class _VoiceProfileApp extends AppState {
+  @override
+  Future<HobSetup> hobSetup(Hob hob) async => const HobSetup();
+
+  @override
+  Future<List<ModelProvider>> modelProviders() async => [];
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -81,6 +94,117 @@ void main() {
       );
       expect(find.textContaining('SOUL.md se nepodařilo'), findsOneWidget);
     });
+
+    testWidgets(
+      'profile voice settings preview and save an optional language',
+      (tester) async {
+        const s = StringsCs();
+        const clara = SystemVoice(
+          name: 'Clara',
+          locale: 'en-US',
+          identifier: 'clara',
+        );
+        final app = _VoiceProfileApp()
+          ..accounts = const [
+            ServerAccount(
+              id: '',
+              name: 'Crew',
+              color: '#2F6B4A',
+              serverUrl: 'https://crew.example',
+              username: 'owner',
+            ),
+          ]
+          ..hobs = [cto];
+        final engine = FakeVoiceEngine()..voices = [clara];
+        final voice = ChatVoice(engine);
+        addTearDown(app.dispose);
+        addTearDown(voice.dispose);
+        const scope = (account: '', profile: 'dev-cto');
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(375, 700);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<AppState>.value(value: app),
+              ChangeNotifierProvider.value(value: voice),
+            ],
+            child: MaterialApp(
+              home: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => HobDetailScreen.open(context, cto),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        );
+        final heading = find.text(s.hobSpeechSettings);
+        Future<void> openVoiceSection() async {
+          await tester.tap(find.text('open'));
+          await tester.pumpAndSettle();
+          await tester.dragUntilVisible(
+            heading,
+            find.byType(ListView),
+            const Offset(0, -180),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        await openVoiceSection();
+        final model = find.text(s.modelSection).first;
+        expect(
+          tester.getTopLeft(model).dy,
+          lessThan(tester.getTopLeft(heading).dy),
+        );
+        final voiceTitle = tester.widget<Text>(heading);
+        final theme = Theme.of(tester.element(heading));
+        expect(voiceTitle.style?.color, theme.colorScheme.primary);
+        expect(find.text(s.hobSpeechAppLanguage), findsOneWidget);
+        expect(find.text(s.hobSpeechDefaultVoice), findsOneWidget);
+
+        Future<void> select(int field, String label) async {
+          final picker = find.byType(DropdownButton<String>).at(field);
+          await tester.ensureVisible(picker);
+          await tester.pumpAndSettle();
+          await tester.tap(picker);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(label).last);
+          await tester.pumpAndSettle();
+        }
+
+        await select(0, 'angličtina (Spojené státy)');
+        await select(1, 'Clara');
+        final preview = find.text(s.hobSpeechPreview);
+        await tester.ensureVisible(preview);
+        await tester.pumpAndSettle();
+        await tester.tap(preview);
+        await tester.pumpAndSettle();
+        expect(engine.spoken, startsWith('Hi!'));
+        expect(engine.selection?.locale, 'en-US');
+        expect(engine.selection?.voiceId, clara.id);
+        expect((await HobVoiceSettings.load(scope)).locale, isNull);
+
+        await tester.tap(find.text(s.voiceStopReading));
+        await tester.pumpAndSettle();
+        final save = find.widgetWithText(FilledButton, s.save);
+        await tester.tap(save);
+        await tester.pumpAndSettle();
+        expect((await HobVoiceSettings.load(scope)).voiceId, clara.id);
+
+        await openVoiceSection();
+        expect(find.text('Clara'), findsOneWidget);
+        await select(0, s.hobSpeechAppLanguage);
+        await tester.tap(save);
+        await tester.pumpAndSettle();
+        final reset = await HobVoiceSettings.load(scope);
+        expect(reset.locale, isNull);
+        expect(reset.voiceId, isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
 
     testWidgets('Kapitán shows each face option before an edit', (
       tester,

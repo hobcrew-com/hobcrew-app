@@ -602,6 +602,35 @@ class StringsCs extends Strings {
   @override
   String get voiceStopReading => 'Zastavit předčítání';
   @override
+  String get hobSpeechSettings => 'Hlas a jazyk';
+  @override
+  String get hobSpeechLanguage => 'Jazyk předčítání';
+  @override
+  String get hobSpeechVoice => 'Hlas';
+  @override
+  String get hobSpeechAppLanguage => 'Podle jazyka aplikace';
+  @override
+  String get hobSpeechDefaultVoice => 'Výchozí hlas';
+  @override
+  String get hobSpeechPreview => 'Poslechnout ukázku';
+  @override
+  String get hobSpeechSample => 'Ahoj! Takhle ti budu číst svoje odpovědi.';
+  @override
+  String get hobSpeechLoading => 'Načítám hlasy…';
+  @override
+  String get hobSpeechLoadFailed => 'Nastavení hlasu se nepodařilo načíst.';
+  @override
+  String get hobSpeechSaveFailed =>
+      'Nastavení hlasu se nepodařilo uložit. Zkus to znovu.';
+  @override
+  String get hobSpeechMissingVoice =>
+      'Vybraný hlas není dostupný. Použije se výchozí.';
+  @override
+  String get hobSpeechMissingLanguage =>
+      'Pro vybraný jazyk tu nejsou žádné hlasy na výběr.';
+  @override
+  String hobSpeechVoiceNumber(int number) => 'Hlas $number';
+  @override
   String get voiceReadingUnavailable =>
       'Zprávu se nepodařilo přečíst. Zkontroluj hlas pro tento jazyk v nastavení zařízení.';
 

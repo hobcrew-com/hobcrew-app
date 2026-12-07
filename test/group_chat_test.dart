@@ -16,6 +16,7 @@ import 'package:hobs/api/models.dart';
 import 'package:hobs/l10n/strings_cs.dart';
 import 'package:hobs/state/app_state.dart';
 import 'package:hobs/state/chat_voice.dart';
+import 'package:hobs/state/hob_voice.dart';
 import 'package:hobs/state/group_chat_controller.dart';
 import 'package:hobs/ui/attachments_ui.dart';
 import 'package:hobs/ui/hobs_screen.dart';
@@ -564,6 +565,7 @@ void main() {
         tester.binding.handleAppLifecycleStateChanged(
           AppLifecycleState.resumed,
         );
+        await tester.pumpAndSettle();
         await tester.pumpWidget(const SizedBox());
         app.forgetGroup(chat.roomId);
         voice.dispose();
@@ -574,6 +576,57 @@ void main() {
         TargetPlatform.macOS,
       }),
     );
+
+    testWidgets('manual playback selects the voice of each group author', (
+      tester,
+    ) async {
+      final chat = (await tester.runAsync(() async {
+        final room = await app.createGroup([
+          app.hobNamed('cto')!,
+          app.hobNamed('posta')!,
+        ]);
+        final c = app.groupChatFor(room);
+        await waitFor(() => !c.loading);
+        await c.send('Plán na pátek');
+        await waitFor(() => c.log.where((e) => e.isMemberMessage).length == 2);
+        return c;
+      }))!;
+      final engine = FakeVoiceEngine();
+      final voice = ChatVoice(engine);
+      const s = StringsCs();
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: app),
+            ChangeNotifierProvider.value(value: voice),
+          ],
+          child: MaterialApp(home: GroupChatScreen(room: chat.room)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final replies = chat.log.where((e) => e.isMemberMessage).toList();
+      for (final (index, reply) in replies.indexed) {
+        final settings = HobVoiceSettings(
+          locale: index == 0 ? 'en-US' : null,
+          voiceId: 'voice-$index',
+        );
+        await settings.save((account: app.activeId, profile: reply.memberId));
+        final read = find.descendant(
+          of: find.byKey(ValueKey(reply.eventId)),
+          matching: find.byTooltip(s.voiceReadMessage),
+        );
+        await tester.ensureVisible(read);
+        await tester.tap(read);
+        await tester.pumpAndSettle();
+        expect(engine.spoken, reply.text);
+        expect(engine.selection?.voiceId, 'voice-$index');
+        expect(engine.selection?.locale, settings.locale);
+        await tester.tap(find.byTooltip(s.voiceStopReading));
+        await tester.pumpAndSettle();
+      }
+      await tester.pumpWidget(const SizedBox());
+      voice.dispose();
+    });
 
     testWidgets('group composer shows a file before and after sending', (
       tester,

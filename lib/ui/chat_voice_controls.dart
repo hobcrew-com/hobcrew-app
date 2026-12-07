@@ -44,7 +44,11 @@ mixin ChatVoiceLifecycle<T extends StatefulWidget> on State<T> {
     if (voice != null) unawaited(voice.cancel(this));
   }
 
-  Widget? messageReadButton(Object message, String markdown) {
+  Widget? messageReadButton(
+    Object message,
+    String markdown, {
+    String? profile,
+  }) {
     if (!voiceCallsSupported ||
         _voiceCall?.active == true ||
         markdown.trim().isEmpty) {
@@ -54,6 +58,7 @@ mixin ChatVoiceLifecycle<T extends StatefulWidget> on State<T> {
       owner: this,
       message: message,
       markdown: markdown,
+      profile: profile,
     );
   }
 
@@ -232,11 +237,13 @@ class _MessageReadButton extends StatelessWidget {
     required this.owner,
     required this.message,
     required this.markdown,
+    required this.profile,
   });
 
   final Object owner;
   final Object message;
   final String markdown;
+  final String? profile;
 
   @override
   Widget build(BuildContext context) {
@@ -264,11 +271,16 @@ class _MessageReadButton extends StatelessWidget {
                 await voice.cancel(owner);
                 return;
               }
+              final account = context.read<AppState?>()?.activeAccount?.id;
+              final profileName = profile;
               final issue = await voice.read(
                 owner,
                 text,
                 s.code,
                 message: message,
+                hob: account == null || profileName == null
+                    ? null
+                    : (account: account, profile: profileName),
               );
               if (context.mounted && issue != null) _showIssue(context, issue);
             },

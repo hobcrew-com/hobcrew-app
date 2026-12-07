@@ -108,6 +108,7 @@ class GroupEvent {
     required this.kind,
     required this.actorKind,
     required this.actorId,
+    this.actorProfile = '',
     required this.payload,
     this.createdAt,
   });
@@ -119,6 +120,7 @@ class GroupEvent {
   /// `user`, `member` or `gateway`.
   final String actorKind;
   final String actorId;
+  final String actorProfile;
   final Map<String, dynamic> payload;
   final DateTime? createdAt;
 
@@ -149,6 +151,7 @@ class GroupEvent {
       kind: j['kind']?.toString() ?? '',
       actorKind: actor is Map ? actor['kind']?.toString() ?? '' : '',
       actorId: actor is Map ? actor['id']?.toString() ?? '' : '',
+      actorProfile: actor is Map ? actor['profile']?.toString() ?? '' : '',
       payload: payload is Map
           ? Map<String, dynamic>.from(payload)
           : const <String, dynamic>{},

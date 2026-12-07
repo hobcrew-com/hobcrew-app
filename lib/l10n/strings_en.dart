@@ -591,6 +591,34 @@ class StringsEn extends Strings {
   @override
   String get voiceStopReading => 'Stop reading';
   @override
+  String get hobSpeechSettings => 'Voice and language';
+  @override
+  String get hobSpeechLanguage => 'Reading language';
+  @override
+  String get hobSpeechVoice => 'Voice';
+  @override
+  String get hobSpeechAppLanguage => 'Use app language';
+  @override
+  String get hobSpeechDefaultVoice => 'Default voice';
+  @override
+  String get hobSpeechPreview => 'Play sample';
+  @override
+  String get hobSpeechSample => 'Hi! This is how I’ll read my replies to you.';
+  @override
+  String get hobSpeechLoading => 'Loading voices…';
+  @override
+  String get hobSpeechLoadFailed => 'Couldn’t load voice settings.';
+  @override
+  String get hobSpeechSaveFailed => 'Couldn’t save voice settings. Try again.';
+  @override
+  String get hobSpeechMissingVoice =>
+      'The selected voice is unavailable. The default voice will be used.';
+  @override
+  String get hobSpeechMissingLanguage =>
+      'There are no voices to choose from for this language.';
+  @override
+  String hobSpeechVoiceNumber(int number) => 'Voice $number';
+  @override
   String get voiceReadingUnavailable =>
       'Couldn’t read this message. Check the voice for this language in your device settings.';
 

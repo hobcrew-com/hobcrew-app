@@ -7,8 +7,11 @@ import '../api/hobcrew_ai.dart';
 import '../api/models.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
+import '../state/hob_voice.dart';
 import '../state/mentions.dart';
+import 'chat_voice_controls.dart';
 import 'hob_avatar.dart';
+import 'hob_voice_settings.dart';
 import 'model_picker.dart';
 import 'sheets.dart';
 import 'theme.dart';
@@ -55,6 +58,7 @@ class _HobDetailScreenState extends State<HobDetailScreen> {
   List<ModelProvider> _providers = const [];
 
   bool _saving = false;
+  ({HobVoiceScope hob, HobVoiceSettings settings})? _voiceDraft;
 
   @override
   void initState() {
@@ -135,7 +139,11 @@ class _HobDetailScreenState extends State<HobDetailScreen> {
   }
 
   bool get _dirty =>
-      _appearanceDirty || _descriptionDirty || _modelDirty || _soulDirty;
+      _appearanceDirty ||
+      _descriptionDirty ||
+      _modelDirty ||
+      _soulDirty ||
+      _voiceDraft != null;
 
   Future<void> _save() async {
     if (_saving || !_dirty) return;
@@ -149,6 +157,9 @@ class _HobDetailScreenState extends State<HobDetailScreen> {
       messenger.showSnackBar(SnackBar(content: Text(s.modelRequired)));
       return;
     }
+    final hasServerChanges =
+        _appearanceDirty || _descriptionDirty || _modelDirty || _soulDirty;
+    final voiceDraft = _voiceDraft;
     setState(() => _saving = true);
     var done = true;
     try {
@@ -205,7 +216,19 @@ class _HobDetailScreenState extends State<HobDetailScreen> {
         SnackBar(content: Text(s.hobSaveFailed(AppState.describeError(e)))),
       );
     }
-    await app.refreshHobs(silent: true);
+    if (done && voiceDraft != null) {
+      try {
+        await voiceDraft.settings.save(voiceDraft.hob);
+      } catch (_) {
+        done = false;
+        if (mounted) {
+          messenger.showSnackBar(
+            SnackBar(content: Text(s.hobSpeechSaveFailed)),
+          );
+        }
+      }
+    }
+    if (hasServerChanges) await app.refreshHobs(silent: true);
     final fresh = app.hobNamed(_hob.name) ?? _hob;
     if (done) {
       if (mounted) showToast(context, s.hobSaved(fresh.displayName));
@@ -245,6 +268,13 @@ class _HobDetailScreenState extends State<HobDetailScreen> {
           color: _color,
           custom: pickerOption || _hob.meta['custom'] == true || _faceDirty,
         );
+    final account = context.select<AppState, String?>(
+      (app) => app.activeAccount?.id,
+    );
+    final voiceScope = account == null
+        ? null
+        : (account: account, profile: _hob.name);
+    final voiceDraft = _voiceDraft;
     final title = _title.text.trim();
     final tag = _hob.isDefault && _hob.profileDisplayName.isNotEmpty
         ? Mentions.tag(_hob, context.watch<AppState>().hobs)
@@ -439,8 +469,28 @@ class _HobDetailScreenState extends State<HobDetailScreen> {
                     padding: EdgeInsets.symmetric(vertical: 32),
                     child: Center(child: CircularProgressIndicator()),
                   )
-                else ...[
+                else
                   _Section(title: s.modelSection, children: _modelFields(s)),
+                if (voiceCallsSupported && voiceScope != null)
+                  _Section(
+                    title: s.hobSpeechSettings,
+                    children: [
+                      HobVoiceSettingsFields(
+                        key: ValueKey(voiceScope),
+                        hob: voiceScope,
+                        draft: voiceDraft?.hob == voiceScope
+                            ? voiceDraft?.settings
+                            : null,
+                        enabled: !_saving,
+                        onChanged: (settings) => setState(() {
+                          _voiceDraft = settings == null
+                              ? null
+                              : (hob: voiceScope, settings: settings);
+                        }),
+                      ),
+                    ],
+                  ),
+                if (_saved != null)
                   _Section(
                     title: s.soulSection,
                     trailing: TextButton.icon(
@@ -452,7 +502,6 @@ class _HobDetailScreenState extends State<HobDetailScreen> {
                       _SoulPreview(text: _soul.text, onTap: _editSoul),
                     ],
                   ),
-                ],
               ],
             ),
           ),
