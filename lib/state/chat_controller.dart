@@ -169,6 +169,8 @@ class ChatController extends ChangeNotifier {
   // A retry after a lost response must use the same prepared input and identity.
   _FollowUpSubmission? _followUp;
   String? _lastStartedAdmission;
+  // The gateway can resend a typed start for the same automation turn.
+  (String?, Object)? _lastProcessNotice;
   String? _directSubmissionId;
   int _queueRevision = 0;
 
@@ -1402,6 +1404,15 @@ class ChatController extends ChangeNotifier {
         final id = p['prompt_id']?.toString();
         if (id != null) _onPromptSettled(id);
       case 'message.start':
+        final processNotice = SystemTurn.processNotice(p);
+        final turnId = p['turn_id'];
+        final Object? noticeId =
+            ev.admissionId ?? (turnId is String ? turnId : null) ?? gen;
+        if (processNotice != null && noticeId != null) {
+          final key = (_storedId, noticeId);
+          if (key == _lastProcessNotice) return;
+          _lastProcessNotice = key;
+        }
         _startedGeneration = gen;
         _turnStart ??= messages.length;
         final admission = ev.admissionId;
@@ -1412,6 +1423,12 @@ class ChatController extends ChangeNotifier {
             messages.add(queued);
             _ownTurn = true;
           }
+        }
+        if (processNotice != null) {
+          messages.add(
+            ChatMessage(role: ChatRole.user, text: processNotice.body)
+              ..system = processNotice.turn,
+          );
         }
         phase = ChatPhase.running;
       case 'message.delta':

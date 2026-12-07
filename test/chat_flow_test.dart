@@ -362,6 +362,60 @@ void main() {
   group('canonical dialect (gateway Webapp)', () {
     setUp(() => server.canonical = true);
 
+    test(
+      'a live process card appears once and survives a history reload',
+      () async {
+        const notice =
+            '[IMPORTANT: Background process example finished.\n'
+            'Command: make\nOutput: details]';
+        const summary = 'Background Process Finished: make';
+        const reply = 'Hotovo.';
+        final http = await signedIn();
+        final rpc = HermesRpc(http);
+        final chat = ChatController(rpc: rpc, hob: (await roster(rpc)).first);
+        addTearDown(() async {
+          chat.dispose();
+          await rpc.dispose();
+          http.close();
+        });
+        await chat.start();
+
+        await server.externalTurn(
+          'botchat-tip',
+          startPayload: {
+            'display_kind': 'process_complete',
+            'display_text': summary,
+            'text': notice,
+          },
+          generation: 4,
+          replayStart: true,
+          text: reply,
+        );
+        await waitFor(() => chat.messages.last.text == reply && !chat.busy);
+        final live = chat.messages.where((m) => m.system != null).single;
+        expect(live.system?.kind, SystemTurnKind.processDone);
+        expect(live.system?.summary, 'make');
+        expect(live.text, notice);
+        expect(live.expanded, isFalse);
+        expect(chat.messages[chat.messages.length - 2], same(live));
+        expect(chat.messages.last.role, ChatRole.assistant);
+
+        server.history = [
+          {
+            'role': 'user',
+            'text': notice,
+            'display_kind': 'process_complete',
+            'display_metadata': {'display_text': summary},
+          },
+          {'role': 'assistant', 'text': reply},
+        ];
+        await chat.reload();
+        expect(chat.messages.length, 2);
+        expect(chat.messages.first.system?.summary, live.system?.summary);
+        expect(chat.messages.last.text, reply);
+      },
+    );
+
     test('resume uses only canonical params and display rows', () async {
       final http = await signedIn();
       final rpc = HermesRpc(http);

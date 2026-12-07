@@ -387,6 +387,30 @@ class SystemTurn {
   static final _goal = RegExp(r'^Original goal:\s*(.+)$', multiLine: true);
   static final _command = RegExp(r'^Command:\s*(.+)$', multiLine: true);
 
+  /// A completion carried by a live `message.start` from the gateway.
+  static ({SystemTurn turn, String body})? processNotice(
+    Map<String, dynamic> payload,
+  ) {
+    if (payload['display_kind'] != 'process_complete') return null;
+    final text = payload['text'];
+    final display = payload['display_text'];
+    final body = text is String ? text.trim() : '';
+    final summary = display is String ? display.trim() : '';
+    if (body.isEmpty && summary.isEmpty) return null;
+    return _completedProcess(body.isEmpty ? summary : body, summary);
+  }
+
+  static ({SystemTurn turn, String body}) _completedProcess(
+    String body,
+    String summary,
+  ) => (
+    turn: SystemTurn(
+      kind: SystemTurnKind.processDone,
+      summary: _command.firstMatch(body)?.group(1)?.trim() ?? summary,
+    ),
+    body: body,
+  );
+
   /// What [text] is, with the body to show, or null for the user's own
   /// words. [kind] and [meta] are the row's `display_kind` and
   /// `display_metadata` when the server sends them.
@@ -436,13 +460,7 @@ class SystemTurn {
       );
     }
     if (kind == 'process_complete' || _process.hasMatch(t)) {
-      return (
-        turn: SystemTurn(
-          kind: SystemTurnKind.processDone,
-          summary: _command.firstMatch(t)?.group(1)?.trim() ?? display ?? '',
-        ),
-        body: t,
-      );
+      return _completedProcess(t, display ?? '');
     }
     if (kind == 'internal_notification') {
       return (

@@ -58,6 +58,26 @@ void main() {
       expect(p.turn.summary, 'Background Process Finished: make');
     });
 
+    test(
+      'live process notices require a type and can carry only a summary',
+      () {
+        const marker = '[IMPORTANT: Background process example finished.]';
+        expect(SystemTurn.processNotice({'text': marker}), isNull);
+        expect(
+          SystemTurn.processNotice({'display_kind': 'process_complete'}),
+          isNull,
+        );
+
+        final notice = SystemTurn.processNotice({
+          'display_kind': 'process_complete',
+          'display_text': 'Finished build',
+        });
+        expect(notice?.turn.kind, SystemTurnKind.processDone);
+        expect(notice?.turn.summary, 'Finished build');
+        expect(notice?.body, 'Finished build');
+      },
+    );
+
     test("the user's own words stay theirs", () {
       expect(SystemTurn.parse('Jsme online?'), isNull);
       expect(SystemTurn.parse('Message from me: hi'), isNull);

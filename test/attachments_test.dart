@@ -456,6 +456,67 @@ void main() {
       }
     });
 
+    testWidgets(
+      'a live process card opens and closes on a phone',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(320, 740);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        server
+          ..canonical = true
+          ..history = [];
+        final app = await signIn(tester);
+        final hob = app.hobNamed('cto')!;
+        final chat = (await tester.runAsync(() async => app.chatFor(hob)))!;
+        const reply = 'The report is ready.';
+        const output = 'Generated 12 rows.';
+
+        try {
+          await tester.pumpWidget(wrap(app, ChatScreen(hob: hob)));
+          await pumpUntil(tester, () => chat.phase == ChatPhase.idle);
+          await tester.runAsync(
+            () => server.externalTurn(
+              'botchat-tip',
+              startPayload: {
+                'display_kind': 'process_complete',
+                'display_text': 'Background Process Finished: make',
+                'text': 'Command: make\n\n$output',
+              },
+              generation: 4,
+              text: reply,
+            ),
+          );
+          await pumpUntil(
+            tester,
+            () => chat.messages.lastOrNull?.text == reply,
+          );
+          await tester.pumpAndSettle();
+
+          final header = find.text('Background process ended · make');
+          final detail = find.text(output, findRichText: true);
+          expect(header.hitTestable(), findsOneWidget);
+          expect(detail, findsNothing);
+          expect(find.text(reply, findRichText: true), findsOneWidget);
+
+          await tester.tap(header);
+          await tester.pumpAndSettle();
+          expect(detail, findsOneWidget);
+          await tester.tap(header);
+          await tester.pumpAndSettle();
+          expect(detail, findsNothing);
+          expect(find.text(reply, findRichText: true), findsOneWidget);
+        } finally {
+          await tester.pumpWidget(const SizedBox());
+          await tester.runAsync(() async => app.dispose());
+        }
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+      }),
+    );
+
     testWidgets('chat history links have separate screen reader actions', (
       tester,
     ) async {
