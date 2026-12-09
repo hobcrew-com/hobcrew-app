@@ -14,6 +14,7 @@ import 'state/app_state.dart';
 import 'state/network_status.dart';
 import 'state/offline_history.dart';
 import 'state/pairing.dart';
+import 'state/push_notifications.dart';
 import 'state/share_inbox.dart';
 import 'ui/avatar_bitmap.dart';
 import 'ui/hobs_screen.dart';
@@ -49,9 +50,20 @@ void main() {
       providers: [
         ChangeNotifierProvider(
           // Notifications carry the Hob's face, drawn off screen.
-          create: (_) => AppState(offlineHistory: OfflineHistory())
-            ..faceBitmap = AvatarBitmaps.of
-            ..init(),
+          create: (_) {
+            late final AppState app;
+            app =
+                AppState(
+                    offlineHistory: OfflineHistory(),
+                    updatePushRegistration: mobilePushRegistration(
+                      onInstallation: (fid) => app.setPushInstallation(fid),
+                      onTap: (data) => app.openPushApproval(data),
+                    ),
+                  )
+                  ..faceBitmap = AvatarBitmaps.of
+                  ..init();
+            return app;
+          },
         ),
         // Shares from other apps wait here for the Hob list (see HobsScreen).
         ChangeNotifierProvider(create: (_) => ShareInbox()..start()),

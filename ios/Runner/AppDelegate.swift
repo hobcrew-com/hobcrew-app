@@ -3,6 +3,7 @@ import Flutter
 import NaturalLanguage
 import UIKit
 import UserNotifications
+import firebase_messaging
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -12,6 +13,8 @@ import UserNotifications
   ) -> Bool {
     // flutter_local_notifications: show banners in the foreground and report taps.
     UNUserNotificationCenter.current().delegate = self as UNUserNotificationCenterDelegate
+    // UIScene registers Flutter plugins after this callback returns.
+    FLTFirebaseMessagingPlugin.configureNotificationCenterDelegate()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 

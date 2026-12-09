@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:ui';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -55,6 +56,7 @@ class AppState extends ChangeNotifier {
     Biometrics? biometrics,
     Notifier? notifier,
     BackgroundTime? backgroundTime,
+    this._updatePushRegistration,
     this._offlineHistory,
   }) : _store = store ?? CredentialsStore(),
        _biometrics = biometrics ?? Biometrics(),
@@ -65,6 +67,17 @@ class AppState extends ChangeNotifier {
   final Biometrics _biometrics;
   final Notifier _notifier;
   final BackgroundTime _backgroundTime;
+  final Future<void> Function(bool enabled)? _updatePushRegistration;
+  Future<void> _pushRegistration = Future.value();
+  bool? _pushRegistered;
+  String? _pushFid;
+  Future<void> _crewPushWork = Future.value();
+  (String, String)? _pendingPush;
+  (HermesHttp, String, String, DateTime)? _crewPushSubscription;
+  static const _managedCrewDomain = String.fromEnvironment(
+    'HOBCREW_MANAGED_CREW_DOMAIN',
+    defaultValue: 'apps.hobcrew.com',
+  );
   final OfflineHistory? _offlineHistory;
 
   String? get _historyAccount {
@@ -339,7 +352,10 @@ class AppState extends ChangeNotifier {
     http.onCookiesChanged = (c) => _store.saveCookies(c, account: account);
     final rpc = HermesRpc(http)..onUnauthorized = _onSessionExpired;
     _statusSub = rpc.statusStream.listen((s) {
-      if (s == ConnectionStatus.connected) unawaited(refreshHobs(silent: true));
+      if (s == ConnectionStatus.connected) {
+        unawaited(refreshHobs(silent: true));
+        _refreshCrewPush();
+      }
       notifyListeners();
     });
     // A room changed: refresh the roster rows (debounced, rounds are chatty).
@@ -359,6 +375,7 @@ class AppState extends ChangeNotifier {
 
   void _enterSignedIn() {
     phase = AuthPhase.signedIn;
+    _refreshCrewPush();
     notifyListeners();
     _rpc!.connect().catchError((_) {});
     unawaited(refreshHobs());
@@ -763,6 +780,7 @@ class AppState extends ChangeNotifier {
     final http = _http;
     if (http != null) {
       try {
+        await _setCrewPush(http, enabled: false);
         await http
             .postJson('/auth/logout', null)
             .timeout(const Duration(seconds: 3));
@@ -797,6 +815,10 @@ class AppState extends ChangeNotifier {
     final http = _http;
     final rpc = _rpc;
     _http = null;
+    if (!_disposed && http != null) {
+      _pendingPush = null;
+      await _setCrewPush(http, enabled: false);
+    }
     _rpc = null;
     http?.onCookiesChanged = null;
     loadingHobs = false;
@@ -2406,6 +2428,13 @@ class AppState extends ChangeNotifier {
 
   void _onAlert(Hob hob, HobAlert alert) {
     if (!notificationsEnabled || _chatVisible(hob.name)) return;
+    final push = _crewPushSubscription;
+    if (!appActive &&
+        alert.kind == AlertKind.approval &&
+        push != null &&
+        identical(push.$1, _http)) {
+      return;
+    }
     unawaited(_showAlert(hob, alert));
   }
 
@@ -2602,6 +2631,7 @@ class AppState extends ChangeNotifier {
       await p.setBool(_notificationsAskedKey, true);
     } catch (_) {}
     final granted = await _notifier.requestPermission();
+    _syncPushRegistration(granted);
     if (notificationsBlocked != !granted) {
       notificationsBlocked = !granted;
       notifyListeners();
@@ -2611,8 +2641,18 @@ class AppState extends ChangeNotifier {
   Future<void> _refreshNotificationPermission() async {
     if (!_permissionAsked) return;
     final ok = await _notifier.permitted();
-    if (ok == null || notificationsBlocked == !ok) return;
+    if (ok != null) {
+      _syncPushRegistration(ok);
+      final http = _http;
+      if (!ok && http != null) unawaited(_setCrewPush(http, enabled: false));
+    }
+    if (ok == null) return;
+    if (notificationsBlocked == !ok) {
+      if (ok) _refreshCrewPush();
+      return;
+    }
     notificationsBlocked = !ok;
+    if (ok) _refreshCrewPush();
     notifyListeners();
   }
 
@@ -2621,6 +2661,11 @@ class AppState extends ChangeNotifier {
   /// tells the user where to fix it.
   Future<void> setNotificationsEnabled(bool value) async {
     notificationsEnabled = value;
+    if (!value) {
+      final http = _http;
+      if (http != null) unawaited(_setCrewPush(http, enabled: false));
+      _syncPushRegistration(false);
+    }
     notifyListeners();
     if (value) {
       // What happened while they were off is not news.
@@ -2637,7 +2682,111 @@ class AppState extends ChangeNotifier {
     if (!value) return;
     _permissionAsked = true;
     final granted = await _notifier.requestPermission();
+    _syncPushRegistration(granted);
     notificationsBlocked = !granted;
+    notifyListeners();
+  }
+
+  void _syncPushRegistration(bool permitted) {
+    final update = _updatePushRegistration;
+    if (update == null || !_permissionAsked) return;
+    final enabled = notificationsEnabled && permitted;
+    _pushRegistration = _pushRegistration.then((_) async {
+      if (_pushRegistered == enabled) return;
+      try {
+        await update(enabled);
+        _pushRegistered = enabled;
+        if (enabled) _refreshCrewPush();
+      } catch (_) {
+        // A failed network operation can be retried on the next resume.
+        _pushRegistered = null;
+        debugPrint('Could not update push notification registration.');
+      }
+    });
+  }
+
+  void setPushInstallation(String fid) {
+    _pushFid = fid;
+    _refreshCrewPush();
+  }
+
+  void _refreshCrewPush() {
+    final http = _http;
+    if (!_disposed &&
+        http != null &&
+        phase == AuthPhase.signedIn &&
+        notificationsEnabled &&
+        _permissionAsked &&
+        !notificationsBlocked) {
+      unawaited(_setCrewPush(http, enabled: true));
+    }
+  }
+
+  Future<void> _setCrewPush(HermesHttp http, {required bool enabled}) {
+    final fid = _pushFid;
+    final host = http.baseUrl.host;
+    if (fid == null ||
+        !host.endsWith('.$_managedCrewDomain') ||
+        http.baseUrl.scheme != 'https') {
+      return Future.value();
+    }
+    final code =
+        languageCode ??
+        Strings.resolve(PlatformDispatcher.instance.locales).languageCode;
+    final language = code == 'cs' ? 'cs' : 'en';
+    _crewPushWork = _crewPushWork.then((_) async {
+      final current = _crewPushSubscription;
+      if (enabled &&
+          current != null &&
+          identical(current.$1, http) &&
+          current.$2 == fid &&
+          current.$3 == language &&
+          DateTime.now().difference(current.$4) < const Duration(hours: 6)) {
+        return;
+      }
+      if (!enabled && identical(current?.$1, http)) {
+        _crewPushSubscription = null;
+      }
+      if (enabled &&
+          (!identical(_http, http) ||
+              !notificationsEnabled ||
+              notificationsBlocked ||
+              phase != AuthPhase.signedIn ||
+              _disposed)) {
+        return;
+      }
+      try {
+        await http.postJson('/api/hobcrew/push/device', {
+          'fid': fid,
+          'enabled': enabled,
+          'language': language,
+        }, timeout: const Duration(seconds: 3));
+        if (enabled && identical(_http, http)) {
+          _crewPushSubscription = (http, fid, language, DateTime.now());
+        }
+      } catch (_) {
+        // Older crews and temporary network outages keep using local alerts.
+      }
+    });
+    return _crewPushWork;
+  }
+
+  static String _pushTag(String value) =>
+      sha256.convert(utf8.encode(value)).toString();
+
+  void openPushApproval(Map<String, dynamic> data) {
+    final crew = data['crew'];
+    final hob = data['hob'];
+    final tag = RegExp(r'^[a-f0-9]{64}$');
+    if (!notificationsEnabled ||
+        data['kind'] != 'hob_approval' ||
+        crew is! String ||
+        !tag.hasMatch(crew) ||
+        hob is! String ||
+        !tag.hasMatch(hob)) {
+      return;
+    }
+    _pendingPush = (crew, hob);
     notifyListeners();
   }
 
@@ -2668,8 +2817,25 @@ class AppState extends ChangeNotifier {
   /// The hob to open for a tapped notification, once it can be shown: the
   /// app is signed in and unlocked and the roster knows the hob. Consumes it.
   Hob? takePendingChat() {
+    if (phase != AuthPhase.signedIn || locked) return null;
+    final push = _pendingPush;
+    final host = _http?.baseUrl.host;
+    if (push != null && host != null) {
+      if (_pushTag(host) != push.$1) {
+        _pendingPush = null;
+      } else {
+        for (final hob in hobs) {
+          if (_pushTag('$host\x00${hob.name}') == push.$2) {
+            _pendingPush = null;
+            pendingChat = null;
+            return hob;
+          }
+        }
+        if (hobs.isNotEmpty && !loadingHobs) _pendingPush = null;
+      }
+    }
     final name = pendingChat;
-    if (name == null || phase != AuthPhase.signedIn || locked) return null;
+    if (name == null) return null;
     final hob = _chats[name]?.hob ?? hobNamed(name);
     if (hob == null) {
       // Not in the roster (yet): wait for it, unless it is gone for good.
@@ -2776,6 +2942,7 @@ class AppState extends ChangeNotifier {
   Future<void> setLanguage(String? code) async {
     if (code == languageCode) return;
     _applyLanguage(code);
+    _refreshCrewPush();
     notifyListeners();
     try {
       final p = await SharedPreferences.getInstance();

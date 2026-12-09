@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "898322128484",
+    "project_id": "hobcrew",
+    "storage_bucket": "hobcrew.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:898322128484:android:bed33c8bfd9ee044470971",
+        "android_client_info": {
+          "package_name": "com.hobcrew.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC7L-ZTctC9qnaTAPJh-k1HpbAAvHFmkhQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
