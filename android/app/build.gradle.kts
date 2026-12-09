@@ -2,6 +2,7 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
+    id("com.google.gms.google-services") apply false
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
@@ -16,6 +17,9 @@ val keystoreProperties = Properties().apply {
 
 // Separate local build for testing beside an installation signed by Google Play.
 val voicePreview = providers.gradleProperty("hobcrewVoicePreview").orNull == "true"
+if (!voicePreview) {
+    apply(plugin = "com.google.gms.google-services")
+}
 
 android {
     namespace = "com.hobcrew.app"

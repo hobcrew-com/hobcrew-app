@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:async';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobs/api/group_models.dart';
@@ -121,6 +123,7 @@ void main() {
   Future<AppState> signedIn({
     bool lock = false,
     Map<String, Object> prefs = const {},
+    Future<void> Function(bool)? updatePushRegistration,
   }) async {
     SharedPreferences.setMockInitialValues({
       'server_url': server.baseUrl.toString(),
@@ -134,6 +137,7 @@ void main() {
       biometrics: FakeBiometrics(),
       notifier: notifier,
       backgroundTime: background,
+      updatePushRegistration: updatePushRegistration,
     );
     await app.init();
     await settle(app);
@@ -424,6 +428,78 @@ void main() {
     final p = await SharedPreferences.getInstance();
     expect(p.getBool('notifications'), isTrue);
     app.dispose();
+  });
+
+  test(
+    'push registration follows the app and OS notification settings',
+    () async {
+      final updates = <bool>[];
+      final app = await signedIn(
+        updatePushRegistration: (enabled) async {
+          updates.add(enabled);
+        },
+      );
+      addTearDown(app.dispose);
+      expect(updates, isEmpty);
+
+      await app.setNotificationsEnabled(true);
+      await waitFor(() => updates.length == 1);
+      expect(updates, [true]);
+
+      notifier.grant = false;
+      app.onAppResumed();
+      await waitFor(() => updates.length == 2);
+      expect(updates, [true, false]);
+
+      notifier.grant = true;
+      app.onAppResumed();
+      await waitFor(() => updates.length == 3);
+      await app.setNotificationsEnabled(false);
+      await waitFor(() => updates.length == 4);
+      expect(updates, [true, false, true, false]);
+    },
+  );
+
+  test('push registration and removal run in order', () async {
+    final registering = Completer<void>();
+    final updates = <bool>[];
+    final app = await signedIn(
+      updatePushRegistration: (enabled) async {
+        updates.add(enabled);
+        if (enabled) await registering.future;
+      },
+    );
+    addTearDown(app.dispose);
+
+    await app.setNotificationsEnabled(true);
+    await waitFor(() => updates.isNotEmpty);
+    await app.setNotificationsEnabled(false);
+    expect(updates, [true]);
+
+    registering.complete();
+    await waitFor(() => updates.length == 2);
+    expect(updates, [true, false]);
+  });
+
+  test('a push only opens a Hob in the active crew after unlock', () async {
+    final app = await signedIn(lock: true);
+    addTearDown(app.dispose);
+    final host = server.baseUrl.host;
+    String tag(String value) => sha256.convert(utf8.encode(value)).toString();
+    Map<String, String> payload(String crewHost) => {
+      'kind': 'hob_approval',
+      'crew': tag(crewHost),
+      'hob': tag('$crewHost\x00cto'),
+    };
+
+    app.openPushApproval(payload(host));
+    expect(app.takePendingChat(), isNull);
+    await app.unlock();
+    expect(app.takePendingChat()?.name, 'cto');
+    expect(app.takePendingChat(), isNull);
+
+    app.openPushApproval(payload('other.apps.hobcrew.com'));
+    expect(app.takePendingChat(), isNull);
   });
 
   test('a tapped notification opens the chat only after unlocking', () async {
