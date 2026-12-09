@@ -28,7 +28,7 @@ case "${1:-}" in
   *) echo "Usage: tool/release_macos.sh [--local]" >&2; exit 1 ;;
 esac
 
-PROFILE=${NOTARY_PROFILE:-hobcrew-notary}
+notary_auth=(--keychain-profile "${NOTARY_PROFILE:-hobcrew-notary}")
 PROVISIONING=${MACOS_PROVISIONING_PROFILE:-$HOME/.config/hobcrew/push/hobcrew-macos-developer-id.provisionprofile}
 PUSH_ENABLED=false
 ENTITLEMENTS=macos/Runner/Release.entitlements
@@ -53,9 +53,12 @@ else
       "see docs/development.md." >&2
     exit 1
   fi
-  if ! xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1; then
-    echo "Notarization credentials '$PROFILE' are missing or rejected," \
-      "see docs/development.md." >&2
+  if [ -n "${ASC_KEY_ID:-}" ] && [ -n "${ASC_ISSUER_ID:-}" ]; then
+    notary_key=${ASC_KEY_PATH:-$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8}
+    notary_auth=(--key "$notary_key" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID")
+  fi
+  if ! xcrun notarytool history "${notary_auth[@]}" >/dev/null 2>&1; then
+    echo "Notarization credentials are missing or rejected. See docs/development.md." >&2
     exit 1
   fi
   SIGN=(--options runtime --timestamp)
@@ -135,13 +138,13 @@ fi
 
 codesign --force --timestamp --sign "$IDENTITY" "$DMG"
 
-RESULT=$(xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" \
+RESULT=$(xcrun notarytool submit "$DMG" "${notary_auth[@]}" \
   --wait --output-format json)
 STATUS=$(printf '%s' "$RESULT" | plutil -extract status raw -o - -)
 if [ "$STATUS" != Accepted ]; then
   ID=$(printf '%s' "$RESULT" | plutil -extract id raw -o - -)
   echo "Notarization ended as $STATUS. Apple's reasons:" >&2
-  echo "  xcrun notarytool log $ID --keychain-profile $PROFILE" >&2
+  echo "  xcrun notarytool log $ID ${notary_auth[*]}" >&2
   exit 1
 fi
 
