@@ -1,6 +1,6 @@
 # HobCrew privacy policy
 
-Last updated: 22 November 2026
+Last updated: 9 December 2026
 
 HobCrew is a chat app for a Hermes Agent server that you run or have
 access to. This policy explains what the app does with your data.
@@ -16,11 +16,25 @@ What you send in a chat (messages, photos, files, links) goes to the Hermes
 server you are signed in to, and that server's operator decides how it is
 stored and used. If you run the server yourself, that is you.
 
+## Push notifications
+
+If you allow notifications on Android or iOS, the app can register its
+installation with Google Firebase Cloud Messaging, which delivers alerts.
+For participating crews, HobCrew associates the installation identifier
+with the connected crew and your notification language. This lets us send
+a generic alert when a Hob needs your approval. The alert does not include
+your conversation or the action to approve. The crew registration expires
+30 days after its last refresh.
+
+You can turn off notifications in the app settings. The app attempts to
+remove the current crew registration and unregister from Firebase when you
+turn notifications off.
+
 ## The demo
 
 *Try the demo* on the sign-in screen runs a stand-in Hermes server inside the
 app, reachable only from the device itself, with sample Hobs and chats. It
-needs no account and sends nothing over the network. What you type or attach
+needs no account. What you type or attach
 in the demo stays in the app's memory and is gone when the app restarts.
 
 Trying the demo adds an account called Demo to your account list, signed in
@@ -43,8 +57,8 @@ stored on the device.
 
 - **Internet**: to reach your Hermes servers, at the address you enter. Use an
   `https://` address so the connection is encrypted.
-- **Notifications**: local notifications when a Hob finishes a reply or waits
-  for you. They are created on the device; no push service is used.
+- **Notifications** help you see when a Hob finishes a reply or waits for
+  you. Participating crews can also send approval alerts through Firebase.
 - **Biometrics**: the optional app lock uses the system's Face ID, Touch ID or
   fingerprint prompt. The app never sees your biometric data.
 - **Photos and files**: only the items you pick or share into the app, and
