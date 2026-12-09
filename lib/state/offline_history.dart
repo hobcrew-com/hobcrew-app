@@ -339,6 +339,7 @@ class OfflineHistory {
     'room_id': r.roomId,
     'name': r.name,
     'latest_seq': r.latestSeq,
+    'authority_epoch': r.authorityEpoch,
     'created_at': _seconds(r.createdAt),
     'updated_at': _seconds(r.updatedAt),
     'members': [

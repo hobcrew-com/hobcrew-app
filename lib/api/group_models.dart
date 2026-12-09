@@ -70,6 +70,7 @@ class GroupRoom {
     required this.members,
     this.latestSeq = 0,
     this.revision,
+    this.authorityEpoch,
     this.createdAt,
     this.updatedAt,
   });
@@ -81,6 +82,7 @@ class GroupRoom {
   /// Sequence number of the newest log event.
   final int latestSeq;
   final int? revision;
+  final int? authorityEpoch;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -97,6 +99,7 @@ class GroupRoom {
           .toList(),
       latestSeq: (j['latest_seq'] as num?)?.toInt() ?? 0,
       revision: (j['revision'] as num?)?.toInt(),
+      authorityEpoch: (j['authority_epoch'] as num?)?.toInt(),
       createdAt: epochToDate(j['created_at']),
       updatedAt: epochToDate(j['updated_at']),
     );
@@ -108,6 +111,7 @@ class GroupRoom {
         name: name ?? this.name,
         members: members,
         revision: revision,
+        authorityEpoch: authorityEpoch,
         latestSeq: latestSeq ?? this.latestSeq,
         createdAt: createdAt,
         updatedAt: updatedAt ?? this.updatedAt,

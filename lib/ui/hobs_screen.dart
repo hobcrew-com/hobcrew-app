@@ -597,24 +597,16 @@ class _HobListState extends State<_HobList> {
     super.dispose();
   }
 
-  static List<(HobFilter, String)> _filters(Strings s) => [
-    (HobFilter.all, s.filterAll),
-    (HobFilter.unread, s.filterUnread),
-    (HobFilter.pinned, s.filterPinned),
-    (HobFilter.active, s.filterActive),
-    (HobFilter.recent, s.filterRecent),
-    (HobFilter.older, s.filterOlder),
-  ];
-
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     final theme = Theme.of(context);
     final s = Strings.of(context);
     final sections = app.sections;
-    final unread =
-        app.hobs.where(app.isUnread).length +
-        app.groups.where(app.isGroupUnread).length;
+    final shortcuts = app.query.trim().isEmpty ? app.hobShortcuts : <Hob>[];
+    final shortcutsHeight = shortcuts.isEmpty
+        ? 0.0
+        : textBarHeight(context, text: 18, rest: 62);
     final cs = theme.colorScheme;
     return Scaffold(
       appBar: AppBar(
@@ -668,7 +660,7 @@ class _HobListState extends State<_HobList> {
         ],
         bottom: PreferredSize(
           preferredSize: Size.fromHeight(
-            _searchHeight(context) + _filterBarHeight(context) + 1,
+            _searchHeight(context) + shortcutsHeight + 1,
           ),
           child: Column(
             children: [
@@ -711,12 +703,28 @@ class _HobListState extends State<_HobList> {
                   ),
                 ),
               ),
-              _FilterBar(
-                filters: _filters(s),
-                selected: app.filter,
-                unread: unread,
-                onSelected: app.setFilter,
-              ),
+              if (shortcuts.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: SizedBox(
+                    key: const ValueKey('hob-shortcuts'),
+                    height: shortcutsHeight,
+                    child: Row(
+                      children: [
+                        for (final hob in shortcuts)
+                          Expanded(
+                            key: ValueKey(hob.name),
+                            child: _HobShortcut(
+                              hob: hob,
+                              unreadCount: app.unreadMessageCount(hob),
+                              selected: widget.selected == hob.name,
+                              onTap: () => widget.onOpen(hob),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
               _ScrollEdge(visible: _scrolled),
             ],
           ),
@@ -741,13 +749,9 @@ class _HobListState extends State<_HobList> {
     );
   }
 
-  /// The search field with its margins, and the chip row: both hold a
-  /// line of text that grows with the system text size.
+  /// The search field and its margins grow with the system text size.
   static double _searchHeight(BuildContext context) =>
       textBarHeight(context, text: 20, rest: 36);
-  static double _filterBarHeight(BuildContext context) =>
-      textBarHeight(context, text: 20, rest: 24);
-
   static final _flatField = OutlineInputBorder(
     borderRadius: BorderRadius.circular(14),
     borderSide: BorderSide.none,
@@ -807,9 +811,8 @@ class _HobListState extends State<_HobList> {
           onPressed: () {
             _search.clear();
             app.setQuery('');
-            app.setFilter(HobFilter.all);
           },
-          child: Text(s.showAllHobs),
+          child: Text(s.clearSearch),
         ),
       );
     }
@@ -898,7 +901,7 @@ class _HobListState extends State<_HobList> {
               preview: app.groupPreview(r),
               lastActive: app.groupLastActive(r),
               selected: r.roomId == widget.selectedGroup,
-              unread: app.isGroupUnread(r),
+              unreadCount: app.groupUnreadMessageCount(r),
               working: app.isGroupWorking(r),
               onTap: () => widget.onOpenGroup(r),
             ),
@@ -910,7 +913,7 @@ class _HobListState extends State<_HobList> {
     hob: b,
     hero: widget.heroes,
     selected: b.name == widget.selected,
-    unread: app.isUnread(b),
+    unreadCount: app.unreadMessageCount(b),
     working: app.isWorking(b),
     onTap: () => widget.onOpen(b),
     onMenu: (at, mouse) => _hobMenu(app, b, at, mouse: mouse),
@@ -1435,7 +1438,7 @@ class _SectionHeaderState extends State<_SectionHeader> {
   }
 }
 
-/// The one mark of something unread: a small lantern dot.
+/// A small lantern dot for closed folders with unread chats.
 class _UnreadMark extends StatelessWidget {
   const _UnreadMark({required this.color});
 
@@ -1449,12 +1452,113 @@ class _UnreadMark extends StatelessWidget {
   );
 }
 
+class _UnreadCountBadge extends StatelessWidget {
+  const _UnreadCountBadge(this.count);
+
+  final int? count;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final count = this.count;
+    return Container(
+      constraints: const BoxConstraints(
+        minWidth: 18,
+        maxWidth: 44,
+        minHeight: 18,
+        maxHeight: 44,
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      decoration: ShapeDecoration(
+        color: cs.tertiaryContainer,
+        shape: StadiumBorder(side: BorderSide(color: cs.surface)),
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          count == null ? '…' : (count > 99 ? '99+' : '$count'),
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: cs.onTertiaryContainer,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HobShortcut extends StatelessWidget {
+  const _HobShortcut({
+    required this.hob,
+    required this.unreadCount,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final Hob hob;
+  final int? unreadCount;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = Strings.of(context);
+    final count = unreadCount;
+    final unread = count != 0;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: [
+        hob.displayName,
+        if (unread) count == null ? s.a11yUnread : s.a11yUnreadMessages(count),
+      ].join(', '),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: ExcludeSemantics(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Stack(
+                  children: [
+                    HobAvatar(hob: hob, size: 44),
+                    if (unread)
+                      PositionedDirectional(
+                        top: 0,
+                        end: 0,
+                        child: _UnreadCountBadge(count),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  hob.displayName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: unread ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _HobRow extends StatefulWidget {
   const _HobRow({
     required this.hob,
     this.hero = false,
     required this.selected,
-    required this.unread,
+    required this.unreadCount,
     required this.working,
     required this.onTap,
     required this.onMenu,
@@ -1465,7 +1569,7 @@ class _HobRow extends StatefulWidget {
   final Hob hob;
   final bool hero;
   final bool selected;
-  final bool unread;
+  final int? unreadCount;
   final bool working;
   final VoidCallback onTap;
 
@@ -1488,7 +1592,8 @@ class _HobRowState extends State<_HobRow> {
   Widget build(BuildContext context) {
     final hob = widget.hob;
     final selected = widget.selected;
-    final unread = widget.unread;
+    final count = widget.unreadCount;
+    final unread = count != 0;
     final working = widget.working;
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
@@ -1593,7 +1698,7 @@ class _HobRowState extends State<_HobRow> {
                           ),
                           if (unread) ...[
                             const SizedBox(width: 8),
-                            _UnreadMark(color: HobsColors.of(context).lantern),
+                            _UnreadCountBadge(count),
                           ],
                         ],
                       ),
@@ -1618,7 +1723,7 @@ class _HobRowState extends State<_HobRow> {
       label: [
         hob.displayName,
         if (hob.pinned) s.a11yPinned,
-        if (unread) s.a11yUnread,
+        if (unread) count == null ? s.a11yUnread : s.a11yUnreadMessages(count),
         if (working) s.working else relativeAge(hob.lastActive),
         preview.isEmpty ? s.noMessagesYet : preview,
       ].where((p) => p.isNotEmpty).join(', '),
@@ -1726,7 +1831,7 @@ class _GroupRow extends StatelessWidget {
     required this.preview,
     required this.lastActive,
     required this.selected,
-    required this.unread,
+    required this.unreadCount,
     required this.working,
     required this.onTap,
   });
@@ -1736,7 +1841,7 @@ class _GroupRow extends StatelessWidget {
   final String? preview;
   final DateTime? lastActive;
   final bool selected;
-  final bool unread;
+  final int? unreadCount;
   final bool working;
   final VoidCallback onTap;
 
@@ -1745,11 +1850,15 @@ class _GroupRow extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final s = Strings.of(context);
+    final count = unreadCount;
+    final unread = count != 0;
+    final name = room.name.isEmpty ? s.groupChats : room.name;
+    final status = working ? s.working : relativeAge(lastActive);
     final line = preview == null
         ? '${s.groupMembers(room.members.length)} · '
               '${hobs.map((b) => b.displayName).join(', ')}'
         : plainPreview(preview!);
-    return Material(
+    final row = Material(
       color: selected
           ? cs.secondaryContainer.withValues(alpha: 0.6)
           : Colors.transparent,
@@ -1769,7 +1878,7 @@ class _GroupRow extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            room.name.isEmpty ? s.groupChats : room.name,
+                            name,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.titleSmall?.copyWith(
                               fontWeight: unread
@@ -1780,7 +1889,7 @@ class _GroupRow extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          working ? s.working : relativeAge(lastActive),
+                          status,
                           style: theme.textTheme.labelSmall?.copyWith(
                             color: working
                                 ? HobsColors.of(context).working
@@ -1806,7 +1915,7 @@ class _GroupRow extends StatelessWidget {
                         ),
                         if (unread) ...[
                           const SizedBox(width: 8),
-                          _UnreadMark(color: HobsColors.of(context).lantern),
+                          _UnreadCountBadge(count),
                         ],
                       ],
                     ),
@@ -1817,6 +1926,20 @@ class _GroupRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+    return Semantics(
+      container: true,
+      button: true,
+      selected: selected,
+      excludeSemantics: true,
+      label: [
+        name,
+        if (unread) count == null ? s.a11yUnread : s.a11yUnreadMessages(count),
+        if (status.isNotEmpty) status,
+        line,
+      ].join(', '),
+      onTap: onTap,
+      child: row,
     );
   }
 }
@@ -1930,73 +2053,6 @@ class _NewButton extends StatelessWidget {
   }
 }
 
-/// Filter pills: flat and quiet, the picked one in moss. The row fades out
-/// at the right edge so it is clear there is more to scroll to.
-class _FilterBar extends StatelessWidget {
-  const _FilterBar({
-    required this.filters,
-    required this.selected,
-    required this.unread,
-    required this.onSelected,
-  });
-
-  final List<(HobFilter, String)> filters;
-  final HobFilter selected;
-  final int unread;
-  final ValueChanged<HobFilter> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    return SizedBox(
-      height: _HobListState._filterBarHeight(context),
-      child: ShaderMask(
-        blendMode: BlendMode.dstIn,
-        shaderCallback: (rect) => LinearGradient(
-          colors: const [Colors.white, Colors.white, Colors.transparent],
-          stops: [0, 1 - 28 / rect.width.clamp(28, double.infinity), 1],
-        ).createShader(rect),
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(16, 2, 28, 10),
-          children: [
-            for (final (f, label) in filters)
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: _filterChip(theme, cs, f, label),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _filterChip(ThemeData theme, ColorScheme cs, HobFilter f, String l) {
-    final on = f == selected;
-    return ChoiceChip(
-      label: f == HobFilter.unread && unread > 0
-          ? _CountLabel(label: l, count: unread)
-          : Text(l),
-      labelStyle: theme.textTheme.labelLarge?.copyWith(
-        color: on ? cs.onPrimary : cs.onSurfaceVariant,
-        fontWeight: on ? FontWeight.w600 : FontWeight.w500,
-      ),
-      selected: on,
-      onSelected: (_) => onSelected(f),
-      side: BorderSide.none,
-      color: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.selected)
-            ? cs.primary
-            : cs.surfaceContainerHigh,
-      ),
-      visualDensity: VisualDensity.compact,
-      labelPadding: const EdgeInsets.symmetric(horizontal: 6),
-      showCheckmark: false,
-    );
-  }
-}
-
 /// Hairline under the bar, shown only while the list is scrolled under it.
 class _ScrollEdge extends StatelessWidget {
   const _ScrollEdge({required this.visible});
@@ -2015,43 +2071,6 @@ class _ScrollEdge extends StatelessWidget {
         thickness: 1,
         color: Theme.of(context).colorScheme.outlineVariant,
       ),
-    );
-  }
-}
-
-/// Filter chip label with the number of waiting hobs next to it.
-class _CountLabel extends StatelessWidget {
-  const _CountLabel({required this.label, required this.count});
-
-  final String label;
-  final int count;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(label),
-        const SizedBox(width: 6),
-        Container(
-          constraints: const BoxConstraints(minWidth: 20),
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-          decoration: ShapeDecoration(
-            shape: const StadiumBorder(),
-            color: cs.tertiaryContainer,
-          ),
-          child: Text(
-            '$count',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: cs.onTertiaryContainer,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

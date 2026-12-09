@@ -287,8 +287,8 @@ supported by Nous Research, the makers of Hermes Agent.
   it used. Approve a command or answer a question right in the chat.
 • Tag other Hobs. Type @ to pull another Hob into the conversation.
 • Group chats. Ask 2 to 6 Hobs at once and read their answers in one thread.
-• Your list, your way. Folders, pins, hidden Hobs, and filters for unread,
-  pinned, active and recent.
+• Your list, your way. Use folders, pin or hide Hobs, and see unread
+  message counts in the list and on the chat shortcuts.
 • Hob profiles. Change a Hob's face, color, title, description, model and
   SOUL.md.
 • Per-chat settings. Switch the model, reasoning level and approval mode
@@ -326,8 +326,8 @@ neschvaluje Nous Research, autoři Hermes Agent.
 • Označte další Hobíky. Napište @ a přizvěte do konverzace dalšího Hobíka.
 • Skupinové chaty. Zeptejte se 2 až 6 Hobíků najednou a čtěte jejich
   odpovědi v jednom vlákně.
-• Seznam podle vás. Složky, připnutí, skrytí Hobíci a filtry nepřečtené,
-  připnuté, aktivní a nedávné.
+• Seznam podle vás. Hobíky můžete řadit do složek, připnout nebo skrýt.
+  Počet nepřečtených zpráv je vidět v seznamu i u zkratek do chatů.
 • Profily Hobíků. Změňte Hobíkovi obličej, barvu, titul, popis, model
   a SOUL.md.
 • Nastavení chatu. Model, úroveň uvažování a režim schvalování přepnete

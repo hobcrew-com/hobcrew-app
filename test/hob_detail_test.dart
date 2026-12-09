@@ -69,7 +69,13 @@ void main() {
           child: const MaterialApp(home: HobsScreen()),
         ),
       );
-      expect(find.byType(HobAvatar), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const PageStorageKey('hob-list')),
+          matching: find.byType(HobAvatar),
+        ),
+        findsOneWidget,
+      );
       expect(find.byTooltip('Upravit profil: CTO'), findsNothing);
     });
 

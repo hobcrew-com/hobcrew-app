@@ -13,6 +13,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'credentials_test.dart' show settle;
 import 'fake_hermes_server.dart';
 
+Finder rosterName(String name) => find.descendant(
+  of: find.byType(Scrollable),
+  matching: find.text(name),
+);
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -96,7 +101,7 @@ void main() {
           child: const MaterialApp(home: HobsScreen()),
         ),
       );
-      expect(find.text('Kapitán'), findsOneWidget);
+      expect(rosterName('Kapitán'), findsOneWidget);
       expect(find.text(description), findsOneWidget);
     });
 
@@ -234,7 +239,7 @@ void main() {
       final app = offline();
       await pump(tester, app, const Size(400, 800));
 
-      await tester.longPress(find.text('CTO'));
+      await tester.longPress(rosterName('CTO'));
       await tester.pumpAndSettle();
       expect(find.byType(BottomSheet), findsNothing);
       expect(find.text('Připnout'), findsOneWidget);
@@ -266,7 +271,7 @@ void main() {
       final app = offline();
       await pump(tester, app, const Size(400, 800));
 
-      await tester.longPress(find.text('Dev'));
+      await tester.longPress(rosterName('Dev'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Smazat'));
       await tester.pumpAndSettle();
@@ -278,7 +283,7 @@ void main() {
       expect(find.text('Smazat Hobíka Dev?'), findsNothing);
       expect(app.hobNamed('dev'), isNotNull);
 
-      await tester.longPress(find.text('Dev'));
+      await tester.longPress(rosterName('Dev'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Smazat'));
       await tester.pumpAndSettle();
@@ -298,7 +303,7 @@ void main() {
       final app = offline();
       await pump(tester, app, const Size(1200, 800));
 
-      await tester.tap(find.text('Dev'), buttons: kSecondaryButton);
+      await tester.tap(rosterName('Dev'), buttons: kSecondaryButton);
       await tester.pumpAndSettle();
       expect(find.byType(BottomSheet), findsNothing);
       expect(find.byType(PopupMenuItem<Object?>), findsNothing);

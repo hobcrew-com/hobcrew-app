@@ -86,18 +86,6 @@ class StringsCs extends Strings {
   @override
   String get pickHob => 'Vyber Hobíka vlevo';
   @override
-  String get filterAll => 'Vše';
-  @override
-  String get filterUnread => 'Nepřečtené';
-  @override
-  String get filterPinned => 'Připnutí';
-  @override
-  String get filterActive => 'Aktivní';
-  @override
-  String get filterRecent => 'Nedávno';
-  @override
-  String get filterOlder => 'Starší';
-  @override
   String get account => 'Účet';
   @override
   String get settings => 'Nastavení';
@@ -249,8 +237,6 @@ class StringsCs extends Strings {
   String get noHobsTitle => 'Zatím tu není žádný Hobík';
   @override
   String get hobsLoadFailed => 'Hobíky se nepodařilo načíst';
-  @override
-  String get showAllHobs => 'Ukázat všechny Hobíky';
   @override
   String get pickHobHint => 'Nového založíš přes + nahoře v seznamu.';
   @override
@@ -517,6 +503,13 @@ class StringsCs extends Strings {
   String get a11yPinned => 'připnutý';
   @override
   String get a11yUnread => 'nepřečteno';
+  @override
+  String a11yUnreadMessages(int count) => switch (count) {
+    > 99 => 'více než 99 nepřečtených zpráv',
+    1 => '1 nepřečtená zpráva',
+    >= 2 && <= 4 => '$count nepřečtené zprávy',
+    _ => '$count nepřečtených zpráv',
+  };
   @override
   String messageFrom(String who) => '$who:';
   @override
