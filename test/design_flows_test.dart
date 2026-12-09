@@ -27,7 +27,7 @@ import 'package:hobs/ui/theme.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'credentials_test.dart' show settle;
+import 'credentials_test.dart' show settle, waitFor;
 import 'fake_hermes_server.dart';
 
 void main() {
@@ -148,6 +148,90 @@ void main() {
     // Drain the pending refresh, including its HTTP fallback.
     await tester.pump(const Duration(minutes: 2));
   });
+
+  testWidgets(
+    'macOS uses the same home tabs and roster actions at both widths',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({'welcomeSeen': true});
+      FlutterSecureStorage.setMockInitialValues({});
+      final overrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() => HttpOverrides.global = overrides);
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final server = FakeHermesServer();
+      addTearDown(server.stop);
+      final app = signedIn();
+      await tester.runAsync(() async {
+        await server.start();
+        await app.login(
+          serverUrl: server.baseUrl.toString(),
+          username: 'u',
+          password: 'p',
+        );
+        await settle(app);
+        await waitFor(() => app.groupsSupported == true);
+      });
+      await pumpList(tester, app);
+      final strings = Strings.current;
+      final nav = find.byType(NavigationBar);
+      expect(nav, findsOneWidget);
+      expect(
+        find.byTooltip(strings.newGroupChat).hitTestable(),
+        findsOneWidget,
+      );
+      expect(find.byTooltip(strings.create), findsNothing);
+      expect(find.byType(AccountBadge).hitTestable(), findsNothing);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const PageStorageKey('hob-folders')),
+          matching: find.text('CTO'),
+        ),
+      );
+      await tester.pump();
+      expect(
+        tester.widget<ChatScreen>(find.byType(ChatScreen)).embedded,
+        isTrue,
+      );
+      expect(app.openHob, 'cto');
+      expect(nav.hitTestable(), findsOneWidget);
+
+      await selectTab(tester, strings.discover);
+      expect(find.byType(TeamCatalogScreen).hitTestable(), findsOneWidget);
+      expect(
+        find.byTooltip(strings.createCustomHob).hitTestable(),
+        findsOneWidget,
+      );
+      expect(app.openHob, isNull);
+      await selectTab(tester, strings.account);
+      expect(find.byType(SettingsScreen).hitTestable(), findsOneWidget);
+      expect(find.byType(AccountBadge).hitTestable(), findsWidgets);
+      await selectTab(tester, strings.hobsTitle);
+      expect(app.openHob, 'cto');
+
+      tester.view.physicalSize = const Size(800, 632);
+      await tester.pumpAndSettle();
+      expect(nav, findsOneWidget);
+      expect(find.byType(ChatScreen), findsNothing);
+      expect(app.openHob, isNull);
+      expect(
+        find.byTooltip(strings.newGroupChat).hitTestable(),
+        findsOneWidget,
+      );
+      expect(find.byTooltip(strings.create), findsNothing);
+      await tester.tap(find.byTooltip(strings.newGroupChat));
+      await tester.pumpAndSettle();
+      expect(find.text(strings.groupPickTitle).hitTestable(), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      app.dispose();
+      await tester.pump(const Duration(minutes: 2));
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.macOS}),
+  );
 
   testWidgets('marking all as read preserves the current search', (
     tester,

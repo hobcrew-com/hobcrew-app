@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -243,6 +244,89 @@ void main() {
   });
 
   testWidgets(
+    'a direct chat shows loading below saved messages until the server replies',
+    (tester) async {
+      final overrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() => HttpOverrides.global = overrides);
+      SharedPreferences.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({});
+      const saved = 'Uložený dotaz';
+      const latest = 'Nová zpráva ze serveru';
+      final hold = Completer<void>();
+      final fixture = (await tester.runAsync(() async {
+        final directory = await Directory.systemTemp.createTemp(
+          'hobs-history-refresh-',
+        );
+        addTearDown(() => directory.delete(recursive: true));
+        final backend = FakeHermesServer()
+          ..holdHistory = hold
+          ..history = [
+            {'role': 'user', 'text': saved},
+            {'role': 'assistant', 'text': latest},
+          ];
+        await backend.start();
+        addTearDown(() async {
+          if (!hold.isCompleted) hold.complete();
+          await backend.dropConnections();
+          await backend.stop();
+        });
+        final history = OfflineHistory(directory: () async => directory);
+        final app = AppState(notifier: FakeNotifier(), offlineHistory: history);
+        addTearDown(app.dispose);
+        await app.login(
+          serverUrl: backend.baseUrl.toString(),
+          username: 'u',
+          password: 'p',
+        );
+        await settle(app);
+        await history.saveChat(app.activeId, 'cto', [
+          ChatMessage(role: ChatRole.user, text: saved),
+        ]);
+        final hob = app.hobNamed('cto')!;
+        final chat = app.chatFor(hob);
+        await waitFor(
+          () =>
+              chat.showingSavedHistory &&
+              backend.resumeParams.any((p) => p['omit_messages'] != true),
+        );
+        return (app: app, hob: hob, chat: chat);
+      }))!;
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: fixture.app,
+          child: MaterialApp(home: ChatScreen(hob: fixture.hob)),
+        ),
+      );
+      final savedMessage = find.text(saved);
+      final loading = find.text(Strings.current.loadingNewMessages);
+      final latestMessage = find.text(latest, findRichText: true);
+      expect(savedMessage.hitTestable(), findsOneWidget);
+      expect(loading.hitTestable(), findsOneWidget);
+      expect(
+        tester.getTopLeft(loading).dy,
+        greaterThan(tester.getBottomLeft(savedMessage).dy),
+      );
+      expect(latestMessage, findsNothing);
+
+      await tester.runAsync(() async {
+        hold.complete();
+        await waitFor(() => fixture.chat.ready && !fixture.chat.loadingHistory);
+      });
+      await tester.pumpAndSettle();
+      expect(savedMessage, findsOneWidget);
+      expect(latestMessage, findsOneWidget);
+      expect(loading, findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.iOS,
+      TargetPlatform.macOS,
+    }),
+  );
+
+  testWidgets(
     'saved chats are readable and group messages are searchable offline',
     (tester) async {
       final overrides = HttpOverrides.current;
@@ -327,6 +411,7 @@ void main() {
 
       await show(ChatScreen(hob: fixture.hob));
       expect(find.text('Uložený dotaz'), findsOneWidget);
+      expect(find.text(Strings.current.loadingNewMessages), findsNothing);
       expect(find.byType(InlineBanner), findsNothing);
       expect(find.byType(EditableText), findsNothing);
 

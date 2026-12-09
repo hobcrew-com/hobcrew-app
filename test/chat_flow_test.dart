@@ -156,7 +156,13 @@ void main() {
       final cto = (await roster(rpc)).first;
       final chat = ChatController(rpc: rpc, hob: cto);
 
-      await chat.start();
+      final hold = server.holdHistory = Completer<void>();
+      final opening = chat.start();
+      await waitFor(() => server.resumed.isNotEmpty);
+      expect(chat.loadingHistory, isTrue);
+      hold.complete();
+      await opening;
+      expect(chat.loadingHistory, isFalse);
       expect(server.resumed, ['botchat-tip']);
       expect(server.createParams, isEmpty);
       expect(chat.phase, ChatPhase.idle);

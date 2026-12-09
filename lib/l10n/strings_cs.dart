@@ -480,6 +480,8 @@ class StringsCs extends Strings {
   @override
   String get openingChat => 'Otevírám chat s Hobíkem…';
   @override
+  String get loadingNewMessages => 'Načítám nové zprávy…';
+  @override
   String workingOn(String? status) =>
       status != null ? 'pracuje · $status' : 'pracuje…';
   @override
