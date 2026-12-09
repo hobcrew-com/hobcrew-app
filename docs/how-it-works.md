@@ -70,8 +70,12 @@ keychain/keystore as before; it is not bound to the biometric.
 
 ## Notifications
 
-The app fires **local** notifications (`flutter_local_notifications`; no push,
-no APNs/FCM, nothing on the server) when:
+For participating crews, push notifications through Firebase cover approval
+requests on Android, iOS and the signed macOS release. A tap opens the
+matching Hob's chat. The notification shows a generic message, with the
+approval details available in the chat.
+
+The connected app also fires **local** notifications when:
 
 - a Hob finishes a reply in its Bot Chat (`message.complete`): the Hob's name
   and a short preview. Not when the reply answers another Hob: for a turn

@@ -42,11 +42,14 @@ and the App content answers are in [google-play.md](google-play.md).
 
 `tool/release_macos.sh` builds the disk image offered for download outside
 the Mac App Store: signed with the Developer ID certificate, notarized by
-Apple and stapled, so it opens without a Gatekeeper warning. It needs two
-things, set up once on the Mac that makes the release:
+Apple and stapled, so it opens without a Gatekeeper warning. The release Mac needs:
 
 - a *Developer ID Application* certificate in the keychain (Xcode > Settings >
   Accounts > Manage Certificates, or developer.apple.com);
+- a Developer ID provisioning profile for `com.hobcrew.app` with production
+  push notifications. Save it at
+  `~/.config/hobcrew/push/hobcrew-macos-developer-id.provisionprofile` or set
+  `MACOS_PROVISIONING_PROFILE` to its path;
 - the notarization credentials under the keychain profile `hobcrew-notary`,
   with an app-specific password from account.apple.com:
 
@@ -56,7 +59,8 @@ xcrun notarytool store-credentials hobcrew-notary --apple-id <apple id> --team-i
 
 The result is `build/hobcrew-macos-<version>-<build>.dmg`. To try the build
 without the certificate, `tool/release_macos.sh --local` signs ad hoc and
-skips notarization; that image only opens on the Mac that built it.
+skips notarization and macOS push registration. Use the signed build to
+test push delivery while the app is closed.
 
 ## App Store (iOS)
 
