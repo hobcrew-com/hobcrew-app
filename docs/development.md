@@ -57,6 +57,10 @@ Apple and stapled, so it opens without a Gatekeeper warning. The release Mac nee
 xcrun notarytool store-credentials hobcrew-notary --apple-id <apple id> --team-id <team id>
 ```
 
+An App Store Connect team key can also authenticate notarization. Export
+`ASC_KEY_ID` and `ASC_ISSUER_ID`, and set `ASC_KEY_PATH` if the private key is
+outside `~/.appstoreconnect/private_keys`.
+
 The result is `build/hobcrew-macos-<version>-<build>.dmg`. To try the build
 without the certificate, `tool/release_macos.sh --local` signs ad hoc and
 skips notarization and macOS push registration. Use the signed build to
