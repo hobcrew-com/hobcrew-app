@@ -34,7 +34,7 @@ class GroupChatController extends ChangeNotifier {
   }) {
     _eventSub = rpc.events.listen(_onEvent);
     _reconnectSub = rpc.onReconnected.listen((_) {
-      _attachmentMethods = null;
+      _groupMethods = null;
       refresh();
     });
     _statusSub = rpc.statusStream.listen((_) => _notify());
@@ -105,11 +105,30 @@ class GroupChatController extends ChangeNotifier {
     GroupAttachmentUploader(attachmentApi),
     maxFileBytes: maxGroupAttachmentBytes,
   );
-  Set<String>? _attachmentMethods;
+  Set<String>? _groupMethods;
   bool get canUploadAttachments =>
-      _attachmentMethods?.contains(groupAttachmentUpload) ?? false;
+      _groupMethods?.contains(groupAttachmentUpload) ?? false;
   bool get canDownloadAttachments =>
-      _attachmentMethods?.contains(groupAttachmentDownload) ?? false;
+      _groupMethods?.contains(groupAttachmentDownload) ?? false;
+
+  static const membershipUpdateMethod = 'groups.members.update';
+
+  bool get supportsMembershipUpdates =>
+      _groupMethods?.contains(membershipUpdateMethod) == true;
+
+  bool get canAddMember =>
+      supportsMembershipUpdates &&
+      _room.revision != null &&
+      _room.members.length < 6 &&
+      connection == ConnectionStatus.connected &&
+      !loading &&
+      !showingSavedHistory &&
+      !disbanded &&
+      !busy &&
+      !acting &&
+      pendingText == null &&
+      driver?.blocked != true &&
+      driver?.actions.isNotEmpty != true;
 
   /// True while a send, stop or another action is in flight.
   bool acting = false;
@@ -173,8 +192,8 @@ class GroupChatController extends ChangeNotifier {
     try {
       await rpc.connect();
       final res = await rpc.request('groups.state', _params());
-      if (!_disposed && _attachmentMethods == null) {
-        await _loadAttachmentMethods();
+      if (!_disposed && _groupMethods == null) {
+        await _loadGroupMethods();
       }
       if (_disposed || res is! Map) return;
       final room = res['room'];
@@ -187,11 +206,16 @@ class GroupChatController extends ChangeNotifier {
         return;
       }
       final parsed = GroupRoom.fromJson(room);
-      if (parsed != null) _room = parsed;
-      driver = GroupDriver.fromJson(res['driver_status']);
       final epoch = room is Map
           ? (room['authority_epoch'] as num?)?.toInt()
           : null;
+      if (parsed != null &&
+          (epoch != _epoch ||
+              parsed.revision == null ||
+              parsed.revision! >= (_room.revision ?? 0))) {
+        _room = parsed;
+        driver = GroupDriver.fromJson(res['driver_status']);
+      }
       // A new authority epoch, or a log shorter than ours, starts over.
       if (epoch != _epoch || _room.latestSeq < lastSeq) {
         log.clear();
@@ -236,17 +260,17 @@ class GroupChatController extends ChangeNotifier {
     }
   }
 
-  Future<void> _loadAttachmentMethods() async {
+  Future<void> _loadGroupMethods() async {
     try {
       final result = await rpc.requestWith('groups.capabilities', {
         'profile': profile,
       }, timeout: const Duration(seconds: 5));
       final methods = result is Map ? result['methods'] : null;
-      _attachmentMethods = methods is List
+      _groupMethods = methods is List
           ? methods.whereType<String>().toSet()
           : {};
     } on RpcException catch (e) {
-      if (e.local == null) _attachmentMethods = {};
+      if (e.local == null) _groupMethods = {};
     }
   }
 
@@ -518,6 +542,64 @@ class GroupChatController extends ChangeNotifier {
         }),
       ),
     );
+  }
+
+  Future<void> addMember(String profileName) async {
+    final s = Strings.current;
+    if (_room.members.any(
+      (member) =>
+          member.profile == profileName && member.target?['kind'] != 'peer',
+    )) {
+      return;
+    }
+    if (_disposed || !canAddMember) {
+      throw StateError(s.groupAddMemberUnavailable);
+    }
+
+    final current = _room;
+    final seat = GroupMember.localSeat(profileName);
+    if (current.members.any((member) => member.memberId == profileName)) {
+      seat['member_id'] = uuidV4();
+    }
+    final handles = current.members
+        .map((member) => member.handle.toLowerCase())
+        .toSet();
+    for (var suffix = 2; handles.contains(seat['handle']); suffix++) {
+      seat['handle'] = '$profileName-$suffix'.toLowerCase();
+    }
+
+    acting = true;
+    _notify();
+    try {
+      final result = await rpc.request(
+        membershipUpdateMethod,
+        _params({
+          'event_id': uuidV4(),
+          'expected_revision': current.revision!,
+          'members': [
+            ...current.members.map((member) => member.toSeat()),
+            seat,
+          ],
+        }),
+      );
+      if (_disposed) return;
+      final updated = result is Map ? GroupRoom.fromJson(result['room']) : null;
+      if (updated == null ||
+          updated.roomId != roomId ||
+          !updated.members.any(
+            (member) => member.memberId == seat['member_id'],
+          )) {
+        throw StateError(s.groupAddMemberUnconfirmed);
+      }
+      if ((updated.revision ?? 0) >= (_room.revision ?? 0)) _room = updated;
+      onChanged?.call(this);
+    } finally {
+      if (!_disposed) {
+        acting = false;
+        _notify();
+        await refresh();
+      }
+    }
   }
 
   Future<void> rename(String name) async {

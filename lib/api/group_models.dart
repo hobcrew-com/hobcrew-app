@@ -15,6 +15,7 @@ class GroupMember {
     required this.handle,
     required this.profile,
     this.displayName = '',
+    this.target,
   });
 
   final String memberId;
@@ -25,6 +26,7 @@ class GroupMember {
   /// The Hob's profile name.
   final String profile;
   final String displayName;
+  final Map<String, dynamic>? target;
 
   static GroupMember? fromJson(Object? j) {
     if (j is! Map) return null;
@@ -36,8 +38,20 @@ class GroupMember {
       handle: j['handle']?.toString() ?? id,
       profile: profile.isEmpty ? id : profile,
       displayName: j['display_name']?.toString().trim() ?? '',
+      target: j['target'] is Map
+          ? Map<String, dynamic>.from(j['target'] as Map)
+          : null,
     );
   }
+
+  /// Keep the existing identity and route when replacing the room's roster.
+  Map<String, dynamic> toSeat() => {
+    'member_id': memberId,
+    'profile': profile,
+    'handle': handle,
+    if (displayName.isNotEmpty) 'display_name': displayName,
+    'target': target ?? {'kind': 'local', 'profile': profile},
+  };
 
   /// The seat as `groups.create` takes it: a Hob of this gateway.
   static Map<String, dynamic> localSeat(String profile) => {
@@ -55,6 +69,7 @@ class GroupRoom {
     required this.name,
     required this.members,
     this.latestSeq = 0,
+    this.revision,
     this.createdAt,
     this.updatedAt,
   });
@@ -65,6 +80,7 @@ class GroupRoom {
 
   /// Sequence number of the newest log event.
   final int latestSeq;
+  final int? revision;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -80,6 +96,7 @@ class GroupRoom {
           .nonNulls
           .toList(),
       latestSeq: (j['latest_seq'] as num?)?.toInt() ?? 0,
+      revision: (j['revision'] as num?)?.toInt(),
       createdAt: epochToDate(j['created_at']),
       updatedAt: epochToDate(j['updated_at']),
     );
@@ -90,6 +107,7 @@ class GroupRoom {
         roomId: roomId,
         name: name ?? this.name,
         members: members,
+        revision: revision,
         latestSeq: latestSeq ?? this.latestSeq,
         createdAt: createdAt,
         updatedAt: updatedAt ?? this.updatedAt,

@@ -27,6 +27,7 @@ import 'package:hobs/ui/theme.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'credentials_test.dart' show settle;
 import 'fake_hermes_server.dart';
 
 void main() {
@@ -43,6 +44,16 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> selectTab(WidgetTester tester, String title) async {
+    await tester.tap(find.widgetWithText(NavigationDestination, title));
+    await tester.pumpAndSettle();
+  }
+
+  Finder rosterName(String name) => find.descendant(
+    of: find.byKey(const PageStorageKey('hob-list')),
+    matching: find.text(name),
+  );
+
   AppState signedIn() => AppState()
     ..teamCatalog = TeamCatalogClient(
       fetch: (_) async => '{"schema":1,"hobs":[]}',
@@ -54,7 +65,94 @@ void main() {
       Hob(name: 'dev', displayName: 'Dev'),
     ];
 
-  testWidgets('marking all as read selects All and shows read chats', (
+  testWidgets('mobile tabs and a chat preserve the roster search and scroll', (
+    tester,
+  ) async {
+    HttpOverrides.global = null;
+    SharedPreferences.setMockInitialValues({'welcomeSeen': true});
+    FlutterSecureStorage.setMockInitialValues({});
+    tester.view.physicalSize = const Size(393, 852);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final server = FakeHermesServer();
+    final app = signedIn();
+    addTearDown(server.stop);
+    server.roster.clear();
+    server.roster.addAll([
+      for (var i = 0; i < 30; i++)
+        {
+          'name': 'tester-$i',
+          'ui_meta': {
+            'hermes-bots': {'title': 'Tester $i', 'pinned': true},
+          },
+        },
+    ]);
+    await tester.runAsync(() async {
+      await server.start();
+      await app.login(
+        serverUrl: server.baseUrl.toString(),
+        username: 'u',
+        password: 'p',
+      );
+      await settle(app);
+    });
+    await pumpList(tester, app);
+
+    final nav = find.byType(NavigationBar);
+    Finder tab(String title) =>
+        find.descendant(of: nav, matching: find.text(title));
+    final search = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField && widget.decoration?.hintText == 'Hledat Hobíky',
+    );
+    final filter = find.widgetWithText(ChoiceChip, 'Připnutí');
+    final list = find.byKey(const PageStorageKey('hob-list'));
+    final scroll = find.descendant(of: list, matching: find.byType(Scrollable));
+    double offset() => tester.state<ScrollableState>(scroll).position.pixels;
+
+    await tester.enterText(search, 'Tester');
+    await tester.tap(filter);
+    await tester.pumpAndSettle();
+    await tester.drag(list, const Offset(0, -430));
+    await tester.pumpAndSettle();
+    final before = offset();
+    expect(before, greaterThan(0));
+
+    await tester.tap(tab('Objevit'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TeamCatalogScreen), findsOneWidget);
+    expect(tester.widget<NavigationBar>(nav).selectedIndex, 1);
+    await tester.tap(tab('Účet'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsScreen), findsOneWidget);
+    expect(tester.widget<NavigationBar>(nav).selectedIndex, 2);
+    await tester.tap(tab('Hobíci'));
+    await tester.pumpAndSettle();
+    expect(offset(), before);
+
+    await tester.tap(
+      find.textContaining(RegExp(r'^Tester \d+$')).hitTestable().first,
+    );
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(app.openHob, startsWith('tester-'));
+    expect(find.byType(ChatScreen), findsOneWidget);
+    expect(nav, findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(nav, findsOneWidget);
+    expect(tester.widget<TextField>(search).controller!.text, 'Tester');
+    expect(tester.widget<ChoiceChip>(filter).selected, isTrue);
+    expect(offset(), before);
+
+    await tester.pumpWidget(const SizedBox());
+    app.dispose();
+    // Drain the pending refresh, including its HTTP fallback.
+    await tester.pump(const Duration(minutes: 2));
+  });
+
+  testWidgets('marking all as read preserves the current search', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({'welcomeSeen': true});
@@ -73,24 +171,29 @@ void main() {
     addTearDown(app.dispose);
     await pumpList(tester, app);
 
-    final unread = find.widgetWithText(ChoiceChip, 'Nepřečtené');
-    final all = find.widgetWithText(ChoiceChip, 'Vše');
-    await tester.tap(unread);
+    final search = find.byType(TextField);
+    await tester.enterText(search, 'CTO');
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Nepřečtené'));
     await tester.pumpAndSettle();
-    expect(tester.widget<ChoiceChip>(unread).selected, isTrue);
-    expect(find.text('CTO'), findsOneWidget);
-    expect(find.text('Pošta'), findsNothing);
+    expect(rosterName('CTO'), findsOneWidget);
+    expect(rosterName('Pošta'), findsNothing);
 
+    await selectTab(tester, 'Účet');
     await tester.tap(find.byType(AccountBadge));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Označit vše jako přečtené'));
+    expect(find.text('Označit vše jako přečtené'), findsNothing);
+    await tester.tapAt(const Offset(10, 300));
+    await tester.pumpAndSettle();
+    await selectTab(tester, 'Hobíci');
+    await tester.tap(find.byTooltip('Označit vše jako přečtené'));
     await tester.pumpAndSettle();
 
-    expect(tester.widget<ChoiceChip>(all).selected, isTrue);
-    expect(tester.widget<ChoiceChip>(unread).selected, isFalse);
+    expect(tester.widget<TextField>(search).controller!.text, 'CTO');
+    expect(app.filter, HobFilter.all);
     expect(app.hasUnread, isFalse);
-    expect(find.text('CTO'), findsOneWidget);
-    expect(find.text('Pošta'), findsOneWidget);
+    expect(find.byTooltip('Označit vše jako přečtené'), findsNothing);
+    expect(rosterName('CTO'), findsOneWidget);
+    expect(rosterName('Pošta'), findsNothing);
   });
 
   testWidgets('the welcome shows once per device', (tester) async {
@@ -132,10 +235,8 @@ void main() {
   testWidgets('a new group is picked from faces, two at least', (tester) async {
     SharedPreferences.setMockInitialValues({'welcomeSeen': true});
     await pumpList(tester, signedIn()..groupsSupported = true);
-    await tester.tap(find.byTooltip('Vytvořit'));
-    await tester.pumpAndSettle();
-    expect(find.text('Marketplace'), findsNothing);
-    await tester.tap(find.text('Nový skupinový chat'));
+    expect(find.byTooltip('Vytvořit'), findsNothing);
+    await tester.tap(find.byTooltip('Nový skupinový chat'));
     await tester.pumpAndSettle();
 
     FilledButton create() =>
@@ -193,6 +294,9 @@ void main() {
     SharedPreferences.setMockInitialValues({'welcomeSeen': true});
     await pumpList(tester, signedIn());
     final cs = Theme.of(tester.element(find.byType(HobsScreen))).colorScheme;
+    expect(find.text('Odpojeno'), findsOneWidget);
+    expect(find.byType(AccountBadge), findsNothing);
+    await selectTab(tester, 'Účet');
     expect(dotColor(tester), cs.error);
     expect(
       find.byWidgetPredicate(
@@ -232,13 +336,23 @@ void main() {
       ),
     );
     await tester.pump();
+    expect(find.text('Připojeno · Žlutá ponorka'), findsOneWidget);
+    expect(find.byTooltip('Vytvořit'), findsNothing);
+    expect(find.byType(AccountBadge), findsNothing);
+    await selectTab(tester, 'Účet');
     expect(dotColor(tester), HobsColors.light.working);
     final accountButton = find.byTooltip('Účet: Žlutá ponorka, Připojeno');
     expect(accountButton, findsOneWidget);
     await tester.tap(accountButton);
     await tester.pumpAndSettle();
-    expect(find.text('Žlutá ponorka'), findsOneWidget);
-    expect(find.text('u · ${server.baseUrl.host}'), findsOneWidget);
+    expect(
+      find.widgetWithText(PopupMenuItem<String>, 'Žlutá ponorka'),
+      findsOneWidget,
+    );
+    expect(
+      find.widgetWithText(PopupMenuItem<String>, 'u · ${server.baseUrl.host}'),
+      findsOneWidget,
+    );
     await tester.runAsync(() async {
       app.dispose();
       await server.stop();

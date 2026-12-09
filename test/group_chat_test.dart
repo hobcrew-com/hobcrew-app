@@ -216,6 +216,220 @@ void main() {
       expect(server.rooms, isEmpty);
     });
 
+    testWidgets(
+      'the roster creates a group even when searching hides the list',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({'welcomeSeen': true});
+        const s = StringsCs();
+        await tester.pumpWidget(
+          ChangeNotifierProvider.value(
+            value: app,
+            child: const MaterialApp(home: HobsScreen()),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(NavigationBar), findsOneWidget);
+        await tester.enterText(find.byType(TextField), 'unmatched search');
+        await tester.pumpAndSettle();
+        expect(find.text(s.noMatches), findsOneWidget);
+        await tester.tap(find.byTooltip(s.newGroupChat));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('pick-cto')));
+        await tester.tap(find.byKey(const ValueKey('pick-posta')));
+        await tester.pumpAndSettle();
+        await tester.runAsync(() async {
+          await tester.tap(find.widgetWithText(FilledButton, s.create));
+          await waitFor(() => app.groups.isNotEmpty);
+        });
+        await tester.pumpAndSettle();
+
+        final members = lastCall('groups.create')['members'] as List;
+        expect(members.map((member) => member['profile']), ['cto', 'posta']);
+        expect(app.openGroup, app.groups.single.roomId);
+        expect(find.byKey(const ValueKey('group-input')), findsOneWidget);
+        final roomId = app.groups.single.roomId;
+        expect(find.byType(NavigationBar), findsNothing);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(find.byType(NavigationBar), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        app.forgetGroup(roomId);
+      },
+    );
+
+    testWidgets('adds a Hob to the same group and keeps its history', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({'welcomeSeen': true});
+      server.groupMembershipUpdatesEnabled = true;
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const s = StringsCs();
+      late GroupRoom room;
+      late GroupChatController chat;
+      const history = 'Plán z původního chatu';
+      await tester.runAsync(() async {
+        room = await app.createGroup([
+          app.hobNamed('cto')!,
+          app.hobNamed('posta')!,
+        ]);
+        chat = app.groupChatFor(room);
+        await waitFor(() => !chat.loading);
+        await chat.send(history);
+        await waitFor(
+          () => chat.log.any((event) => event.text == history) && !chat.busy,
+        );
+      });
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: app,
+          child: const MaterialApp(home: HobsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(room.name));
+      await tester.pumpAndSettle();
+      expect(find.text(history), findsOneWidget);
+      await tester.tap(find.byTooltip(s.groupOptions));
+      await tester.pumpAndSettle();
+      expect(find.text(s.newGroupFromChat), findsOneWidget);
+      await tester.tap(find.text(s.groupAddMember));
+      await tester.pumpAndSettle();
+      expect(find.text('@cto'), findsNothing);
+      expect(find.text('@posta'), findsNothing);
+      final candidate = app.hobs.firstWhere(
+        (hob) => room.members.every((member) => member.profile != hob.name),
+      );
+      await tester.tap(find.text('@${candidate.name}'));
+      await tester.pumpAndSettle();
+      expect(find.text(s.groupAddMemberHistory), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, s.groupAddMember));
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 80 && chat.acting; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pump(const Duration(milliseconds: 30));
+      }
+      await tester.pumpAndSettle();
+      expect(chat.acting, isFalse);
+
+      final update = lastCall('groups.members.update');
+      expect(update['room_id'], room.roomId);
+      expect(update['expected_revision'], room.revision);
+      expect(update['event_id'], isNotEmpty);
+      expect(
+        (update['members'] as List).take(2),
+        room.members.map((member) => member.toSeat()),
+      );
+      expect(chat.room.members.last.profile, candidate.name);
+      expect(app.groups.single.roomId, room.roomId);
+      expect(app.groups.single.members.length, 3);
+      expect(find.text(history), findsOneWidget);
+      expect(app.openGroup, room.roomId);
+      await tester.pumpWidget(const SizedBox());
+      app.forgetGroup(room.roomId);
+      await tester.pump(const Duration(minutes: 2));
+    });
+
+    test(
+      'a stale revision refreshes the group without overwriting its roster',
+      () async {
+        server.groupMembershipUpdatesEnabled = true;
+        final room = await app.createGroup([
+          app.hobNamed('cto')!,
+          app.hobNamed('posta')!,
+        ]);
+        final chat = app.groupChatFor(room);
+        await waitFor(() => !chat.loading);
+        final candidate = app.hobs.firstWhere(
+          (hob) => room.members.every((member) => member.profile != hob.name),
+        );
+        server.rooms[room.roomId]!['revision'] = 1;
+
+        await expectLater(
+          chat.addMember(candidate.name),
+          throwsA(isA<RpcException>()),
+        );
+
+        expect(chat.room.revision, 1);
+        expect(chat.room.members.map((member) => member.profile), [
+          'cto',
+          'posta',
+        ]);
+        expect(server.rooms.keys, [room.roomId]);
+      },
+    );
+
+    testWidgets('a new group starts with the original chat members', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({'welcomeSeen': true});
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const s = StringsCs();
+      late GroupRoom original;
+      await tester.runAsync(() async {
+        original = await app.createGroup([
+          app.hobNamed('cto')!,
+          app.hobNamed('posta')!,
+        ]);
+      });
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: app,
+          child: const MaterialApp(home: HobsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(original.name));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip(s.groupOptions));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(s.newGroupFromChat));
+      await tester.pumpAndSettle();
+
+      expect(find.text(s.newGroupFromChatHint), findsOneWidget);
+      expect(find.text(s.groupPickCount(2, 6)), findsOneWidget);
+      final additional = app.hobs.firstWhere(
+        (hob) =>
+            app.seatableProfiles!.contains(hob.name) &&
+            !original.members.any((member) => member.profile == hob.name),
+      );
+      final pick = find.byKey(ValueKey('pick-${additional.name}'));
+      await tester.ensureVisible(pick);
+      await tester.tap(pick);
+      await tester.pumpAndSettle();
+
+      await tester.runAsync(() async {
+        await tester.tap(find.widgetWithText(FilledButton, s.create));
+        await waitFor(() => app.groups.length == 2);
+      });
+      await tester.pumpAndSettle();
+
+      final created = app.groups.singleWhere(
+        (room) => room.roomId != original.roomId,
+      );
+      expect(created.members.map((member) => member.profile), [
+        'cto',
+        'posta',
+        additional.name,
+      ]);
+      expect(app.groupById(original.roomId)!.members.length, 2);
+      expect(app.openGroup, created.roomId);
+      expect(find.byType(NavigationBar), findsNothing);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(NavigationBar), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      app.forgetGroup(original.roomId);
+      app.forgetGroup(created.roomId);
+      await tester.pump(const Duration(minutes: 2));
+    });
+
     test('gateway preserves URLs in group messages', () async {
       const url = 'https://example.org/a%20b?next=%2Fdocs&lang=cs#intro';
       const question = 'Podívej se na ($url).';
@@ -765,12 +979,8 @@ void main() {
       expect(find.text(s.groupChats), findsOneWidget);
       expect(find.text('Porada'), findsOneWidget);
       expect(find.text('2 Hobíci · CTO, Pošta'), findsOneWidget);
-      await tester.tap(find.byTooltip(s.create));
-      await tester.pumpAndSettle();
-      expect(find.text(s.newHob), findsOneWidget);
-      expect(find.text(s.newGroupChat), findsOneWidget);
-      await tester.tapAt(Offset.zero);
-      await tester.pumpAndSettle();
+      expect(find.byTooltip(s.create), findsNothing);
+      expect(find.byTooltip(s.newGroupChat).hitTestable(), findsOneWidget);
 
       app.setQuery('nic');
       await tester.pump();

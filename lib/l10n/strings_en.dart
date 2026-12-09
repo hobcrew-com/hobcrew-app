@@ -82,6 +82,9 @@ class StringsEn extends Strings {
   // --- hob list ------------------------------------------------------------
   @override
   String get hobsTitle => 'Hobs';
+
+  @override
+  String get discover => 'Discover';
   @override
   String get pickHob => 'Pick a Hob on the left';
   @override
@@ -892,6 +895,32 @@ class StringsEn extends Strings {
   String get groupEmpty => 'Write the first message; every Hob answers.';
   @override
   String get groupOptions => 'Group options';
+
+  @override
+  String get groupAddMember => 'Add Hob';
+  @override
+  String get groupAddMemberUnavailable => 'Can’t add a Hob right now';
+  @override
+  String get groupAddMemberUnconfirmed =>
+      'The server didn’t confirm the addition. Check the group members.';
+  @override
+  String get groupAddMemberFailed =>
+      'Couldn’t add the Hob. Check the group members and try again.';
+  @override
+  String get groupAddMemberEmpty =>
+      'All available Hobs are already in this group.';
+  @override
+  String groupAddMemberTitle(String name) => 'Add $name to this group?';
+  @override
+  String get groupAddMemberHistory =>
+      'Your history stays in this chat. The new Hob may receive recent messages as context.';
+  @override
+  String groupMemberAdded(String name) => '$name joined the group';
+  @override
+  String get newGroupFromChat => 'New group from this chat';
+  @override
+  String get newGroupFromChatHint =>
+      'Choose Hobs for the new chat. Existing messages stay in the original chat.';
   @override
   String get renameGroup => 'Rename';
   @override

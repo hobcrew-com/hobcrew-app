@@ -12,18 +12,28 @@ import 'sheets.dart';
 /// Picks two to six Hobs and seats them in a new group chat: a full-screen
 /// sheet on phones, a large dialog on wide windows. Returns the new room,
 /// or null when the user backed out.
-/// [withHob] starts the pick with that Hob.
-Future<GroupRoom?> showNewGroupDialog(BuildContext context, {Hob? withHob}) =>
-    showScreenSheet<GroupRoom>(
-      context,
-      kind: SheetKind.fullscreen,
-      builder: (_) => _NewGroupDialog(withHob: withHob),
-    );
+/// [initialProfiles] starts with the eligible members already selected.
+Future<GroupRoom?> showNewGroupDialog(
+  BuildContext context, {
+  List<String> initialProfiles = const [],
+  bool fromExistingChat = false,
+}) => showScreenSheet<GroupRoom>(
+  context,
+  kind: SheetKind.fullscreen,
+  builder: (_) => _NewGroupDialog(
+    initialProfiles: initialProfiles,
+    fromExistingChat: fromExistingChat,
+  ),
+);
 
 class _NewGroupDialog extends StatefulWidget {
-  const _NewGroupDialog({this.withHob});
+  const _NewGroupDialog({
+    required this.initialProfiles,
+    required this.fromExistingChat,
+  });
 
-  final Hob? withHob;
+  final List<String> initialProfiles;
+  final bool fromExistingChat;
 
   @override
   State<_NewGroupDialog> createState() => _NewGroupDialogState();
@@ -33,15 +43,26 @@ class _NewGroupDialogState extends State<_NewGroupDialog> {
   static const _min = 2;
   static const _max = 6;
 
-  late final _picked = <String>[?widget.withHob?.name];
-  late final _name = TextEditingController(
-    text: widget.withHob == null
-        ? ''
-        : context.read<AppState>().groupNameFor([widget.withHob!]),
-  );
+  late final List<String> _picked;
+  late final TextEditingController _name;
   bool _nameEdited = false;
   bool _creating = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final app = context.read<AppState>();
+    final eligible = _candidates(app).map((hob) => hob.name).toSet();
+    _picked = widget.initialProfiles
+        .toSet()
+        .where(eligible.contains)
+        .take(_max)
+        .toList();
+    _name = TextEditingController(
+      text: _picked.isEmpty ? '' : app.groupNameFor(_members(app)),
+    );
+  }
 
   @override
   void dispose() {
@@ -52,7 +73,12 @@ class _NewGroupDialogState extends State<_NewGroupDialog> {
   List<Hob> _candidates(AppState app) {
     final seatable = app.seatableProfiles;
     return [
-      for (final b in app.hobs)
+      for (final b in [
+        ...app.hobs,
+        ...app.hiddenHobs.where(
+          (hob) => widget.initialProfiles.contains(hob.name),
+        ),
+      ])
         if (seatable == null || seatable.contains(b.name)) b,
     ]..sort(
       (a, b) =>
@@ -99,7 +125,7 @@ class _NewGroupDialogState extends State<_NewGroupDialog> {
     final cs = theme.colorScheme;
     final hobs = _candidates(app);
     final members = _members(app);
-    final canCreate = !_creating && _picked.length >= _min;
+    final canCreate = !_creating && members.length >= _min;
     final full = _picked.length >= _max;
     return Scaffold(
       appBar: AppBar(
@@ -129,6 +155,11 @@ class _NewGroupDialogState extends State<_NewGroupDialog> {
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                 sliver: SliverList.list(
                   children: [
+                    if (widget.fromExistingChat)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Text(s.newGroupFromChatHint),
+                      ),
                     // The table so far: who sits at it, and its name.
                     Container(
                       padding: const EdgeInsets.all(16),

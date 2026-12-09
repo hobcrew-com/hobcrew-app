@@ -26,6 +26,7 @@ import 'sheets.dart';
 import 'format.dart';
 import 'hob_avatar.dart';
 import 'message_links.dart';
+import 'new_group_sheet.dart' show showNewGroupDialog;
 import 'offline_bar.dart';
 import 'theme.dart';
 
@@ -37,6 +38,7 @@ class GroupChatScreen extends StatelessWidget {
     required this.room,
     this.embedded = false,
     this.onClosed,
+    this.onGroupCreated,
   });
 
   final GroupRoom room;
@@ -46,22 +48,32 @@ class GroupChatScreen extends StatelessWidget {
 
   /// Called after the group was disbanded from here.
   final VoidCallback? onClosed;
+  final ValueChanged<GroupRoom>? onGroupCreated;
 
   @override
   Widget build(BuildContext context) {
     final controller = context.read<AppState>().groupChatFor(room);
     return ChangeNotifierProvider.value(
       value: controller,
-      child: _GroupChatView(embedded: embedded, onClosed: onClosed),
+      child: _GroupChatView(
+        embedded: embedded,
+        onClosed: onClosed,
+        onGroupCreated: onGroupCreated,
+      ),
     );
   }
 }
 
 class _GroupChatView extends StatefulWidget {
-  const _GroupChatView({required this.embedded, this.onClosed});
+  const _GroupChatView({
+    required this.embedded,
+    this.onClosed,
+    this.onGroupCreated,
+  });
 
   final bool embedded;
   final VoidCallback? onClosed;
+  final ValueChanged<GroupRoom>? onGroupCreated;
 
   @override
   State<_GroupChatView> createState() => _GroupChatViewState();
@@ -201,6 +213,90 @@ class _GroupChatViewState extends State<_GroupChatView>
     }
     _input.selection = TextSelection.collapsed(offset: _input.text.length);
     _focus.requestFocus();
+  }
+
+  Future<void> _addMember(GroupChatController chat) async {
+    final s = Strings.of(context);
+    final app = context.read<AppState>();
+    final account = app.activeId;
+    final seatedProfiles = {
+      for (final m in chat.room.members)
+        if (m.target?['kind'] != 'peer') m.profile,
+    };
+    final eligible = app.seatableProfiles;
+    final candidates =
+        app.hobs
+            .where(
+              (hob) =>
+                  !seatedProfiles.contains(hob.name) &&
+                  (eligible == null || eligible.contains(hob.name)),
+            )
+            .toList()
+          ..sort(
+            (a, b) => a.displayName.toLowerCase().compareTo(
+              b.displayName.toLowerCase(),
+            ),
+          );
+    final hob = await showScreenSheet<Hob>(
+      context,
+      kind: SheetKind.fullscreen,
+      builder: (context) => Scaffold(
+        appBar: AppBar(
+          leading: const CloseButton(),
+          title: Text(s.groupAddMember),
+        ),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          children: [
+            if (candidates.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(s.groupAddMemberEmpty),
+              ),
+            for (final hob in candidates)
+              ListTile(
+                leading: HobAvatar(hob: hob, size: 36),
+                title: Text(hob.displayName),
+                subtitle: Text('@${hob.name}'),
+                onTap: () => Navigator.pop(context, hob),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || hob == null || app.activeId != account) return;
+    final confirmed = await showConfirmSheet(
+      context,
+      title: s.groupAddMemberTitle(hob.displayName),
+      message: s.groupAddMemberHistory,
+      confirmLabel: s.groupAddMember,
+      cancelLabel: s.cancel,
+    );
+    if (!mounted || !confirmed || app.activeId != account) return;
+    try {
+      await chat.addMember(hob.name);
+      if (mounted) showToast(context, s.groupMemberAdded(hob.displayName));
+    } catch (error) {
+      if (!mounted) return;
+      final description = error is StateError
+          ? AppState.describeError(error)
+          : s.groupAddMemberFailed;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(description)));
+    }
+  }
+
+  Future<void> _startGroupFrom(GroupRoom room) async {
+    final app = context.read<AppState>();
+    final account = app.activeId;
+    final created = await showNewGroupDialog(
+      context,
+      initialProfiles: [for (final member in room.members) member.profile],
+      fromExistingChat: true,
+    );
+    if (mounted && app.activeId == account && created != null) {
+      widget.onGroupCreated?.call(created);
+    }
   }
 
   Future<void> _rename(GroupChatController c) async {
@@ -437,10 +533,32 @@ class _GroupChatViewState extends State<_GroupChatView>
                         PopupMenuButton<String>(
                           tooltip: s.groupOptions,
                           onSelected: (v) {
+                            if (v == 'add') _addMember(c);
+                            if (v == 'new') _startGroupFrom(c.room);
                             if (v == 'rename') _rename(c);
                             if (v == 'disband') _disband(c);
                           },
                           itemBuilder: (_) => [
+                            if (c.supportsMembershipUpdates)
+                              PopupMenuItem(
+                                value: 'add',
+                                enabled: c.canAddMember,
+                                child: _MenuRow(
+                                  icon: Icons.person_add_alt_outlined,
+                                  label: c.canAddMember
+                                      ? s.groupAddMember
+                                      : s.groupAddMemberUnavailable,
+                                ),
+                              ),
+                            if (widget.onGroupCreated != null &&
+                                app.groupsSupported == true)
+                              PopupMenuItem(
+                                value: 'new',
+                                child: _MenuRow(
+                                  icon: Icons.group_add_outlined,
+                                  label: s.newGroupFromChat,
+                                ),
+                              ),
                             PopupMenuItem(
                               value: 'rename',
                               child: _MenuRow(
@@ -1447,7 +1565,9 @@ class _MenuRow extends StatelessWidget {
       children: [
         Icon(icon, size: 20, color: color),
         const SizedBox(width: 12),
-        Text(label, style: TextStyle(color: color)),
+        Flexible(
+          child: Text(label, style: TextStyle(color: color)),
+        ),
       ],
     );
   }

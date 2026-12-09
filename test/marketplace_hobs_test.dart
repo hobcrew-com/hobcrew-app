@@ -247,9 +247,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip(s.create));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(s.newHob));
+    await tester.tap(find.widgetWithText(NavigationDestination, s.discover));
     await tester.pumpAndSettle();
     await tester.tap(find.text(template.cs.title));
     await tester.pumpAndSettle();

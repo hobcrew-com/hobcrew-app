@@ -389,6 +389,7 @@ class FakeHermesServer {
   /// Group chats (`groups.*`): room id -> room, and each room's log.
   bool groupsEnabled = true;
   bool groupAttachmentsEnabled = true;
+  bool groupMembershipUpdatesEnabled = false;
   bool rejectNextGroupSend = false;
   final _groupUploads = <(String, String), Map<String, Object>>{};
   final Map<String, Map<String, dynamic>> rooms = {};
@@ -401,6 +402,7 @@ class FakeHermesServer {
 
   Map<String, dynamic> _roomState(String id) => {
     ...rooms[id]!,
+    if (groupMembershipUpdatesEnabled) 'revision': rooms[id]!['revision'] ?? 0,
     'latest_seq': roomLogs[id]!.length,
   };
 
@@ -1269,6 +1271,7 @@ class FakeHermesServer {
                 ],
                 'groups.stop',
                 'groups.rename',
+                if (groupMembershipUpdatesEnabled) 'groups.members.update',
                 'groups.disband',
               ],
               'seatable_profiles': [for (final r in roster) r['name']],
@@ -1335,6 +1338,31 @@ class FakeHermesServer {
             'id': id,
             'result': {'room': _roomState(rid)},
           });
+        case 'groups.members.update'
+            when groupsEnabled && groupMembershipUpdatesEnabled:
+          final rid = params['room_id'] as String;
+          final room = rooms[rid]!;
+          final revision = room['revision'] as int? ?? 0;
+          if (params['expected_revision'] != revision) {
+            send({
+              'id': id,
+              'error': {'code': 5127, 'message': 'Group membership changed'},
+            });
+          } else {
+            room['members'] = params['members'];
+            room['revision'] = revision + 1;
+            _appendRoom(
+              rid,
+              'room.members_changed',
+              {'kind': 'user', 'id': 'user'},
+              {'members': room['members']},
+              eventId: 'members:${params['event_id']}',
+            );
+            send({
+              'id': id,
+              'result': {'room': _roomState(rid)},
+            });
+          }
         case 'groups.disband' when groupsEnabled:
           final rid = params['room_id'] as String;
           rooms.remove(rid);

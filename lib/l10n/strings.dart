@@ -81,6 +81,7 @@ abstract class Strings {
 
   // --- hob list ------------------------------------------------------------
   String get hobsTitle;
+  String get discover;
   String get pickHob;
   String get filterAll;
   String get filterUnread;
@@ -457,6 +458,16 @@ abstract class Strings {
   String get groupMessageHint;
   String get groupEmpty;
   String get groupOptions;
+  String get groupAddMember;
+  String get groupAddMemberUnavailable;
+  String get groupAddMemberUnconfirmed;
+  String get groupAddMemberFailed;
+  String get groupAddMemberEmpty;
+  String groupAddMemberTitle(String name);
+  String get groupAddMemberHistory;
+  String groupMemberAdded(String name);
+  String get newGroupFromChat;
+  String get newGroupFromChatHint;
   String get renameGroup;
   String get renameGroupTitle;
   String get disbandGroup;
