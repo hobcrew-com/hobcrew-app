@@ -18,6 +18,7 @@ class FakeHermesServer {
 
   /// Lets tests hold the server sign-out open while checking the client UI.
   Completer<void>? holdLogout;
+  Completer<void>? holdHistory;
   int logoutRequests = 0;
 
   /// Speak the canonical session-authority dialect (gateway Webapp): strict
@@ -1091,12 +1092,14 @@ class FakeHermesServer {
         case 'session.resume':
           resumed.add(params['session_id'] as String);
           resumeParams.add(params);
+          final omit = params['omit_messages'] == true;
+          final hold = holdHistory;
+          if (!omit && hold != null) await hold.future;
           sessionCounter++;
           _subscriptions['rt$sessionCounter'] =
               (params['profile'] ?? 'default') as String;
           _storedOf['rt$sessionCounter'] = params['session_id'] as String;
           _sessionSockets['rt$sessionCounter'] = send;
-          final omit = params['omit_messages'] == true;
           send({
             'id': id,
             'result': {

@@ -208,6 +208,7 @@ class ChatController extends ChangeNotifier {
   bool _segmentBreak = false;
   bool _disposed = false;
   Future<void>? _starting;
+  int _historyReattaches = 0;
 
   ServerRequest? _approvalRequest;
   PendingApproval? approval;
@@ -242,6 +243,8 @@ class ChatController extends ChangeNotifier {
   Hob get hob => _hob;
   ConnectionStatus get connection => rpc.status;
   bool get busy => phase == ChatPhase.running;
+  bool get loadingHistory =>
+      !_watchOnly && (phase == ChatPhase.starting || _historyReattaches > 0);
   bool get ready =>
       _sessionId != null &&
       phase != ChatPhase.starting &&
@@ -474,10 +477,15 @@ class ChatController extends ChangeNotifier {
     final stored = _storedId;
     if (stored == null || _disposed) return;
     final wasRunning = phase == ChatPhase.running;
+    final visible = !_watchOnly;
+    if (visible) {
+      _historyReattaches++;
+      _notify();
+    }
     try {
       // A watcher fetches the transcript only when a turn may have ended
       // meanwhile: the reply is in it.
-      await _resume(stored, history: !_watchOnly || wasRunning);
+      await _resume(stored, history: visible || wasRunning);
       if (drainQueued) _drainLegacyQueue();
       if (wasRunning &&
           phase != ChatPhase.running &&
@@ -494,6 +502,11 @@ class ChatController extends ChangeNotifier {
     } catch (e) {
       error = Strings.current.recoverFailed(e);
       _notify();
+    } finally {
+      if (visible) {
+        _historyReattaches--;
+        _notify();
+      }
     }
   }
 

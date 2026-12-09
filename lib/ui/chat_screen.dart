@@ -817,10 +817,14 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
     }
     final queued = c.queuedMessages.toSet();
     final items = [...queued.toList().reversed, ...c.messages.reversed];
+    final showHistoryLoading = !offline && c.loadingHistory;
     // The call panel already shows waiting. A typing row would move the
     // freshly submitted voice bubble up before any reply has arrived.
     final showTyping =
-        call == null && c.busy && c.messages.lastOrNull?.role == ChatRole.user;
+        !showHistoryLoading &&
+        call == null &&
+        c.busy &&
+        c.messages.lastOrNull?.role == ChatRole.user;
     bool endOfTurn(int i) {
       final m = items[i];
       return m.role == ChatRole.assistant &&
@@ -839,7 +843,10 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
         controller: _scroll,
         reverse: true,
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-        itemCount: items.length + (showTyping ? 1 : 0) + (call == null ? 0 : 1),
+        itemCount:
+            items.length +
+            (showHistoryLoading || showTyping ? 1 : 0) +
+            (call == null ? 0 : 1),
         itemBuilder: (context, i) {
           if (call != null) {
             if (i == 0) {
@@ -857,8 +864,14 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
             }
             i -= 1;
           }
-          if (showTyping) {
-            if (i == 0) return _TypingRow(status: c.statusText);
+          if (showHistoryLoading || showTyping) {
+            if (i == 0) {
+              return showHistoryLoading
+                  ? _NewMessagesSkeleton(
+                      label: Strings.of(context).loadingNewMessages,
+                    )
+                  : _TypingRow(status: c.statusText);
+            }
             i -= 1;
           }
           final m = items[i];
@@ -919,6 +932,42 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _NewMessagesSkeleton extends StatelessWidget {
+  const _NewMessagesSkeleton({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      liveRegion: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SkeletonPulse(
+              child: FractionallySizedBox(
+                alignment: AlignmentDirectional.centerStart,
+                widthFactor: .55,
+                child: SkeletonBox(height: 32, radius: 16),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

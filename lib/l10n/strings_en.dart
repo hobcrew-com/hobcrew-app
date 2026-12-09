@@ -470,6 +470,8 @@ class StringsEn extends Strings {
   @override
   String get openingChat => 'Opening Hob Chat…';
   @override
+  String get loadingNewMessages => 'Loading new messages…';
+  @override
   String workingOn(String? status) =>
       status != null ? 'working · $status' : 'working…';
   @override

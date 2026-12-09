@@ -275,6 +275,7 @@ abstract class Strings {
   String get tryAgain;
 
   String get openingChat;
+  String get loadingNewMessages;
   String workingOn(String? status);
   String get workingInBackground;
   String activeAgo(String age);
