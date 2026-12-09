@@ -106,13 +106,11 @@ void main() {
       (widget) =>
           widget is TextField && widget.decoration?.hintText == 'Hledat Hobíky',
     );
-    final filter = find.widgetWithText(ChoiceChip, 'Připnutí');
     final list = find.byKey(const PageStorageKey('hob-list'));
     final scroll = find.descendant(of: list, matching: find.byType(Scrollable));
     double offset() => tester.state<ScrollableState>(scroll).position.pixels;
 
     await tester.enterText(search, 'Tester');
-    await tester.tap(filter);
     await tester.pumpAndSettle();
     await tester.drag(list, const Offset(0, -430));
     await tester.pumpAndSettle();
@@ -143,7 +141,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(nav, findsOneWidget);
     expect(tester.widget<TextField>(search).controller!.text, 'Tester');
-    expect(tester.widget<ChoiceChip>(filter).selected, isTrue);
     expect(offset(), before);
 
     await tester.pumpWidget(const SizedBox());
@@ -171,9 +168,9 @@ void main() {
     addTearDown(app.dispose);
     await pumpList(tester, app);
 
+    expect(find.byType(ChoiceChip), findsNothing);
     final search = find.byType(TextField);
     await tester.enterText(search, 'CTO');
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Nepřečtené'));
     await tester.pumpAndSettle();
     expect(rosterName('CTO'), findsOneWidget);
     expect(rosterName('Pošta'), findsNothing);
@@ -189,7 +186,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.widget<TextField>(search).controller!.text, 'CTO');
-    expect(app.filter, HobFilter.all);
     expect(app.hasUnread, isFalse);
     expect(find.byTooltip('Označit vše jako přečtené'), findsNothing);
     expect(rosterName('CTO'), findsOneWidget);
@@ -373,17 +369,17 @@ void main() {
     final app = signedIn();
     await pumpList(tester, app);
     // Offline: the write is refused, so the snackbar proves the swipe ran.
-    await tester.fling(find.text('Dev'), const Offset(300, 0), 1200);
+    await tester.fling(rosterName('Dev'), const Offset(300, 0), 1200);
     await tester.pumpAndSettle();
     expect(
       find.text('Změnu se nepodařilo uložit. Zkuste to znovu.'),
       findsOneWidget,
     );
-    expect(find.text('Dev'), findsOneWidget, reason: 'the row springs back');
+    expect(rosterName('Dev'), findsOneWidget, reason: 'the row springs back');
 
     // Left: the hide is tried (and, offline, refused and rolled back).
     final shown = <String>[];
-    await tester.fling(find.text('Pošta'), const Offset(-300, 0), 1200);
+    await tester.fling(rosterName('Pošta'), const Offset(-300, 0), 1200);
     for (var i = 0; i < 20; i++) {
       await tester.pump(const Duration(milliseconds: 100));
       for (final w in tester.widgetList<SnackBar>(find.byType(SnackBar))) {

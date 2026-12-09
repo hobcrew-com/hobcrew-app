@@ -88,18 +88,6 @@ class StringsEn extends Strings {
   @override
   String get pickHob => 'Pick a Hob on the left';
   @override
-  String get filterAll => 'All';
-  @override
-  String get filterUnread => 'Unread';
-  @override
-  String get filterPinned => 'Pinned';
-  @override
-  String get filterActive => 'Active';
-  @override
-  String get filterRecent => 'Recent';
-  @override
-  String get filterOlder => 'Older';
-  @override
   String get account => 'Account';
   @override
   String get settings => 'Settings';
@@ -246,8 +234,6 @@ class StringsEn extends Strings {
   String get noHobsTitle => 'No Hobs here yet';
   @override
   String get hobsLoadFailed => 'Could not load the Hobs';
-  @override
-  String get showAllHobs => 'Show all Hobs';
   @override
   String get pickHobHint => 'Create a new one with + above the list.';
   @override
@@ -507,6 +493,12 @@ class StringsEn extends Strings {
   String get a11yPinned => 'pinned';
   @override
   String get a11yUnread => 'unread';
+  @override
+  String a11yUnreadMessages(int count) => switch (count) {
+    > 99 => 'more than 99 unread messages',
+    1 => '1 unread message',
+    _ => '$count unread messages',
+  };
   @override
   String messageFrom(String who) => '$who:';
   @override

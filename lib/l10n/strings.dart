@@ -83,12 +83,6 @@ abstract class Strings {
   String get hobsTitle;
   String get discover;
   String get pickHob;
-  String get filterAll;
-  String get filterUnread;
-  String get filterPinned;
-  String get filterActive;
-  String get filterRecent;
-  String get filterOlder;
   String get account;
   String get settings;
   String get markAllRead;
@@ -159,7 +153,6 @@ abstract class Strings {
   String get noHobs;
   String get noHobsTitle;
   String get hobsLoadFailed;
-  String get showAllHobs;
   String get pickHobHint;
   String get noMatches;
   String get working;
@@ -291,6 +284,7 @@ abstract class Strings {
   String get chatMenu;
   String get a11yPinned;
   String get a11yUnread;
+  String a11yUnreadMessages(int count);
   String messageFrom(String who);
   String get toolsUsed;
   String get searchInChat;

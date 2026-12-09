@@ -26,8 +26,8 @@ No server yet? [Try the demo](#try-it-without-a-server).
 - **Tag other Hobs.** Type `@` to pull another Hob into the conversation.
 - **Group chats.** Ask 2 to 6 Hobs at once and read their answers in one
   thread.
-- **Your list, your way.** Folders, pins, hidden Hobs, and filters for unread,
-  pinned, active and recent.
+- **Your list, your way.** Use folders, pin or hide Hobs, and see unread
+  message counts in the list and on the chat shortcuts.
 - **New Hobs.** Create a bot from the app. It shows up on the dashboard too.
 - **Marketplace Hobs.** Browse standalone templates, try a sample, or add
   a Hob to your server. The templates and teams come from the same API.

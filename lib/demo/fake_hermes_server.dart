@@ -366,6 +366,9 @@ class FakeHermesServer {
     {'role': 'system', 'text': 'scaffolding'},
   ];
 
+  /// Profile-specific transcripts for the REST history endpoint.
+  final restHistoryByProfile = <String, List<Map<String, dynamic>>>{};
+
   /// Canonical: prompts still waiting for an answer, reported in the
   /// `session.resume` snapshot (`prompts`).
   List<Map<String, dynamic>> pendingPrompts = [];
@@ -589,11 +592,12 @@ class FakeHermesServer {
     final messages = RegExp(r'^/api/sessions/([^/]+)/messages$')
         .firstMatch(path);
     if (messages != null && r.method == 'GET') {
-      // Every Bot Chat here shares [history]; the newest rows last.
+      final transcript = restHistoryByProfile[profile] ?? history;
       final limit = int.tryParse(r.uri.queryParameters['limit'] ?? '') ?? 50;
-      final rows = history.length <= limit
-          ? history
-          : history.sublist(history.length - limit);
+      final offset = int.tryParse(r.uri.queryParameters['offset'] ?? '') ?? 0;
+      final end = (transcript.length - offset).clamp(0, transcript.length);
+      final start = (end - limit).clamp(0, end);
+      final rows = transcript.sublist(start, end);
       return _json(r, 200, {
         'session_id': Uri.decodeComponent(messages.group(1)!),
         'profile': profile,
@@ -603,8 +607,10 @@ class FakeHermesServer {
               'role': row['role'],
               'content': row['text'] ?? row['content'] ?? '',
               'display_kind': row['display_kind'],
+              'timestamp': row['timestamp'],
             },
         ],
+        'pagination': {'has_more': start > 0},
       });
     }
     if (path == '/api/fs/download' && r.method == 'GET') {

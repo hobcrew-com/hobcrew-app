@@ -150,6 +150,105 @@ void main() {
     Map<String, dynamic> lastCall(String method) =>
         server.calls.lastWhere((c) => c['method'] == method)['params'];
 
+    testWidgets('the roster counts unread replies across group log pages', (
+      tester,
+    ) async {
+      final room = (await tester.runAsync(() async {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool('welcomeSeen', true);
+        await app.setNotificationsEnabled(false);
+        return app.createGroup([
+          app.hobNamed('cto')!,
+          app.hobNamed('posta')!,
+        ], name: 'Porada');
+      }))!;
+      final id = room.roomId;
+      final log = server.roomLogs[id]!;
+      void addEvent(String kind, String actor, Map<String, dynamic> payload) {
+        final seq = log.length + 1;
+        log.add({
+          'seq': seq,
+          'event_id': 'event-$seq',
+          'kind': kind,
+          'actor': {'kind': actor, 'id': actor == 'member' ? 'cto' : actor},
+          'payload': payload,
+        });
+      }
+
+      Future<void> refreshCount(int expected) async {
+        await tester.runAsync(() async {
+          await app.refreshGroups();
+          await waitFor(
+            () => app.groupUnreadMessageCount(app.groupById(id)!) == expected,
+          );
+        });
+        await tester.pumpAndSettle();
+      }
+
+      addEvent('message.user', 'user', {'text': 'Můj dotaz'});
+      addEvent('turn.failed', 'gateway', {'text': 'Přerušení'});
+      await refreshCount(0);
+      expect(app.isGroupUnread(app.groupById(id)!), isFalse);
+
+      addEvent('message.member', 'member', {'text': 'První odpověď'});
+      for (var i = 0; i < 205; i++) {
+        addEvent('room.activity', 'gateway', {});
+      }
+      addEvent('message.member', 'member', {'text': '  '});
+      addEvent('message.member', 'member', {
+        'attachments': [
+          {
+            'attachment_id': 'att_${'a' * 32}',
+            'kind': 'file',
+            'name': 'poznámky.txt',
+            'mime': 'text/plain',
+            'size': 12,
+          },
+        ],
+      });
+      await refreshCount(2);
+
+      tester.view.physicalSize = const Size(320, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: app,
+          child: const MaterialApp(home: HobsScreen()),
+        ),
+      );
+
+      final label = find.bySemanticsLabel(
+        RegExp(r'^Porada, 2 nepřečtené zprávy'),
+      );
+      final row = find.bySemanticsLabel(RegExp(r'^Porada,'));
+      final badge = find.descendant(of: row, matching: find.text('2'));
+      expect(label, findsOneWidget);
+      expect(badge, findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      app.setOpenGroup(id);
+      await tester.pumpAndSettle();
+      expect(label, findsNothing);
+      expect(badge, findsNothing);
+      app.setOpenGroup(null);
+      await tester.pumpAndSettle();
+      expect(app.groupUnreadMessageCount(app.groupById(id)!), 0);
+
+      addEvent('message.member', 'member', {'text': 'Nová odpověď'});
+      await refreshCount(1);
+      expect(
+        find.bySemanticsLabel(RegExp(r'^Porada, 1 nepřečtená zpráva')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('Označit vše jako přečtené'));
+      await tester.pumpAndSettle();
+      expect(app.groupUnreadMessageCount(app.groupById(id)!), 0);
+      expect(find.byTooltip('Označit vše jako přečtené'), findsNothing);
+    });
+
     test('create, talk, rename and disband a group chat', () async {
       expect(app.groupsSupported, isTrue);
       expect(app.seatableProfiles, containsAll(['cto', 'posta']));

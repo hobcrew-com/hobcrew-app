@@ -30,7 +30,13 @@ import 'offline_history.dart';
 
 enum AuthPhase { loading, signedOut, signedIn }
 
-enum HobFilter { all, unread, pinned, active, recent, older }
+typedef _UnreadVersion = ({
+  String session,
+  String tip,
+  int activity,
+  int messages,
+  int seen,
+});
 
 /// One collapsible folder of the hob list.
 class HobSection {
@@ -197,6 +203,9 @@ class AppState extends ChangeNotifier {
   Set<String>? seatableProfiles;
   final Map<String, GroupChatController> _groupChats = {};
   Map<String, int> _groupSeen = {}; // room id -> last seen log seq
+  final _groupUnreadCounts =
+      <String, ({int seen, int latest, int? epoch, int count})>{};
+  HermesRpc? _groupUnreadRequest;
   StreamSubscription<GatewayEvent>? _groupEvents;
   Timer? _groupsDebounce;
   String? openGroup;
@@ -219,12 +228,13 @@ class AppState extends ChangeNotifier {
 
   // Local, per-device bookkeeping (like the dashboard's own storage).
   Map<String, int> _seen = {}; // hob name -> last seen activity (ms)
+  final _unreadCounts = <String, ({_UnreadVersion version, int count})>{};
+  HermesHttp? _unreadCountsRequest;
   Set<String> collapsed = {};
 
   /// Folder keys in the order the user dragged them into. Kept per device,
   /// like the dashboard keeps its own. Folders missing here go last, by name.
   List<String> sectionOrder = [];
-  HobFilter filter = HobFilter.all;
   String query = '';
   String? openHob;
 
@@ -819,6 +829,8 @@ class AppState extends ChangeNotifier {
       _pendingPush = null;
       await _setCrewPush(http, enabled: false);
     }
+    _unreadCountsRequest = null;
+    _unreadCounts.clear();
     _rpc = null;
     http?.onCookiesChanged = null;
     loadingHobs = false;
@@ -834,6 +846,8 @@ class AppState extends ChangeNotifier {
     _chats.clear();
     _watchQueue = _SerialQueue();
     _groupCursor.clear();
+    _groupUnreadCounts.clear();
+    _groupUnreadRequest = null;
     _groupActionsAlerted.clear();
     _changedRooms.clear();
     for (final d in _drafts.values) {
@@ -915,12 +929,13 @@ class AppState extends ChangeNotifier {
       var seededSeen = false;
       for (final b in list) {
         if (!_seen.containsKey(b.name)) {
-          _seen[b.name] = b.lastActive?.millisecondsSinceEpoch ?? 0;
+          _seen[b.name] = b.canonical?.lastActive?.millisecondsSinceEpoch ?? 0;
           seededSeen = true;
         }
       }
       if (seededSeen) unawaited(_saveSeen());
       _syncWatchers();
+      unawaited(_refreshUnreadCounts());
       unawaited(refreshGroups());
     } catch (e) {
       if (_disposed || !identical(http, _http)) return;
@@ -958,35 +973,166 @@ class AppState extends ChangeNotifier {
 
   // --- derived views -------------------------------------------------------
 
-  bool isUnread(Hob b) {
-    if (b.name == openHob) return false;
-    final last = b.canonical?.lastActive;
-    if (last == null) return false;
-    return last.millisecondsSinceEpoch > (_seen[b.name] ?? 0) + 1000;
+  _UnreadVersion? _unreadVersion(Hob hob) {
+    final session = hob.canonical;
+    final activity = session?.lastActive?.millisecondsSinceEpoch ?? 0;
+    final seen = _seen[hob.name] ?? 0;
+    if (session == null || hob.name == openHob || activity <= seen) return null;
+    return (
+      session: session.id,
+      tip: session.resumeId,
+      activity: activity,
+      messages: session.messageCount,
+      seen: seen,
+    );
+  }
+
+  /// Null while the history for a changed chat has yet to confirm a count.
+  /// Counts are capped at 100, displayed as 99+.
+  int? unreadMessageCount(Hob hob) {
+    final version = _unreadVersion(hob);
+    if (version == null) return 0;
+    final known = _unreadCounts[hob.name];
+    return known?.version == version ? known?.count : null;
+  }
+
+  bool isUnread(Hob hob) => unreadMessageCount(hob) != 0;
+
+  Future<void> _refreshUnreadCounts() async {
+    final http = _http;
+    if (http == null || identical(_unreadCountsRequest, http)) return;
+    _unreadCountsRequest = http;
+    final checked = <(String, _UnreadVersion)>{};
+    try {
+      while (identical(_http, http)) {
+        // Resolve the shortcuts first, then the rest of the roster. Hidden
+        // chats only need counts when their rows are shown.
+        final pending = [
+          for (final hob in [
+            ...hobShortcuts,
+            ...hobs,
+            if (hiddenExpanded || query.isNotEmpty) ...hiddenHobs,
+          ])
+            if (_unreadVersion(hob) case final version?
+                when unreadMessageCount(hob) == null &&
+                    checked.add((hob.name, version)))
+              (hob.name, version),
+        ];
+        if (pending.isEmpty) return;
+        const batchSize = 4;
+        for (var start = 0; start < pending.length; start += batchSize) {
+          if (!identical(_http, http)) return;
+          await Future.wait([
+            for (final (name, version) in pending.skip(start).take(batchSize))
+              _loadUnreadCount(http, name, version),
+          ]);
+          if (identical(_http, http)) notifyListeners();
+        }
+      }
+    } finally {
+      if (identical(_unreadCountsRequest, http)) _unreadCountsRequest = null;
+    }
+  }
+
+  Future<void> _loadUnreadCount(
+    HermesHttp http,
+    String name,
+    _UnreadVersion version,
+  ) async {
+    final current = hobNamed(name);
+    if (current == null || _unreadVersion(current) != version) return;
+    if (current.hidden &&
+        (!(hiddenExpanded || query.isNotEmpty) || !_matchesQuery(current))) {
+      return;
+    }
+    try {
+      final count = await _countUnreadMessages(http, name, version);
+      if (!identical(_http, http) || count == null) return;
+      final latest = hobNamed(name);
+      if (latest != null && _unreadVersion(latest) == version) {
+        _unreadCounts[name] = (version: version, count: count);
+      }
+    } catch (_) {
+      // Retry on a later roster refresh if history is unavailable.
+    }
+  }
+
+  static Future<int?> _countUnreadMessages(
+    HermesHttp http,
+    String profile,
+    _UnreadVersion version,
+  ) async {
+    const limit = 100;
+    var offset = 0;
+    String? cursor;
+    var count = 0;
+    while (true) {
+      final response = await http.getJson(
+        '/api/sessions/${Uri.encodeComponent(version.session)}/messages',
+        query: {
+          'profile': profile,
+          'limit': '$limit',
+          'order': 'latest',
+          'include_compacted': 'true',
+          'inline_images': 'false',
+          if (cursor != null) 'before_cursor': cursor else 'offset': '$offset',
+        },
+      );
+      if (response is! Map || response['messages'] is! List) return null;
+      final rows = response['messages'] as List;
+      for (final row in rows.reversed.whereType<Map>()) {
+        final time = epochToDate(row['timestamp'])?.millisecondsSinceEpoch;
+        if (time != null && time <= version.seen) return count;
+        if (row['role'] != 'assistant' || row['display_kind'] == 'hidden') {
+          continue;
+        }
+        final content = row['display_content'] ?? row['content'] ?? row['text'];
+        final text = content is String ? content.trim() : '';
+        if (text.isEmpty || text == '[SILENT]') continue;
+        if (time == null) return null;
+        if (++count == 100) return count;
+      }
+      final pagination = response['pagination'];
+      final hasMore = pagination is Map ? pagination['has_more'] : null;
+      if (rows.isEmpty ||
+          hasMore == false ||
+          (hasMore == null && rows.length < limit)) {
+        return count;
+      }
+      if (pagination is! Map) return null;
+      final next = pagination['next_cursor'];
+      if (next is String && next == cursor) return null;
+      cursor = next is String ? next : null;
+      offset += rows.length;
+    }
   }
 
   bool isWorking(Hob b) => b.workingNow || (_chats[b.name]?.busy ?? false);
 
-  bool _matchesFilter(Hob b) {
-    final last = b.lastActive;
-    final age = last == null ? null : DateTime.now().difference(last);
-    switch (filter) {
-      case HobFilter.all:
-        break;
-      case HobFilter.unread:
-        if (!isUnread(b)) return false;
-      case HobFilter.pinned:
-        if (!b.pinned) return false;
-      case HobFilter.active:
-        if (!(isWorking(b) ||
-            (age != null && age < const Duration(minutes: 15)))) {
-          return false;
-        }
-      case HobFilter.recent:
-        if (age == null || age > const Duration(days: 1)) return false;
-      case HobFilter.older:
-        if (age != null && age <= const Duration(days: 1)) return false;
+  /// Quick access across folders. Recency follows the chat, even if a
+  /// background job has been active more recently.
+  List<Hob> get hobShortcuts {
+    int priority(Hob hob) {
+      if (isUnread(hob)) return 0;
+      return hob.pinned ? 1 : 2;
     }
+
+    final ordered = [...hobs]
+      ..sort((a, b) {
+        final byPriority = priority(a).compareTo(priority(b));
+        if (byPriority != 0) return byPriority;
+        final aChat = a.canonical?.lastActive?.millisecondsSinceEpoch ?? 0;
+        final bChat = b.canonical?.lastActive?.millisecondsSinceEpoch ?? 0;
+        if (aChat != bChat) return bChat.compareTo(aChat);
+        final byName = a.displayName.toLowerCase().compareTo(
+          b.displayName.toLowerCase(),
+        );
+        return byName != 0 ? byName : a.name.compareTo(b.name);
+      });
+    return ordered.take(4).toList();
+  }
+
+  bool _matchesQuery(Hob b) {
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return true;
     return b.displayName.toLowerCase().contains(q) ||
@@ -996,7 +1142,7 @@ class AppState extends ChangeNotifier {
 
   /// Hobs grouped into the user's folders (`ui_meta.sectionId/sectionName`),
   /// "Nezařazení" last. Inside a folder: pinned first, then newest activity.
-  List<HobSection> get sections => _sections(hobs.where(_matchesFilter));
+  List<HobSection> get sections => _sections(hobs.where(_matchesQuery));
 
   List<HobSection> _sections(Iterable<Hob> members) {
     final byKey = <String, HobSection>{};
@@ -1040,10 +1186,10 @@ class AppState extends ChangeNotifier {
     return a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase());
   }
 
-  /// Hidden hobs that match the search and filter, in roster order. The list
+  /// Hidden hobs that match the search, in roster order. The list
   /// shows them in their own collapsed group at the end, like the dashboard.
   List<Hob> get hiddenHobs =>
-      _hiddenHobs.where(_matchesFilter).toList()..sort(_byActivity);
+      _hiddenHobs.where(_matchesQuery).toList()..sort(_byActivity);
 
   @visibleForTesting
   set hiddenHobsForTest(List<Hob> list) => _hiddenHobs = list;
@@ -1054,6 +1200,7 @@ class AppState extends ChangeNotifier {
   void toggleHidden() {
     hiddenExpanded = !hiddenExpanded;
     notifyListeners();
+    if (hiddenExpanded) unawaited(_refreshUnreadCounts());
   }
 
   /// Every folder a hob belongs to (hidden hobs included), in the order the
@@ -1084,14 +1231,12 @@ class AppState extends ChangeNotifier {
   /// True when the server has no user folders at all: draw a flat list.
   bool get hasFolders => hobs.any((b) => b.sectionId != null);
 
-  void setFilter(HobFilter f) {
-    filter = f;
-    notifyListeners();
-  }
-
   void setQuery(String q) {
     query = q;
     notifyListeners();
+    if (q.isNotEmpty && _hiddenHobs.isNotEmpty) {
+      unawaited(_refreshUnreadCounts());
+    }
   }
 
   void toggleSection(String key) {
@@ -1866,8 +2011,8 @@ class AppState extends ChangeNotifier {
       _hiddenHobs.any(isUnread) ||
       groups.any(isGroupUnread);
 
-  /// Every Hob (hidden ones too) and every group chat counts as read, and
-  /// the list returns to all chats. The app's notifications go away.
+  /// Every Hob (hidden ones too) and every group chat counts as read.
+  /// The app's notifications go away.
   /// Read markers stay on this device, so
   /// this is how chats read on another device stop showing as unread here.
   void markAllRead() {
@@ -1881,7 +2026,7 @@ class AppState extends ChangeNotifier {
     unawaited(_saveSeen());
     unawaited(_saveGroupSeen());
     unawaited(_notifier.clearAll());
-    setFilter(HobFilter.all);
+    notifyListeners();
   }
 
   // --- group chats ---------------------------------------------------------
@@ -1958,6 +2103,7 @@ class AppState extends ChangeNotifier {
         }
       }
       if (seeded) unawaited(_saveGroupSeen());
+      unawaited(_refreshGroupUnreadCounts());
       for (final r in rooms) {
         final cursor = _groupCursor[r.roomId];
         if (cursor == null || r.latestSeq < cursor) {
@@ -2001,14 +2147,153 @@ class AppState extends ChangeNotifier {
   String memberName(GroupMember m) => memberHob(m).displayName;
 
   int _latestSeq(GroupRoom r) {
-    final live = _groupChats[r.roomId]?.lastSeq ?? 0;
-    return live > r.latestSeq ? live : r.latestSeq;
+    final live = _groupChats[r.roomId];
+    if (r.authorityEpoch != null &&
+        live?.room.authorityEpoch != r.authorityEpoch) {
+      return r.latestSeq;
+    }
+    return max(live?.lastSeq ?? 0, r.latestSeq);
   }
 
-  bool isGroupUnread(GroupRoom r) {
-    if (r.roomId == openGroup) return false;
-    return _latestSeq(r) > (_groupSeen[r.roomId] ?? 0);
+  /// The sequence is a cursor through all group events, so the count comes
+  /// from the member messages in that log. Null means history is pending.
+  int? groupUnreadMessageCount(GroupRoom room) {
+    final id = room.roomId;
+    final seen = _groupSeen[id] ?? 0;
+    final latest = _latestSeq(room);
+    if (id == openGroup || latest <= seen) return 0;
+    final cached = _groupUnreadCounts[id];
+    if (cached == null ||
+        cached.seen != seen ||
+        cached.epoch != room.authorityEpoch ||
+        cached.latest > latest) {
+      return null;
+    }
+    return cached.latest == latest || cached.count >= 100 ? cached.count : null;
   }
+
+  bool isGroupUnread(GroupRoom r) => groupUnreadMessageCount(r) != 0;
+
+  Future<void> _refreshGroupUnreadCounts() async {
+    final rpc = _rpc;
+    if (rpc == null || identical(_groupUnreadRequest, rpc)) return;
+    _groupUnreadRequest = rpc;
+    final checked = <(String, int, int, int?)>{};
+    try {
+      while (identical(_rpc, rpc) && !_disposed) {
+        var attempted = false;
+        for (final room in [...groups]) {
+          if (!identical(_rpc, rpc) || _disposed) return;
+          final id = room.roomId;
+          final seen = _groupSeen[id] ?? 0;
+          final latest = _latestSeq(room);
+          if (groupUnreadMessageCount(room) != null ||
+              !checked.add((id, seen, latest, room.authorityEpoch))) {
+            continue;
+          }
+          attempted = true;
+          try {
+            final count = await _countUnreadGroupMessages(
+              rpc,
+              room,
+              seen,
+              latest,
+            );
+            if (!identical(_rpc, rpc) || _disposed) return;
+            final current = groupById(id);
+            if (count != null &&
+                current != null &&
+                current.authorityEpoch == room.authorityEpoch &&
+                _latestSeq(current) >= latest &&
+                (_groupSeen[id] ?? 0) == seen) {
+              _groupUnreadCounts[id] = (
+                seen: seen,
+                latest: latest,
+                epoch: room.authorityEpoch,
+                count: count,
+              );
+              notifyListeners();
+            }
+          } catch (_) {
+            // A later roster refresh retries rooms whose log is unavailable.
+          }
+        }
+        if (!attempted) return;
+      }
+    } finally {
+      if (identical(_groupUnreadRequest, rpc)) _groupUnreadRequest = null;
+    }
+  }
+
+  Future<int?> _countUnreadGroupMessages(
+    HermesRpc rpc,
+    GroupRoom room,
+    int seen,
+    int latest,
+  ) async {
+    final cached = _groupUnreadCounts[room.roomId];
+    final canContinue =
+        cached != null &&
+        cached.seen == seen &&
+        cached.epoch == room.authorityEpoch &&
+        cached.latest < latest;
+    var cursor = canContinue ? cached.latest : seen;
+    var count = canContinue ? cached.count : 0;
+    final live = _groupChats[room.roomId];
+    if (live != null &&
+        live.room.authorityEpoch == room.authorityEpoch &&
+        live.lastSeq >= latest &&
+        live.log.first.seq <= cursor + 1) {
+      return min(
+        100,
+        count +
+            live.log
+                .where(
+                  (event) =>
+                      event.seq > cursor &&
+                      event.seq <= latest &&
+                      _isGroupReply(event),
+                )
+                .length,
+      );
+    }
+    final profile = groupProfile;
+    while (cursor < latest) {
+      if (openGroup == room.roomId || (_groupSeen[room.roomId] ?? 0) != seen) {
+        return null;
+      }
+      final response = await rpc.request('groups.log', {
+        'profile': profile,
+        'room_id': room.roomId,
+        'since_seq': cursor,
+        'limit': 200,
+      });
+      if (!identical(_rpc, rpc) ||
+          response is! Map ||
+          response['events'] is! List) {
+        return null;
+      }
+      final events =
+          (response['events'] as List)
+              .map(GroupEvent.fromJson)
+              .nonNulls
+              .where((event) => event.seq > cursor)
+              .toList()
+            ..sort((a, b) => a.seq.compareTo(b.seq));
+      if (events.isEmpty) return null;
+      for (final event in events) {
+        if (event.seq != cursor + 1) return null;
+        cursor = event.seq;
+        if (_isGroupReply(event)) count++;
+        if (cursor == latest || count == 100) return count;
+      }
+    }
+    return count;
+  }
+
+  static bool _isGroupReply(GroupEvent event) =>
+      event.isMemberMessage &&
+      (event.text.trim().isNotEmpty || event.attachments.isNotEmpty);
 
   bool isGroupWorking(GroupRoom r) => _groupChats[r.roomId]?.busy ?? false;
 
@@ -2022,25 +2307,6 @@ class AppState extends ChangeNotifier {
       _groupChats[r.roomId]?.lastActive ?? r.updatedAt ?? r.createdAt;
 
   bool _groupMatches(GroupRoom r) {
-    final last = groupLastActive(r);
-    final age = last == null ? null : DateTime.now().difference(last);
-    switch (filter) {
-      case HobFilter.all:
-        break;
-      case HobFilter.unread:
-        if (!isGroupUnread(r)) return false;
-      case HobFilter.pinned:
-        return false;
-      case HobFilter.active:
-        if (!(isGroupWorking(r) ||
-            (age != null && age < const Duration(minutes: 15)))) {
-          return false;
-        }
-      case HobFilter.recent:
-        if (age == null || age > const Duration(days: 1)) return false;
-      case HobFilter.older:
-        if (age != null && age <= const Duration(days: 1)) return false;
-    }
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return true;
     return r.name.toLowerCase().contains(q) ||
@@ -2051,7 +2317,7 @@ class AppState extends ChangeNotifier {
         );
   }
 
-  /// Rooms the search and filter let through, newest activity first.
+  /// Rooms that match the search, newest activity first.
   List<GroupRoom> get visibleGroups {
     final list = groups.where(_groupMatches).toList()
       ..sort((a, b) {
@@ -2093,6 +2359,7 @@ class AppState extends ChangeNotifier {
           }
         }
         if (openGroup == chat.roomId) markGroupSeen(chat.roomId);
+        unawaited(_refreshGroupUnreadCounts());
         notifyListeners();
       },
       onLoaded: (chat) {
@@ -2168,6 +2435,7 @@ class AppState extends ChangeNotifier {
     if (account != null) unawaited(_offlineHistory?.saveRooms(account, groups));
     _groupChats.remove(roomId)?.dispose();
     _groupSeen.remove(roomId);
+    _groupUnreadCounts.remove(roomId);
     _groupCursor.remove(roomId);
     _groupActionsAlerted.remove(roomId);
     unawaited(_saveGroupSeen());
