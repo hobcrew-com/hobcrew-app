@@ -21,6 +21,7 @@
 /* End PBXAggregateTarget section */
 
 /* Begin PBXBuildFile section */
+		592F675983C14FDEA90D3001 /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = 592F675983C14FDEA90D3002 /* GoogleService-Info.plist */; };
 		B49F1EAB12A549E6BC61AF00 /* MacCallAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = B49F1EAB12A549E6BC61AF01 /* MacCallAudio.swift */; };
 		331C80D8294CF71000263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C80D7294CF71000263BE5 /* RunnerTests.swift */; };
 		335BBD1B22A9A15E00E9071D /* GeneratedPluginRegistrant.swift in Sources */ = {isa = PBXBuildFile; fileRef = 335BBD1A22A9A15E00E9071D /* GeneratedPluginRegistrant.swift */; };
@@ -64,6 +65,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		592F675983C14FDEA90D3002 /* GoogleService-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = "GoogleService-Info.plist"; path = "../ios/Runner/GoogleService-Info.plist"; sourceTree = SOURCE_ROOT; };
 		B49F1EAB12A549E6BC61AF01 /* MacCallAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacCallAudio.swift; sourceTree = "<group>"; };
 		1F1F0E8915FE54CA9C2CAC37 /* Pods-RunnerTests.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.debug.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.debug.xcconfig"; sourceTree = "<group>"; };
 		288BF5F5D19D57EC9B2C8D51 /* Pods_RunnerTests.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_RunnerTests.framework; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -328,6 +330,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				592F675983C14FDEA90D3001 /* GoogleService-Info.plist in Resources */,
 				33CC10F32044A3C60003C045 /* Assets.xcassets in Resources */,
 				33CC10F62044A3C60003C045 /* MainMenu.xib in Resources */,
 			);

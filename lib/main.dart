@@ -55,7 +55,7 @@ void main() {
             app =
                 AppState(
                     offlineHistory: OfflineHistory(),
-                    updatePushRegistration: mobilePushRegistration(
+                    updatePushRegistration: firebasePushRegistration(
                       onInstallation: (fid) => app.setPushInstallation(fid),
                       onTap: (data) => app.openPushApproval(data),
                     ),

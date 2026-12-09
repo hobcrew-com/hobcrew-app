@@ -16,7 +16,8 @@
 #     --apple-id <apple id> --team-id <team id>
 #
 # MACOS_SIGN_IDENTITY picks the certificate when there are several,
-# NOTARY_PROFILE names another keychain profile.
+# NOTARY_PROFILE names another keychain profile. MACOS_PROVISIONING_PROFILE
+# points to the Developer ID profile for production APNs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -28,6 +29,12 @@ case "${1:-}" in
 esac
 
 PROFILE=${NOTARY_PROFILE:-hobcrew-notary}
+PROVISIONING=${MACOS_PROVISIONING_PROFILE:-$HOME/.config/hobcrew/push/hobcrew-macos-developer-id.provisionprofile}
+PUSH_ENABLED=false
+ENTITLEMENTS=macos/Runner/Release.entitlements
+STAGE=$(mktemp -d)
+trap 'rm -rf "$STAGE"' EXIT
+mkdir "$STAGE/disk"
 
 if [ "$LOCAL" = 1 ]; then
   IDENTITY=-
@@ -52,6 +59,30 @@ else
     exit 1
   fi
   SIGN=(--options runtime --timestamp)
+
+  if [ ! -f "$PROVISIONING" ]; then
+    echo "Missing Developer ID provisioning profile. Set MACOS_PROVISIONING_PROFILE." >&2
+    exit 1
+  fi
+  security cms -D -i "$PROVISIONING" > "$STAGE/profile.plist"
+  PLIST=/usr/libexec/PlistBuddy
+  profile_value() { "$PLIST" -c "Print :$1" "$STAGE/profile.plist"; }
+  APP_ID=$(profile_value Entitlements:com.apple.application-identifier)
+  TEAM_ID=$(profile_value Entitlements:com.apple.developer.team-identifier)
+  if [ "$(profile_value ProvisionsAllDevices)" != true ] ||
+     [ "$(profile_value Entitlements:com.apple.developer.aps-environment)" != production ] ||
+     [ "$APP_ID" != "$TEAM_ID.com.hobcrew.app" ]; then
+    echo "The profile must authorize production push for the HobCrew Developer ID app." >&2
+    exit 1
+  fi
+  ENTITLEMENTS="$STAGE/Release.entitlements"
+  cp macos/Runner/Release.entitlements "$ENTITLEMENTS"
+  "$PLIST" -c "Add :com.apple.application-identifier string $APP_ID" "$ENTITLEMENTS"
+  "$PLIST" -c "Add :com.apple.developer.team-identifier string $TEAM_ID" "$ENTITLEMENTS"
+  "$PLIST" -c "Add :com.apple.developer.aps-environment string production" "$ENTITLEMENTS"
+  "$PLIST" -c "Add :keychain-access-groups array" \
+    -c "Add :keychain-access-groups:0 string $APP_ID" "$ENTITLEMENTS"
+  PUSH_ENABLED=true
 fi
 
 VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
@@ -61,6 +92,7 @@ STAMP=$(date +%Y-%m-%dT%H:%M)
 
 flutter build macos --release \
   --build-number="$BUILD" \
+  --dart-define=HOBCREW_MACOS_PUSH="$PUSH_ENABLED" \
   --dart-define=GIT_SHA="$SHA" \
   --dart-define=BUILD_TIME="$STAMP"
 
@@ -71,6 +103,9 @@ if [ -z "$APP" ]; then
   exit 1
 fi
 NAME=$(basename "$APP" .app)
+if [ "$PUSH_ENABLED" = true ]; then
+  cp "$PROVISIONING" "$APP/Contents/embedded.provisionprofile"
+fi
 
 # Xcode signs the build ad hoc. Sign again with the hardened runtime, which
 # notarization requires: nested code first, the app with its entitlements last.
@@ -80,19 +115,17 @@ find "$APP/Contents/Frameworks" -depth \
     codesign --force "${SIGN[@]}" --sign "$IDENTITY" "$CODE"
   done
 codesign --force "${SIGN[@]}" \
-  --entitlements macos/Runner/Release.entitlements \
+  --entitlements "$ENTITLEMENTS" \
   --sign "$IDENTITY" "$APP"
 codesign --verify --deep --strict "$APP"
 
 SUFFIX=
 [ "$LOCAL" = 1 ] && SUFFIX=-local
 DMG=build/hobcrew-macos-$VERSION-$BUILD$SUFFIX.dmg
-STAGE=$(mktemp -d)
-trap 'rm -rf "$STAGE"' EXIT
-ditto "$APP" "$STAGE/$NAME.app"
-ln -s /Applications "$STAGE/Applications"
+ditto "$APP" "$STAGE/disk/$NAME.app"
+ln -s /Applications "$STAGE/disk/Applications"
 hdiutil create -quiet -ov -fs HFS+ -format UDZO \
-  -volname "$NAME" -srcfolder "$STAGE" "$DMG"
+  -volname "$NAME" -srcfolder "$STAGE/disk" "$DMG"
 
 if [ "$LOCAL" = 1 ]; then
   echo "Built $DMG (build $BUILD, $SHA): ad-hoc signature, not notarized," \

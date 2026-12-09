@@ -18,7 +18,7 @@ stored and used. If you run the server yourself, that is you.
 
 ## Push notifications
 
-If you allow notifications on Android or iOS, the app can register its
+If you allow notifications on Android, iOS or macOS, the app can register its
 installation with Google Firebase Cloud Messaging, which delivers alerts.
 For participating crews, HobCrew associates the installation identifier
 with the connected crew and your notification language. This lets us send
