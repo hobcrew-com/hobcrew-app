@@ -349,10 +349,12 @@ void main() {
   group('screen', () {
     setUp(() => SharedPreferences.setMockInitialValues({}));
 
-    testWidgets('"+" adds a team and opens its group chat', (tester) async {
+    testWidgets('Discover adds a team and opens its group chat', (
+      tester,
+    ) async {
       SharedPreferences.setMockInitialValues({'welcomeSeen': true});
       // Tall enough that a team's whole page is built.
-      tester.view.physicalSize = const Size(900, 3200);
+      tester.view.physicalSize = const Size(393, 2000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       HttpOverrides.global = null;
@@ -389,12 +391,17 @@ void main() {
         await tester.pump(const Duration(milliseconds: 500));
       }
 
-      await tester.tap(find.byTooltip(s.create));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(s.newHob));
+      await tester.tap(find.widgetWithText(NavigationDestination, s.discover));
       await tester.pumpAndSettle();
       await tester.tap(find.text(s.teamsSection));
       await settleAsync(() => find.text('Vývojový tým').evaluate().isNotEmpty);
+      await tester.tap(find.text('Vývojový tým'));
+      await settleAsync(
+        () => find.text(s.teamFolder('Vývoj')).evaluate().isNotEmpty,
+      );
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.byType(NavigationBar), findsOneWidget);
       await tester.tap(find.text('Vývojový tým'));
       await settleAsync(
         () => find.text(s.teamFolder('Vývoj')).evaluate().isNotEmpty,

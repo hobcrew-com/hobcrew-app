@@ -162,24 +162,13 @@ void main() {
 
     final cto = Hob(name: 'cto', displayName: 'CTO');
 
-    /// The list's "+" menu, then its New Hob item.
-    Future<void> openFromMenu(WidgetTester tester) async {
-      await tester.tap(find.byTooltip('Vytvořit'));
+    Future<void> openFromDiscover(WidgetTester tester) async {
+      await tester.tap(find.widgetWithText(NavigationDestination, 'Objevit'));
       await tester.pumpAndSettle();
-      final menu = find.byType(PopupMenuItem<VoidCallback>);
-      expect(menu, findsOneWidget);
-      await tester.tap(
-        find.descendant(of: menu, matching: find.text('Nový Hobík')),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Přidat Hobíka'), findsOneWidget);
       expect(find.text('S čím ti má Hobík pomoct?'), findsOneWidget);
-      expect(find.byType(NewHobForm), findsNothing);
-    }
-
-    Future<void> switchToCustom(WidgetTester tester) async {
-      await tester.tap(find.text('Vlastní Hobík'));
+      await tester.tap(find.byTooltip('Vytvořit Hobíka'));
       await tester.pumpAndSettle();
+      expect(find.byType(NewHobForm), findsOneWidget);
     }
 
     Future<void> openPage(WidgetTester tester) async {
@@ -191,8 +180,7 @@ void main() {
           child: const MaterialApp(home: HobsScreen()),
         ),
       );
-      await openFromMenu(tester);
-      await switchToCustom(tester);
+      await openFromDiscover(tester);
     }
 
     FilledButton create(WidgetTester tester) =>
@@ -207,14 +195,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Zatím tu není žádný Hobík'), findsOneWidget);
-      expect(find.widgetWithText(FilledButton, 'Nový Hobík'), findsOne);
-      await tester.tap(find.widgetWithText(FilledButton, 'Nový Hobík'));
+      expect(find.widgetWithText(FilledButton, 'Objevit'), findsOne);
+      await tester.tap(find.widgetWithText(FilledButton, 'Objevit'));
       await tester.pumpAndSettle();
       expect(find.byType(TeamCatalogScreen), findsOneWidget);
       expect(find.byType(NewHobForm), findsNothing);
     });
 
-    testWidgets('the list offers a new Hob', (tester) async {
+    testWidgets('Discover offers a custom Hob', (tester) async {
       await openPage(tester);
       expect(find.byType(NewHobForm), findsOneWidget);
       expect(create(tester).onPressed, isNull);
@@ -269,7 +257,7 @@ void main() {
       await tester.tap(button.hitTestable());
       await tester.pumpAndSettle();
       // Offline: no gateway to create it on.
-      expect(find.byType(TeamCatalogScreen), findsOneWidget);
+      expect(find.byType(NewHobForm), findsOneWidget);
       expect(
         find.text(
           'Hobíka se nepodařilo vytvořit: Aplikace není připojená k serveru.',
@@ -282,15 +270,16 @@ void main() {
       await openPage(tester);
       await tester.tap(find.byType(CloseButton));
       await tester.pumpAndSettle();
-      expect(find.byType(TeamCatalogScreen), findsNothing);
+      expect(find.byType(NewHobForm), findsNothing);
 
-      await openFromMenu(tester);
-      await switchToCustom(tester);
+      await openFromDiscover(tester);
       final name = find.widgetWithText(TextField, 'Jméno');
       await tester.enterText(name, 'Péťa');
       await tester.tap(find.text('Marketplace'));
       await tester.pumpAndSettle();
-      await switchToCustom(tester);
+
+      await tester.tap(find.text('Vlastní Hobík'));
+      await tester.pumpAndSettle();
       expect(tester.widget<TextField>(name).controller!.text, 'Péťa');
       await tester.tap(find.text('Marketplace'));
       await tester.pump();
@@ -299,7 +288,7 @@ void main() {
       expect(find.text('Zahodit neuložené změny?'), findsOne);
       await tester.tap(find.text('Zahodit'));
       await tester.pumpAndSettle();
-      expect(find.byType(TeamCatalogScreen), findsNothing);
+      expect(find.byType(NewHobForm), findsNothing);
     });
   });
 }

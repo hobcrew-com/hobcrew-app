@@ -14,7 +14,9 @@ import 'sheets.dart';
 /// App settings: the biometric lock (when the device has one),
 /// notifications and the language (follow the device, or pin one of the language packs).
 class SettingsScreen extends StatelessWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({super.key, this.accountActions});
+
+  final Widget? accountActions;
 
   /// A side sheet on wide screens, a tall bottom sheet on phones. Every
   /// switch saves at once, so it closes like any sheet.
@@ -34,7 +36,11 @@ class SettingsScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         leading: inSheet(context) ? const CloseButton() : null,
-        title: Text(s.settings),
+        title: Text(accountActions == null ? s.settings : s.account),
+        actions: [
+          if (accountActions case final actions?)
+            Padding(padding: const EdgeInsets.only(right: 12), child: actions),
+        ],
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),

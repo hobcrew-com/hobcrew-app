@@ -30,16 +30,29 @@ enum _AddMode { marketplace, custom }
 /// Adds a Hob from the Marketplace or creates a custom Hob. Marketplace also
 /// offers ready-made teams and their existing import flow.
 class TeamCatalogScreen extends StatefulWidget {
-  const TeamCatalogScreen({super.key});
+  const TeamCatalogScreen({super.key, this.onAdded})
+    : _initialCard = null,
+      _startWithCustom = false;
+
+  const TeamCatalogScreen._sheet(this._initialCard, this._startWithCustom)
+    : onAdded = null;
+
+  /// A callback makes this the Discover tab. Sheets return their result.
+  final ValueChanged<MarketplaceResult>? onAdded;
+  final TeamCard? _initialCard;
+  final bool _startWithCustom;
 
   /// Returns an added Hob or team, or null when the user closes the screen.
-  static Future<MarketplaceResult?> open(BuildContext context) =>
-      showScreenSheet<MarketplaceResult>(
-        context,
-        kind: SheetKind.fullscreen,
-        guarded: true,
-        builder: (_) => const TeamCatalogScreen(),
-      );
+  static Future<MarketplaceResult?> open(
+    BuildContext context, {
+    TeamCard? card,
+    bool startWithCustom = false,
+  }) => showScreenSheet<MarketplaceResult>(
+    context,
+    kind: SheetKind.fullscreen,
+    guarded: true,
+    builder: (_) => TeamCatalogScreen._sheet(card, startWithCustom),
+  );
 
   @override
   State<TeamCatalogScreen> createState() => _TeamCatalogScreenState();
@@ -65,7 +78,12 @@ class _TeamCatalogScreenState extends State<TeamCatalogScreen> {
   @override
   void initState() {
     super.initState();
-    _loadHobs();
+    if (widget._startWithCustom) _mode = _AddMode.custom;
+    if (widget._initialCard case final card?) {
+      _openCard(card);
+    } else {
+      _loadHobs();
+    }
   }
 
   Future<void> _loadHobs() async {
@@ -116,17 +134,38 @@ class _TeamCatalogScreenState extends State<TeamCatalogScreen> {
     }
   }
 
+  void _finish(MarketplaceResult result) {
+    final onAdded = widget.onAdded;
+    if (onAdded != null) {
+      onAdded(result);
+    } else {
+      Navigator.pop<MarketplaceResult>(context, result);
+    }
+  }
+
   Future<void> _openHob(MarketplaceHob template) async {
+    final app = context.read<AppState>();
+    final account = app.activeId;
     final hob = await Navigator.of(context).push<Hob>(
       MaterialPageRoute(builder: (_) => MarketplaceHobView(template: template)),
     );
-    if (hob != null && mounted) {
-      Navigator.pop<MarketplaceResult>(context, (
-        team: null,
-        hob: hob,
-        createdFromScratch: false,
-      ));
+    if (hob != null && mounted && app.activeId == account) {
+      _finish((team: null, hob: hob, createdFromScratch: false));
     }
+  }
+
+  Future<void> _openAddSheet({
+    TeamCard? card,
+    bool startWithCustom = false,
+  }) async {
+    final app = context.read<AppState>();
+    final account = app.activeId;
+    final result = await TeamCatalogScreen.open(
+      context,
+      card: card,
+      startWithCustom: startWithCustom,
+    );
+    if (result != null && mounted && app.activeId == account) _finish(result);
   }
 
   Future<void> _openCard(TeamCard card) async {
@@ -147,11 +186,17 @@ class _TeamCatalogScreenState extends State<TeamCatalogScreen> {
     }
   }
 
-  void _backToList() => setState(() {
-    _card = null;
-    _plan = null;
-    _teamError = null;
-  });
+  void _backToList() {
+    if (widget._initialCard != null) {
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(() {
+      _card = null;
+      _plan = null;
+      _teamError = null;
+    });
+  }
 
   /// The picked team's picture, kept for the import page.
   Uri? _cover;
@@ -169,11 +214,7 @@ class _TeamCatalogScreenState extends State<TeamCatalogScreen> {
   Future<void> _run(TeamImport import) async {
     final done = await import.run();
     if (done && mounted) {
-      Navigator.pop<MarketplaceResult>(context, (
-        team: import,
-        hob: null,
-        createdFromScratch: false,
-      ));
+      _finish((team: import, hob: null, createdFromScratch: false));
     }
   }
 
@@ -253,6 +294,36 @@ class _TeamCatalogScreenState extends State<TeamCatalogScreen> {
   Widget build(BuildContext context) {
     final s = Strings.of(context);
     final catalog = context.read<AppState>().teamCatalog;
+    final embedded = widget.onAdded != null;
+    final catalogView = _CatalogView(
+      tab: _tab,
+      onTab: _selectTab,
+      onHob: _openHob,
+      hobs: _hobs,
+      hobsFailed: _hobsFailed,
+      onRetryHobs: _loadHobs,
+      cards: _cards,
+      error: _cardsError,
+      coverOf: catalog.coverOf,
+      onRetry: _loadCards,
+      onOpen: embedded ? (card) => _openAddSheet(card: card) : _openCard,
+    );
+    if (embedded) {
+      return Scaffold(
+        appBar: AppBar(
+          title: Text(s.discover),
+          centerTitle: false,
+          actions: [
+            IconButton(
+              tooltip: s.createCustomHob,
+              onPressed: () => _openAddSheet(startWithCustom: true),
+              icon: const Icon(Icons.person_add_alt_outlined),
+            ),
+          ],
+        ),
+        body: catalogView,
+      );
+    }
     final detail = _teamDetail(catalog);
     return Stack(
       fit: StackFit.expand,
@@ -289,19 +360,7 @@ class _TeamCatalogScreenState extends State<TeamCatalogScreen> {
                       Visibility(
                         visible: _mode == _AddMode.marketplace,
                         maintainState: true,
-                        child: _CatalogView(
-                          tab: _tab,
-                          onTab: _selectTab,
-                          onHob: _openHob,
-                          hobs: _hobs,
-                          hobsFailed: _hobsFailed,
-                          onRetryHobs: _loadHobs,
-                          cards: _cards,
-                          error: _cardsError,
-                          coverOf: catalog.coverOf,
-                          onRetry: _loadCards,
-                          onOpen: _openCard,
-                        ),
+                        child: catalogView,
                       ),
                       Visibility(
                         visible: _mode == _AddMode.custom,
@@ -310,10 +369,11 @@ class _TeamCatalogScreenState extends State<TeamCatalogScreen> {
                           guardDismissal: detail == null,
                           onCreatingChanged: (creating) =>
                               setState(() => _creatingCustom = creating),
-                          onCreated: (hob) => Navigator.pop<MarketplaceResult>(
-                            context,
-                            (team: null, hob: hob, createdFromScratch: true),
-                          ),
+                          onCreated: (hob) => _finish((
+                            team: null,
+                            hob: hob,
+                            createdFromScratch: true,
+                          )),
                         ),
                       ),
                     ],

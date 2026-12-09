@@ -2083,7 +2083,12 @@ class AppState extends ChangeNotifier {
         if (i >= 0) {
           final previous = groups[i];
           groups[i] = chat.room.copyWith(latestSeq: chat.lastSeq);
-          if (account != null && previous.name != chat.room.name) {
+          if (account != null &&
+              (previous.name != chat.room.name ||
+                  !listEquals(
+                    previous.members.map((member) => member.memberId).toList(),
+                    chat.room.members.map((member) => member.memberId).toList(),
+                  ))) {
             unawaited(history?.saveRooms(account, groups));
           }
         }

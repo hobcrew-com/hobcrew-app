@@ -80,6 +80,9 @@ class StringsCs extends Strings {
   // --- hob list ------------------------------------------------------------
   @override
   String get hobsTitle => 'Hobíci';
+
+  @override
+  String get discover => 'Objevit';
   @override
   String get pickHob => 'Vyber Hobíka vlevo';
   @override
@@ -911,6 +914,32 @@ class StringsCs extends Strings {
   String get groupEmpty => 'Napiš první zprávu, odpoví ti všichni Hobíci.';
   @override
   String get groupOptions => 'Možnosti skupiny';
+
+  @override
+  String get groupAddMember => 'Přidat Hobíka';
+  @override
+  String get groupAddMemberUnavailable => 'Teď nelze přidat Hobíka';
+  @override
+  String get groupAddMemberUnconfirmed =>
+      'Server přidání nepotvrdil. Zkontroluj členy skupiny.';
+  @override
+  String get groupAddMemberFailed =>
+      'Hobíka se nepodařilo přidat. Zkontroluj členy a zkus to znovu.';
+  @override
+  String get groupAddMemberEmpty =>
+      'Všichni dostupní Hobíci už jsou ve skupině.';
+  @override
+  String groupAddMemberTitle(String name) => 'Přidat do skupiny Hobíka $name?';
+  @override
+  String get groupAddMemberHistory =>
+      'Historie zůstane v tomto chatu. Nový Hobík může dostat nedávné zprávy jako kontext.';
+  @override
+  String groupMemberAdded(String name) => '$name je ve skupině';
+  @override
+  String get newGroupFromChat => 'Nová skupina z tohoto chatu';
+  @override
+  String get newGroupFromChatHint =>
+      'Vyber Hobíky pro nový chat. Dosavadní zprávy zůstanou v původním chatu.';
   @override
   String get renameGroup => 'Přejmenovat';
   @override

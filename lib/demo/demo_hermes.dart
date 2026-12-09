@@ -32,6 +32,7 @@ class DemoHermes {
   static Future<FakeHermesServer> _start(TeamCatalogClient catalog) async {
     final server = seedDemo(
       FakeHermesServer()
+        ..groupMembershipUpdatesEnabled = true
         ..canonical = true
         ..simulateBusyInput = true
         ..replyDelay = const Duration(seconds: 3),

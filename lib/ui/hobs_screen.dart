@@ -29,6 +29,8 @@ import 'team_catalog_screen.dart';
 import 'theme.dart';
 import 'welcome_sheet.dart';
 
+enum _HomeTab { hobs, discover, account }
+
 /// Hob roster grouped into the user's folders. On wide screens the chat
 /// opens beside the list (like the dashboard); on phones it is pushed.
 class HobsScreen extends StatefulWidget {
@@ -41,6 +43,17 @@ class HobsScreen extends StatefulWidget {
 class _HobsScreenState extends State<HobsScreen> {
   String? _selected;
   bool _wide = false;
+  _HomeTab _tab = _HomeTab.hobs;
+  bool _visitedDiscover = false;
+
+  void _selectTab(_HomeTab tab) {
+    if (_tab == tab) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _tab = tab;
+      if (tab == _HomeTab.discover) _visitedDiscover = true;
+    });
+  }
 
   /// The share last offered, so one share opens the picker once.
   List<SharedItem>? _offeredShare;
@@ -164,6 +177,8 @@ class _HobsScreenState extends State<HobsScreen> {
       app.setOpenHob(hob.name);
       return;
     }
+    _selectTab(_HomeTab.hobs);
+    _searchFocus.unfocus();
     app.setOpenHob(hob.name);
     await Navigator.of(context)
         .push(MaterialPageRoute(builder: (_) => ChatScreen(hob: hob)));
@@ -209,20 +224,35 @@ class _HobsScreenState extends State<HobsScreen> {
       });
       return;
     }
-    await Navigator.of(context)
-        .push(MaterialPageRoute(builder: (_) => GroupChatScreen(room: room)));
-    if (!mounted) return;
+    _selectTab(_HomeTab.hobs);
+    _searchFocus.unfocus();
+    final account = app.activeId;
+    final created = await Navigator.of(context).push<GroupRoom>(
+      MaterialPageRoute(
+        builder: (context) => GroupChatScreen(
+          room: room,
+          onGroupCreated: (created) => Navigator.of(context).pop(created),
+        ),
+      ),
+    );
+    if (!mounted || app.activeId != account) return;
     // A notification may have replaced this group with another chat already.
     if (app.openGroup == room.roomId) app.setOpenGroup(null);
+    if (created != null) await _openGroup(created, _wide);
   }
 
   /// Opens the Hob or team chat after adding it from the catalog or form.
   Future<void> _newHob(bool wide) async {
-    final s = Strings.of(context);
     final app = context.read<AppState>();
     final account = app.activeId;
     final result = await TeamCatalogScreen.open(context);
     if (result == null || !mounted || app.activeId != account) return;
+    await _openAdded(result, wide);
+  }
+
+  Future<void> _openAdded(MarketplaceResult result, bool wide) async {
+    final s = Strings.of(context);
+    final app = context.read<AppState>();
     if (result.hob case final hob?) {
       if (result.createdFromScratch) {
         showToast(context, s.hobCreated(hob.displayName));
@@ -254,6 +284,10 @@ class _HobsScreenState extends State<HobsScreen> {
     return LayoutBuilder(
       builder: (context, c) {
         final wide = _wide = c.maxWidth >= _splitBreakpoint;
+        final mobile =
+            !wide &&
+            (defaultTargetPlatform == TargetPlatform.iOS ||
+                defaultTargetPlatform == TargetPlatform.android);
         if ((app.pendingChat != null || app.pendingGroup != null) &&
             !app.locked) {
           _openPending(wide);
@@ -266,6 +300,7 @@ class _HobsScreenState extends State<HobsScreen> {
             : app.groupById(_selectedGroup!);
         final list = _HobList(
           searchFocus: _searchFocus,
+          onDiscover: mobile ? () => _selectTab(_HomeTab.discover) : null,
           selected: wide ? _selected : null,
           heroes: !wide,
           selectedGroup: wide ? _selectedGroup : null,
@@ -281,12 +316,18 @@ class _HobsScreenState extends State<HobsScreen> {
         Widget keys(Widget child) => CallbackShortcuts(
           bindings: {
             _shortcut(LogicalKeyboardKey.keyN): () => _newHob(wide),
-            _shortcut(LogicalKeyboardKey.keyK): _searchFocus.requestFocus,
+            _shortcut(LogicalKeyboardKey.keyK): () {
+              if (mobile) _selectTab(_HomeTab.hobs);
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _searchFocus.requestFocus();
+              });
+            },
             _shortcut(LogicalKeyboardKey.comma): () =>
                 SettingsScreen.open(context),
           },
           child: Focus(autofocus: true, child: child),
         );
+        if (mobile) return keys(_mobileHome(context, app, list));
         if (!wide) return keys(list);
         final pane = _paneWidth.clamp(
           _paneMin,
@@ -313,6 +354,7 @@ class _HobsScreenState extends State<HobsScreen> {
                           room: group,
                           embedded: true,
                           onClosed: () => setState(() => _selectedGroup = null),
+                          onGroupCreated: (room) => _openGroup(room, _wide),
                         )
                       : selected == null
                       ? const _EmptyDetail()
@@ -327,6 +369,102 @@ class _HobsScreenState extends State<HobsScreen> {
           ),
         );
       },
+    );
+  }
+
+  Widget _mobileHome(BuildContext context, AppState app, Widget list) {
+    final s = Strings.of(context);
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    Widget destination(_HomeTab tab, Widget child) => TickerMode(
+      enabled: _tab == tab,
+      child: ExcludeFocus(
+        excluding: _tab != tab,
+        child: HeroMode(
+          enabled: _tab == tab,
+          child: tab == _HomeTab.hobs
+              ? child
+              : PrimaryScrollController.none(child: child),
+        ),
+      ),
+    );
+
+    return PopScope(
+      canPop: _tab == _HomeTab.hobs,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _selectTab(_HomeTab.hobs);
+      },
+      child: Scaffold(
+        body: IndexedStack(
+          index: _tab.index,
+          sizing: StackFit.expand,
+          children: [
+            destination(_HomeTab.hobs, list),
+            destination(
+              _HomeTab.discover,
+              _visitedDiscover
+                  ? TeamCatalogScreen(
+                      onAdded: (result) => _openAdded(result, _wide),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+            destination(
+              _HomeTab.account,
+              SettingsScreen(
+                accountActions: _AccountButton(
+                  app: app,
+                  showRosterActions: false,
+                ),
+              ),
+            ),
+          ],
+        ),
+        bottomNavigationBar: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: cs.outlineVariant)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: NavigationBarTheme(
+              data: NavigationBarThemeData(
+                labelTextStyle: WidgetStateProperty.resolveWith((states) {
+                  final selected = states.contains(WidgetState.selected);
+                  return theme.textTheme.labelMedium?.copyWith(
+                    color: selected
+                        ? cs.onPrimaryContainer
+                        : cs.onSurfaceVariant,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  );
+                }),
+              ),
+              child: NavigationBar(
+                height: textBarHeight(context, text: 18, rest: 46),
+                backgroundColor: cs.surfaceContainerLowest,
+                indicatorColor: cs.primaryContainer,
+                elevation: 0,
+                selectedIndex: _tab.index,
+                onDestinationSelected: (index) =>
+                    _selectTab(_HomeTab.values[index]),
+                destinations: [
+                  NavigationDestination(
+                    icon: const Icon(Icons.forum_outlined, size: 22),
+                    label: s.hobsTitle,
+                  ),
+                  NavigationDestination(
+                    icon: const Icon(Icons.explore_outlined, size: 22),
+                    label: s.discover,
+                  ),
+                  NavigationDestination(
+                    icon: const Icon(Icons.person_outline, size: 22),
+                    label: s.account,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -408,6 +546,7 @@ class _HobList extends StatefulWidget {
     required this.onOpen,
     required this.onOpenGroup,
     required this.onNewHob,
+    this.onDiscover,
     this.onDeleted,
     this.selected,
     this.selectedGroup,
@@ -428,6 +567,9 @@ class _HobList extends StatefulWidget {
   final void Function(Hob hob)? onDeleted;
   final void Function(GroupRoom room) onOpenGroup;
   final VoidCallback onNewHob;
+
+  /// Present when the list is a tab in the phone navigation.
+  final VoidCallback? onDiscover;
   final String? selected;
   final String? selectedGroup;
 
@@ -440,6 +582,8 @@ class _HobListState extends State<_HobList> {
 
   /// The list sits under the bar: a hairline marks where the bar ends.
   bool _scrolled = false;
+
+  bool get _inMobileTabs => widget.onDiscover != null;
 
   @override
   void initState() {
@@ -490,17 +634,37 @@ class _HobListState extends State<_HobList> {
                 height: 1.1,
               ),
             ),
-            _ConnectionLine(status: app.connection),
+            _ConnectionLine(
+              status: app.connection,
+              showConnected: _inMobileTabs,
+              server: _inMobileTabs ? app.activeAccount?.label : null,
+            ),
           ],
         ),
         actions: [
-          _NewButton(
-            onNewHob: widget.onNewHob,
-            onNewGroup: app.groupsSupported == true ? _newGroup : null,
-          ),
-          const SizedBox(width: 8),
-          _AccountButton(app: app),
-          const SizedBox(width: 12),
+          if (_inMobileTabs) ...[
+            if (app.hasUnread)
+              IconButton(
+                tooltip: s.markAllRead,
+                onPressed: app.markAllRead,
+                icon: const Icon(Icons.done_all),
+              ),
+            if (app.groupsSupported == true)
+              IconButton(
+                tooltip: s.newGroupChat,
+                onPressed: _newGroup,
+                icon: const Icon(Icons.group_add_outlined),
+              ),
+            const SizedBox(width: 8),
+          ] else ...[
+            _NewButton(
+              onNewHob: widget.onNewHob,
+              onNewGroup: app.groupsSupported == true ? _newGroup : null,
+            ),
+            const SizedBox(width: 8),
+            _AccountButton(app: app),
+            const SizedBox(width: 12),
+          ],
         ],
         bottom: PreferredSize(
           preferredSize: Size.fromHeight(
@@ -630,9 +794,9 @@ class _HobListState extends State<_HobList> {
           title: s.noHobsTitle,
           body: s.noHobs,
           action: FilledButton.icon(
-            onPressed: widget.onNewHob,
-            icon: const Icon(Icons.add),
-            label: Text(s.newHob),
+            onPressed: widget.onDiscover ?? widget.onNewHob,
+            icon: Icon(_inMobileTabs ? Icons.explore_outlined : Icons.add),
+            label: Text(_inMobileTabs ? s.discover : s.newHob),
           ),
         );
       }
@@ -651,6 +815,7 @@ class _HobListState extends State<_HobList> {
     }
     if (!app.hasFolders) {
       return ListView(
+        key: const PageStorageKey('hob-list'),
         children: [
           ?groupSection,
           if (groupSection != null && sections.isNotEmpty)
@@ -677,6 +842,7 @@ class _HobListState extends State<_HobList> {
         if (s.key == HobSection.unassignedKey) s,
     ];
     return ReorderableListView.builder(
+      key: const PageStorageKey('hob-folders'),
       onReorderStart: (_) => HapticFeedback.selectionClick(),
       header: groupSection,
       buildDefaultDragHandles: false,
@@ -944,7 +1110,10 @@ class _HobListState extends State<_HobList> {
   }
 
   Future<void> _newGroup({Hob? withHob}) async {
-    final room = await showNewGroupDialog(context, withHob: withHob);
+    final room = await showNewGroupDialog(
+      context,
+      initialProfiles: [?withHob?.name],
+    );
     if (room != null && mounted) widget.onOpenGroup(room);
   }
 
@@ -1655,9 +1824,15 @@ class _GroupRow extends StatelessWidget {
 /// The connection state in words under the screen title, so the colored
 /// mark never has to be decoded on its own.
 class _ConnectionLine extends StatelessWidget {
-  const _ConnectionLine({required this.status});
+  const _ConnectionLine({
+    required this.status,
+    required this.showConnected,
+    this.server,
+  });
 
   final ConnectionStatus status;
+  final bool showConnected;
+  final String? server;
 
   @override
   Widget build(BuildContext context) {
@@ -1672,9 +1847,9 @@ class _ConnectionLine extends StatelessWidget {
         s.disconnected,
       ),
     };
-    // Connected is the normal state and needs no words; the line only
-    // shows up when something is off, and slides away once it is fixed.
     final connected = status == ConnectionStatus.connected;
+    final server = this.server;
+    final text = server == null ? label : '$label · $server';
     final duration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : const Duration(milliseconds: 220);
@@ -1682,26 +1857,32 @@ class _ConnectionLine extends StatelessWidget {
       duration: duration,
       curve: Curves.easeOutCubic,
       alignment: Alignment.topLeft,
-      child: connected
-          ? const SizedBox(width: 0, height: 0)
+      child: connected && !showConnected
+          ? const SizedBox.shrink()
           : Padding(
               padding: const EdgeInsets.only(top: 2),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    status == ConnectionStatus.connecting
-                        ? Icons.sync
-                        : Icons.cloud_off_outlined,
-                    size: 14,
-                    color: color,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    label,
-                    style: theme.textTheme.labelMedium?.copyWith(
+                  if (!connected) ...[
+                    Icon(
+                      status == ConnectionStatus.connecting
+                          ? Icons.sync
+                          : Icons.cloud_off_outlined,
+                      size: 14,
                       color: color,
-                      fontWeight: FontWeight.w600,
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  Flexible(
+                    child: Text(
+                      text,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: color,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ],
@@ -1878,9 +2059,10 @@ class _CountLabel extends StatelessWidget {
 /// The active account's mark. Opens the account menu: who is signed in
 /// where, the other saved servers to switch to, and the account actions.
 class _AccountButton extends StatelessWidget {
-  const _AccountButton({required this.app});
+  const _AccountButton({required this.app, this.showRosterActions = true});
 
   final AppState app;
+  final bool showRosterActions;
 
   Future<void> _switch(BuildContext context, ServerAccount to) async {
     final s = Strings.of(context);
@@ -2016,7 +2198,7 @@ class _AccountButton extends StatelessWidget {
             ),
           ),
         const PopupMenuDivider(),
-        if (unread)
+        if (showRosterActions && unread)
           PopupMenuItem(
             value: 'read',
             child: _MenuRow(icon: Icons.done_all, label: s.markAllRead),
@@ -2033,10 +2215,11 @@ class _AccountButton extends StatelessWidget {
               label: s.manageAccounts,
             ),
           ),
-        PopupMenuItem(
-          value: 'settings',
-          child: _MenuRow(icon: Icons.settings_outlined, label: s.settings),
-        ),
+        if (showRosterActions)
+          PopupMenuItem(
+            value: 'settings',
+            child: _MenuRow(icon: Icons.settings_outlined, label: s.settings),
+          ),
         PopupMenuItem(
           value: 'logout',
           child: _MenuRow(
