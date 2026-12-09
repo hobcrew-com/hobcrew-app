@@ -474,6 +474,36 @@ void main() {
       expect(find.text(s.teamsSection), findsWidgets);
     });
 
+    testWidgets('the Discover tab fills the window for Hobs and teams', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final app = AppState()..teamCatalog = _client(_files());
+      addTearDown(app.dispose);
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: app,
+          child: MaterialApp(home: TeamCatalogScreen(onAdded: (_) {})),
+        ),
+      );
+      await tester.pumpAndSettle();
+      const s = StringsCs();
+      final list = find.byType(ListView);
+      expect(tester.getSize(list).width, 1200);
+      expect(tester.getTopLeft(find.text(s.marketplaceTaskHeading)).dx, 16);
+
+      await tester.tap(find.widgetWithText(ChoiceChip, s.teamsSection));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(list).width, 1200);
+      expect(tester.getTopLeft(find.text(s.teamsIntro)).dx, 16);
+      tester.view.physicalSize = const Size(800, 632);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(list).width, 800);
+      expect(tester.getTopLeft(find.text(s.teamsIntro)).dx, 16);
+    });
+
     testWidgets('five teams fit a narrow phone without overflowing', (
       tester,
     ) async {

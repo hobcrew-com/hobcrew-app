@@ -296,6 +296,7 @@ class _TeamCatalogScreenState extends State<TeamCatalogScreen> {
     final catalog = context.read<AppState>().teamCatalog;
     final embedded = widget.onAdded != null;
     final catalogView = _CatalogView(
+      fullWidth: embedded,
       tab: _tab,
       onTab: _selectTab,
       onHob: _openHob,
@@ -456,7 +457,7 @@ class _AddModeSwitch extends StatelessWidget {
   }
 }
 
-/// Centers a column of content at a readable width.
+/// A scrolling column that can be capped for use in a sheet.
 class _Body extends StatelessWidget {
   const _Body({required this.children, this.maxWidth = 620});
 
@@ -533,6 +534,7 @@ class _SectionLabel extends StatelessWidget {
 
 class _CatalogView extends StatelessWidget {
   const _CatalogView({
+    required this.fullWidth,
     required this.tab,
     required this.onTab,
     required this.onHob,
@@ -546,6 +548,7 @@ class _CatalogView extends StatelessWidget {
     required this.onOpen,
   });
 
+  final bool fullWidth;
   final _CatalogTab tab;
   final ValueChanged<_CatalogTab> onTab;
   final ValueChanged<MarketplaceHob> onHob;
@@ -564,7 +567,11 @@ class _CatalogView extends StatelessWidget {
     final theme = Theme.of(context);
     final list = cards;
     return _Body(
-      maxWidth: tab == _CatalogTab.hobs ? 620 : 980,
+      maxWidth: fullWidth
+          ? double.infinity
+          : tab == _CatalogTab.hobs
+          ? 620
+          : 980,
       children: [
         _CatalogTabs(tab: tab, onTab: onTab),
         const SizedBox(height: 12),
