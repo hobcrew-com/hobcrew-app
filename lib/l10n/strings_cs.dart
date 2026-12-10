@@ -1242,6 +1242,52 @@ class StringsCs extends Strings {
   @override
   String notifyClarify(String question) => 'Ptá se: $question';
   @override
+  String get attentionMoveHint => 'Podrž a přetáhni.';
+
+  @override
+  String get attentionMoveKeyboardHint => 'Podrž a přetáhni nebo použij šipky.';
+
+  @override
+  String get attentionMoveUp => 'Posunout nahoru';
+
+  @override
+  String get attentionMoveDown => 'Posunout dolů';
+
+  @override
+  String get attentionMoveLeft => 'Posunout doleva';
+
+  @override
+  String get attentionMoveRight => 'Posunout doprava';
+
+  @override
+  String get attentionTitle => 'Čeká na vás';
+
+  @override
+  String get attentionPending => 'K vyřízení';
+
+  @override
+  String get attentionReplies => 'Nové odpovědi';
+
+  @override
+  String get attentionApproval => 'Čeká na schválení';
+
+  @override
+  String get attentionQuestion => 'Doplňující otázka';
+
+  @override
+  String get attentionEmpty => 'Žádný Hob teď nečeká na vaše rozhodnutí.';
+
+  @override
+  String get attentionNoReplies => 'Zatím žádná nová odpověď.';
+
+  @override
+  String get attentionOffline =>
+      'Čekající požadavky uvidíte po připojení k serveru.';
+
+  @override
+  String get notifyActivity => 'Máte nové upozornění.';
+
+  @override
   String get notifyReplyDone => 'Dopsal odpověď.';
   @override
   String get notifyGroupFailed =>

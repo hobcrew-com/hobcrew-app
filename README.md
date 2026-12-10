@@ -51,8 +51,11 @@ No server yet? [Try the demo](#try-it-without-a-server).
   from the composer.
 - **Attachments.** Send photos, files up to 16 MB and links, or share them
   into a Hob from any other app.
-- **Notifications.** Hear about it when a Hob finishes a reply or waits for
-  you, in a Hob chat or a group chat.
+- **Needs you.** A floating bell appears in the roster when an approval or
+  question is waiting. Press and hold to drag it. Your device remembers where
+  you placed it.
+- **Notifications.** Get a private alert when a Hob finishes a reply or
+  waits for you.
 - **Several servers.** Add each server as its own account with a name
   and color, and switch between them from your avatar.
 - **Offline bar.** Without internet, a bar asks you to turn on Wi-Fi or
@@ -92,9 +95,9 @@ replies are canned, and the demo starts fresh each time you open the app.
 
 ## Good to know
 
-- Notifications come from the app itself, not from a push service. On iPhone
-  and iPad, a Hob that answers more than about 30 seconds after you leave the
-  app notifies you only when you open it again.
+- Participating HobCrew Boxes can notify you of activity in individual
+  Bot Chats while the app is in the background. Group chat alerts depend on
+  the app's connection.
 - Unread marks, collapsed folders and folder order stay on each device. A
   chat you read elsewhere still shows as unread here; *Mark all as read* in
   the account menu clears it.

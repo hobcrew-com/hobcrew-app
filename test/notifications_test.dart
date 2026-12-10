@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobs/api/group_models.dart';
@@ -13,6 +14,10 @@ import 'package:hobs/l10n/strings_cs.dart';
 import 'package:hobs/state/app_state.dart';
 import 'package:hobs/state/chat_controller.dart';
 import 'package:hobs/state/notifications.dart';
+import 'package:hobs/ui/attention_screen.dart';
+import 'package:hobs/ui/floating_attention.dart';
+import 'package:hobs/ui/hobs_screen.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'biometric_lock_test.dart' show FakeBiometrics;
@@ -154,7 +159,7 @@ void main() {
     return chat;
   }
 
-  test('a reply finished in the background notifies with a preview', () async {
+  test('a reply finished in the background notifies without revealing its contents', () async {
     final app = await signedIn();
     final chat = await openChat(app, leave: false);
 
@@ -166,8 +171,8 @@ void main() {
 
     final n = notifier.shown.single;
     expect(n.key, 'hob:cto');
-    expect(n.title, 'CTO');
-    expect(n.body, 'Ahoj, svete!');
+    expect(n.title, 'HobCrew');
+    expect(n.body, Strings.current.notifyActivity);
     expect(n.blocking, isFalse);
 
     // A second prompt does not ask again.
@@ -191,8 +196,8 @@ void main() {
     await waitFor(() => chat.approval != null);
     await waitFor(() => notifier.shown.isNotEmpty);
     final n = notifier.shown.single;
-    expect(n.title, 'CTO');
-    expect(n.body, Strings.current.notifyApproval('ls /'));
+    expect(n.title, 'HobCrew');
+    expect(n.body, Strings.current.notifyActivity);
     expect(n.blocking, isTrue);
 
     // The socket drops; the resume snapshot still lists the prompt.
@@ -213,37 +218,35 @@ void main() {
     app.dispose();
   });
 
-  test(
-    'a notification button answers that request, and only that one',
-    () async {
-      server
-        ..canonical = true
-        ..askApproval = true;
-      final app = await signedIn();
-      final chat = await openChat(app, leave: false);
-      app.onAppHidden();
+  test('an old notification action only opens the chat', () async {
+    server
+      ..canonical = true
+      ..askApproval = true;
+    final app = await signedIn();
+    final chat = await openChat(app, leave: false);
+    app.onAppHidden();
 
-      unawaited(chat.send('ls'));
-      await waitFor(() => chat.approval != null);
-      await waitFor(() => notifier.shown.isNotEmpty);
-      final ref = notifier.approvals.single;
-      expect(ref, chat.approvalRef, reason: 'the buttons name this request');
+    unawaited(chat.send('ls'));
+    await waitFor(() => chat.approval != null);
+    await waitFor(() => notifier.shown.isNotEmpty);
+    expect(notifier.approvals.single, isNull);
+    final ref = chat.approvalRef;
 
-      // A stale button (another request) is ignored; the chat still opens.
-      app.openChatFromNotification('hob:cto#once#prompt:older');
-      expect(chat.approval, isNotNull);
-      expect(app.pendingChat, 'cto');
+    // A stale button (another request) is ignored; the chat still opens.
+    app.openChatFromNotification('hob:cto#once#prompt:older');
+    expect(chat.approval, isNotNull);
+    expect(app.pendingChat, 'cto');
 
-      app.openChatFromNotification('hob:cto#once#$ref');
-      expect(chat.approval, isNull, reason: 'answered from the notification');
-      await waitFor(() => !chat.busy);
-      expect(
-        server.calls.where((call) => call['method'] == 'approval.respond'),
-        hasLength(1),
-      );
-      app.dispose();
-    },
-  );
+    app.openChatFromNotification('hob:cto#once#$ref');
+    expect(chat.approval, isNotNull);
+    expect(
+      server.calls.where((call) => call['method'] == 'approval.respond'),
+      isEmpty,
+    );
+    chat.answerApproval('once');
+    await waitFor(() => !chat.busy);
+    app.dispose();
+  });
 
   test('biometric protection keeps notification approvals in the app', () async {
     server
@@ -295,7 +298,7 @@ void main() {
     unawaited(chat.send('Review this request'));
     await waitFor(() => chat.approval != null);
     await waitFor(() => notifier.shown.isNotEmpty);
-    final ref = notifier.approvals.single;
+    final ref = chat.approvalRef;
     expect(ref, isNotNull);
 
     final logout = app.logout();
@@ -324,12 +327,12 @@ void main() {
 
     await waitFor(() => chat.approval != null);
     await waitFor(() => notifier.shown.isNotEmpty);
-    expect(notifier.shown.single.body, Strings.current.notifyApproval('ls /'));
+    expect(notifier.shown.single.body, Strings.current.notifyActivity);
 
     chat.answerApproval('once');
     await waitFor(() => !chat.busy);
     await waitFor(() => notifier.shown.length == 2);
-    expect(notifier.shown.last.body, 'Ahoj, svete!');
+    expect(notifier.shown.last.body, Strings.current.notifyActivity);
     expect(background.ends, 1, reason: 'released once the turn ended');
 
     // The next turn's request reuses the id (the fake server always sends
@@ -487,18 +490,20 @@ void main() {
     final host = server.baseUrl.host;
     String tag(String value) => sha256.convert(utf8.encode(value)).toString();
     Map<String, String> payload(String crewHost) => {
-      'kind': 'hob_approval',
+      'kind': 'hob_activity',
       'crew': tag(crewHost),
       'hob': tag('$crewHost\x00cto'),
     };
 
-    app.openPushApproval(payload(host));
+    app.openPushActivity(payload(host));
+    expect(app.hasPendingChat, isTrue);
     expect(app.takePendingChat(), isNull);
     await app.unlock();
     expect(app.takePendingChat()?.name, 'cto');
+    expect(app.hasPendingChat, isFalse);
     expect(app.takePendingChat(), isNull);
 
-    app.openPushApproval(payload('other.apps.hobcrew.com'));
+    app.openPushActivity(payload('other.apps.hobcrew.com'));
     expect(app.takePendingChat(), isNull);
   });
 
@@ -559,8 +564,8 @@ void main() {
       await waitFor(() => notifier.shown.isNotEmpty);
       final ask = notifier.shown.single;
       expect(ask.key, 'hob:cto');
-      expect(ask.title, 'CTO');
-      expect(ask.body, Strings.current.notifyApproval('rm -rf build'));
+      expect(ask.title, 'HobCrew');
+      expect(ask.body, Strings.current.notifyActivity);
       expect(ask.blocking, isTrue);
       expect(background.begins, 0, reason: 'it ran before going away');
 
@@ -568,7 +573,7 @@ void main() {
       await waitFor(() => notifier.shown.length == 2);
       final done = notifier.shown.last;
       expect(done.key, 'hob:cto');
-      expect(done.body, 'Hotovo z dashboardu.');
+      expect(done.body, Strings.current.notifyActivity);
       expect(done.blocking, isFalse);
       expect(notifier.permissionAsks, 0, reason: 'asked on a prompt only');
 
@@ -607,7 +612,7 @@ void main() {
       ];
       await server.externalTurn('botchat-tip', text: 'Dobře.');
       await waitFor(() => notifier.shown.isNotEmpty);
-      expect(notifier.shown.single.body, 'Dobře.');
+      expect(notifier.shown.single.body, Strings.current.notifyActivity);
       app.dispose();
     },
   );
@@ -640,19 +645,99 @@ void main() {
     },
   );
 
-  test('turning notifications off stops watching, on starts again', () async {
+  test('attention lists a waiting approval even when alerts are off', () async {
+    server.canonical = true;
     final app = await signedIn();
-    await waitFor(() => app.watchedHobs.contains('cto'));
+    await waitFor(() => server.resumed.contains('botchat-tip'));
     await app.setNotificationsEnabled(false);
-    expect(app.watchedHobs, isEmpty);
-    await server.externalTurn('botchat-tip');
-    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(app.watchedHobs, {'cto'});
+    final hob = app.hobNamed('cto')!;
+
+    unawaited(server.externalTurn('botchat-tip', approval: true));
+    await waitFor(() => app.attentionFor(hob).approval != null);
+    expect(app.attentionCount, 1);
     expect(notifier.shown, isEmpty);
 
-    await app.setNotificationsEnabled(true);
-    expect(app.watchedHobs, {'cto'});
+    server.approvalAnswer.complete({'choice': 'once'});
+    await waitFor(() => app.attentionCount == 0);
+    expect(notifier.shown, isEmpty);
     app.dispose();
   });
+
+  testWidgets(
+    'the floating bell opens the overview and disappears once settled',
+    (tester) async {
+      server
+        ..canonical = true
+        ..pendingPrompts = [
+          {
+            'prompt_id': 'question',
+            'kind': 'clarify',
+            'question': 'Který termín?',
+            'choices': ['Středa', 'Čtvrtek'],
+          },
+        ];
+      final app = (await tester.runAsync(() async {
+        final app = await signedIn(prefs: {'welcomeSeen': true});
+        await waitFor(() => app.attentionCount == 1);
+        return app;
+      }))!;
+      addTearDown(app.dispose);
+      tester.view.physicalSize = const Size(320, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: app,
+          child: const MaterialApp(home: HobsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      final bell = find.descendant(
+        of: find.byType(FloatingAttention),
+        matching: find.byType(FloatingActionButton),
+      );
+      expect(bell, findsOneWidget);
+      final label = '${Strings.of(tester.element(bell)).attentionTitle} (1)';
+      expect(find.bySemanticsLabel(label), findsOneWidget);
+      expect(
+        find.descendant(of: bell, matching: find.text('1')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+      await tester.pumpAndSettle();
+      await tester.tap(bell);
+      await tester.pumpAndSettle();
+      final overview = find.byType(AttentionScreen);
+      expect(overview, findsOneWidget);
+      final question = find.descendant(
+        of: overview,
+        matching: find.text('Který termín?'),
+      );
+      expect(question, findsOneWidget);
+      await tester.runAsync(() => tester.tap(question));
+      await tester.pumpAndSettle();
+      expect(app.openHob, 'cto');
+      expect(tester.takeException(), isNull);
+      await tester.runAsync(() async {
+        server.pendingPrompts = [];
+        await app.chatFor(app.hobNamed('cto')!).reload();
+        await waitFor(() => app.attentionCount == 0);
+      });
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(overview, findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(HobsScreen), findsOneWidget);
+      expect(bell, findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   group('group chats', () {
     void addRoom(String id, {String name = 'Porada'}) {
@@ -690,8 +775,8 @@ void main() {
       await waitFor(() => notifier.shown.isNotEmpty);
       final n = notifier.shown.single;
       expect(n.key, 'group:r1');
-      expect(n.title, 'Porada');
-      expect(n.body, 'CTO: Mám hotovo.');
+      expect(n.title, 'HobCrew');
+      expect(n.body, Strings.current.notifyActivity);
       expect(n.blocking, isFalse);
 
       // Replays: a reconnect, another groups.changed, a roster refresh.
@@ -723,7 +808,7 @@ void main() {
       app.onAppHidden();
       server.postMemberMessage('r1', 'posta', 'Ještě jedna věc.');
       await waitFor(() => notifier.shown.length == 2);
-      expect(notifier.shown.last.body, 'Pošta: Ještě jedna věc.');
+      expect(notifier.shown.last.body, Strings.current.notifyActivity);
 
       // Its log replays after a reconnect: nothing repeats.
       await server.dropConnections();
@@ -790,7 +875,7 @@ void main() {
       await waitFor(() => notifier.shown.isNotEmpty);
       final n = notifier.shown.single;
       expect(n.key, 'group:r1');
-      expect(n.body, 'CTO: ${Strings.current.notifyApproval('ls /')}');
+      expect(n.body, Strings.current.notifyActivity);
       expect(n.blocking, isTrue);
 
       server.announceRoom('r1');
@@ -808,7 +893,11 @@ void main() {
       await waitFor(() => app.groupById('r1')?.latestSeq == 1);
       await Future<void>.delayed(const Duration(milliseconds: 100));
       expect(notifier.shown, isEmpty);
-      expect(server.groupStateCalls, isEmpty, reason: 'no peeking');
+      expect(
+        server.groupStateCalls,
+        contains('r1'),
+        reason: 'the overview still checks for pending requests',
+      );
 
       // What came while they were off is not news when they come back on.
       await app.setNotificationsEnabled(true);

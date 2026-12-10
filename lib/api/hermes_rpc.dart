@@ -215,7 +215,10 @@ class HermesRpc {
 
   Future<void> _afterReady() async {
     try {
-      await request('client.capabilities', {'server_requests': true});
+      await request('client.capabilities', {
+        'server_requests': true,
+        'client': {'name': 'hobcrew'},
+      });
     } catch (_) {
       // Older servers: approvals simply won't be routed to us.
     }

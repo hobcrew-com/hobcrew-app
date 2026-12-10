@@ -16,7 +16,6 @@ import 'state/offline_history.dart';
 import 'state/pairing.dart';
 import 'state/push_notifications.dart';
 import 'state/share_inbox.dart';
-import 'ui/avatar_bitmap.dart';
 import 'ui/hobs_screen.dart';
 import 'ui/lock_screen.dart';
 import 'ui/offline_bar.dart';
@@ -49,19 +48,15 @@ void main() {
     MultiProvider(
       providers: [
         ChangeNotifierProvider(
-          // Notifications carry the Hob's face, drawn off screen.
           create: (_) {
             late final AppState app;
-            app =
-                AppState(
-                    offlineHistory: OfflineHistory(),
-                    updatePushRegistration: firebasePushRegistration(
-                      onInstallation: (fid) => app.setPushInstallation(fid),
-                      onTap: (data) => app.openPushApproval(data),
-                    ),
-                  )
-                  ..faceBitmap = AvatarBitmaps.of
-                  ..init();
+            app = AppState(
+              offlineHistory: OfflineHistory(),
+              updatePushRegistration: firebasePushRegistration(
+                onInstallation: (fid) => app.setPushInstallation(fid),
+                onTap: (data) => app.openPushActivity(data),
+              ),
+            )..init();
             return app;
           },
         ),

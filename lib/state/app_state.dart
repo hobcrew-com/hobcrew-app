@@ -118,6 +118,9 @@ class AppState extends ChangeNotifier {
   /// [takePendingGroup] hands it over like [pendingChat].
   String? pendingGroup;
 
+  bool get hasPendingChat =>
+      pendingChat != null || pendingGroup != null || _pendingPush != null;
+
   /// The biometric this device offers right now; null when there is none.
   BiometricKind? biometricKind;
 
@@ -849,6 +852,7 @@ class AppState extends ChangeNotifier {
     _groupUnreadCounts.clear();
     _groupUnreadRequest = null;
     _groupActionsAlerted.clear();
+    _groupAttention.clear();
     _changedRooms.clear();
     for (final d in _drafts.values) {
       d.dispose();
@@ -997,6 +1001,39 @@ class AppState extends ChangeNotifier {
   }
 
   bool isUnread(Hob hob) => unreadMessageCount(hob) != 0;
+
+  /// Use the same authenticated session snapshot that renders the chat cards.
+  /// A disconnected or switched account cannot expose old pending actions.
+  ({PendingApproval? approval, List<ClarifyQuestion> questions}) attentionFor(
+    Hob hob,
+  ) {
+    final chat = _chats[hob.name];
+    if (locked ||
+        connection != ConnectionStatus.connected ||
+        chat?.ready != true) {
+      return (approval: null, questions: const []);
+    }
+    return (approval: chat!.approval, questions: chat.clarify ?? const []);
+  }
+
+  final _groupAttention = <String, (int?, List<GroupAction>)>{};
+
+  List<GroupAction> attentionForGroup(GroupRoom room) {
+    if (locked || connection != ConnectionStatus.connected) return const [];
+    final snapshot = _groupAttention[room.roomId];
+    return snapshot != null && snapshot.$1 == room.authorityEpoch
+        ? snapshot.$2
+        : const [];
+  }
+
+  int get attentionCount =>
+      hobs.fold(0, (count, hob) {
+        final attention = attentionFor(hob);
+        return count +
+            (attention.approval == null ? 0 : 1) +
+            attention.questions.length;
+      }) +
+      groups.fold(0, (count, room) => count + attentionForGroup(room).length);
 
   Future<void> _refreshUnreadCounts() async {
     final http = _http;
@@ -1923,7 +1960,7 @@ class AppState extends ChangeNotifier {
   ChatController _newChat(Hob hob, {bool watchOnly = false}) {
     final account = _historyAccount;
     final history = _offlineHistory;
-    return ChatController(
+    final chat = ChatController(
       rpc: _rpc!,
       hob: hob,
       findCanonical: _findCanonical,
@@ -1945,14 +1982,23 @@ class AppState extends ChangeNotifier {
           ? null
           : (messages) => history.saveChat(account, hob.name, messages),
     );
+    var previous = (chat.ready, chat.approval, chat.clarify);
+    chat.addListener(() {
+      final current = (chat.ready, chat.approval, chat.clarify);
+      if (previous == current) return;
+      previous = current;
+      // Opening the chat can synchronously promote a watcher during build.
+      scheduleMicrotask(() {
+        if (!_disposed && identical(_chats[hob.name], chat)) notifyListeners();
+      });
+    });
+    return chat;
   }
 
-  /// Watches the Bot Chat of every visible Hob whose chat is not open, so it
-  /// can notify: a [ChatController.watchOnly] attach without history, one
-  /// after another. Hobs without a Bot Chat have nothing to watch; hidden
-  /// Hobs and notifications turned off watch nothing.
+  /// Attaches visible Bot Chats without history so the overview can show
+  /// active requests even when system notifications are turned off.
   void _syncWatchers() {
-    if (_rpc == null || phase != AuthPhase.signedIn || !notificationsEnabled) {
+    if (_rpc == null || phase != AuthPhase.signedIn) {
       _stopWatchers();
       return;
     }
@@ -2091,6 +2137,8 @@ class AppState extends ChangeNotifier {
       }
       if (_disposed || !identical(rpc, _rpc)) return;
       groups = rooms;
+      final roomIds = rooms.map((room) => room.roomId).toSet();
+      _groupAttention.removeWhere((id, _) => !roomIds.contains(id));
       if (account != null) {
         unawaited(_offlineHistory?.saveRooms(account, rooms));
       }
@@ -2649,11 +2697,6 @@ class AppState extends ChangeNotifier {
 
   // --- notifications -------------------------------------------------------
 
-  // Biometric protection requires approval in the app, even before a resume
-  // updates the lock screen.
-  bool get _canAnswerApprovalFromNotification =>
-      phase == AuthPhase.signedIn && !biometricLock && !locked;
-
   Future<void> _initNotifications() async {
     try {
       final p = await SharedPreferences.getInstance();
@@ -2669,10 +2712,6 @@ class AppState extends ChangeNotifier {
   /// Whether a notification for [hob] would tell the user anything new: not
   /// when they are looking at that chat right now.
   bool _chatVisible(String hob) => appActive && !locked && openHob == hob;
-
-  /// Draws a Hob's face as PNG for its notifications; set by the app (the
-  /// state layer knows no widgets). Null leaves notifications without it.
-  Future<Uint8List?> Function(Hob hob)? faceBitmap;
 
   /// Whether the newest user turn of [hob]'s stored session [storedId] is
   /// another Hob's message: the reply that just ended answers that Hob, not
@@ -2712,31 +2751,12 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _showAlert(Hob hob, HobAlert alert) async {
-    final s = Strings.current;
-    final preview = notificationPreview(alert.text);
-    final body = switch (alert.kind) {
-      AlertKind.reply => preview.isEmpty ? s.notifyReplyDone : preview,
-      AlertKind.approval => s.notifyApproval(preview),
-      AlertKind.clarify => s.notifyClarify(preview),
-    };
-    Uint8List? face;
-    try {
-      // A face that takes long is left out rather than holding the alert.
-      face = await faceBitmap
-          ?.call(hob)
-          .timeout(const Duration(seconds: 2), onTimeout: () => null);
-    } catch (_) {}
     if (alert.kind == AlertKind.reply) _releaseBackgroundTime();
     await _notifier.show(
       key: NotifyTarget.hob(hob.name).key,
-      title: hob.displayName,
-      body: body,
+      title: 'HobCrew',
+      body: Strings.current.notifyActivity,
       blocking: alert.blocking,
-      face: face,
-      approve:
-          alert.kind == AlertKind.approval && _canAnswerApprovalFromNotification
-          ? alert.id
-          : null,
     );
   }
 
@@ -2750,24 +2770,22 @@ class AppState extends ChangeNotifier {
   Future<void> _peekGroups() async {
     final rpc = _rpc;
     if (rpc == null || _peekingGroups) return;
-    if (!notificationsEnabled) {
-      for (final r in groups) {
-        _groupCursor[r.roomId] = r.latestSeq;
-      }
-      _changedRooms.clear();
-      return;
-    }
     _peekingGroups = true;
+    final checked = <String>{};
     try {
       while (true) {
         final due = groups.where(
           (r) =>
               !_groupChats.containsKey(r.roomId) &&
-              (_changedRooms.contains(r.roomId) ||
+              !checked.contains(r.roomId) &&
+              (_groupAttention[r.roomId] == null ||
+                  _groupAttention[r.roomId]?.$1 != r.authorityEpoch ||
+                  _changedRooms.contains(r.roomId) ||
                   r.latestSeq > (_groupCursor[r.roomId] ?? r.latestSeq)),
         );
         if (due.isEmpty) break;
         final room = due.first;
+        checked.add(room.roomId);
         _changedRooms.remove(room.roomId);
         try {
           await _peekGroup(rpc, room);
@@ -2785,7 +2803,7 @@ class AppState extends ChangeNotifier {
   Future<void> _peekGroup(HermesRpc rpc, GroupRoom room) async {
     final params = {'profile': groupProfile, 'room_id': room.roomId};
     final state = await rpc.request('groups.state', params);
-    if (state is! Map) return;
+    if (_disposed || !identical(rpc, _rpc) || state is! Map) return;
     final current = GroupRoom.fromJson(state['room']) ?? room;
     final driver = GroupDriver.fromJson(state['driver_status']);
     final cursor = _groupCursor[room.roomId] ?? current.latestSeq;
@@ -2805,6 +2823,7 @@ class AppState extends ChangeNotifier {
             .toList();
       }
     }
+    if (_disposed || !identical(rpc, _rpc)) return;
     _onGroupActivity(current, events, driver);
     // The log is in; the cursor never stays behind the room.
     if ((_groupCursor[room.roomId] ?? 0) < current.latestSeq) {
@@ -2842,11 +2861,23 @@ class AppState extends ChangeNotifier {
       for (final a in driver?.actions ?? const <GroupAction>[])
         if (a.kind == 'approval' || a.kind == 'retry') a,
     ];
+    final approvals = actions
+        .where((action) => action.kind == 'approval')
+        .toList();
     String actionKey(GroupAction a) =>
         '${a.kind}:${a.memberId}:${a.taskId}:${a.generation}:${a.requestId}';
     // A room looked at before in this run has no actions alerted yet.
     final known =
         _groupActionsAlerted[id] ?? (cursor == null ? null : <String>{});
+    final previous = _groupAttention[id];
+    _groupAttention[id] = (room.authorityEpoch, approvals);
+    if (previous?.$1 != room.authorityEpoch ||
+        !listEquals(
+          previous?.$2.map(actionKey).toList(),
+          approvals.map(actionKey).toList(),
+        )) {
+      notifyListeners();
+    }
     final keys = {for (final a in actions) actionKey(a)};
     final newActions = known == null
         ? const <GroupAction>[]
@@ -2859,36 +2890,11 @@ class AppState extends ChangeNotifier {
     if (cursor == null && known == null) return; // first sight: seed only
     if (fresh.isEmpty && newActions.isEmpty) return;
     if (!notificationsEnabled || _groupVisible(id)) return;
-    final s = Strings.current;
-    String who(String memberId) {
-      for (final m in room.members) {
-        if (m.memberId == memberId) return memberName(m);
-      }
-      return memberId;
-    }
-
-    final String body;
-    if (newActions.isNotEmpty) {
-      final a = newActions.last;
-      final what = notificationPreview(
-        a.command.isNotEmpty ? a.command : a.description,
-      );
-      body =
-          '${who(a.memberId)}: '
-          '${a.kind == 'approval' ? s.notifyApproval(what) : s.notifyGroupFailed}';
-    } else {
-      final e = fresh.last;
-      body =
-          '${who(e.memberId.isNotEmpty ? e.memberId : e.actorId)}: '
-          '${notificationPreview(e.text)}';
-    }
     unawaited(
       _notifier.show(
         key: NotifyTarget.group(id).key,
-        title: room.name.isNotEmpty
-            ? room.name
-            : room.members.map(memberName).join(', '),
-        body: body,
+        title: 'HobCrew',
+        body: Strings.current.notifyActivity,
         blocking: newActions.isNotEmpty,
       ),
     );
@@ -3047,12 +3053,12 @@ class AppState extends ChangeNotifier {
   static String _pushTag(String value) =>
       sha256.convert(utf8.encode(value)).toString();
 
-  void openPushApproval(Map<String, dynamic> data) {
+  void openPushActivity(Map<String, dynamic> data) {
     final crew = data['crew'];
     final hob = data['hob'];
     final tag = RegExp(r'^[a-f0-9]{64}$');
     if (!notificationsEnabled ||
-        data['kind'] != 'hob_approval' ||
+        !const {'hob_approval', 'hob_activity'}.contains(data['kind']) ||
         crew is! String ||
         !tag.hasMatch(crew) ||
         hob is! String ||
@@ -3065,18 +3071,8 @@ class AppState extends ChangeNotifier {
 
   /// The user tapped a notification ([NotifyTarget.key]): open that Hob's
   /// or group's chat as soon as the app is unlocked.
-  /// A tapped notification (`<target>`), or a pressed button on one
-  /// (`<target>#<choice>#<request id>`): the chat opens either way. When
-  /// biometric protection is off, the button can also answer a pending
-  /// request from the signed-in session.
   void openChatFromNotification(String payload) {
-    final parts = payload.split('#');
-    _setPending(parts.first);
-    if (parts.length == 3 && _canAnswerApprovalFromNotification) {
-      final target = NotifyTarget.parse(parts.first);
-      final chat = target == null || target.isGroup ? null : _chats[target.id];
-      chat?.answerApprovalFor(parts[2], parts[1]);
-    }
+    _setPending(payload.split('#').first);
     notifyListeners();
   }
 
@@ -3109,7 +3105,7 @@ class AppState extends ChangeNotifier {
     }
     final name = pendingChat;
     if (name == null) return null;
-    final hob = _chats[name]?.hob ?? hobNamed(name);
+    final hob = hobNamed(name);
     if (hob == null) {
       // Not in the roster (yet): wait for it, unless it is gone for good.
       if (hobs.isNotEmpty && !loadingHobs) pendingChat = null;

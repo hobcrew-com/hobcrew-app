@@ -22,8 +22,8 @@ If you allow notifications on Android, iOS or macOS, the app can register its
 installation with Google Firebase Cloud Messaging, which delivers alerts.
 For participating crews, HobCrew associates the installation identifier
 with the connected crew and your notification language. This lets us send
-a generic alert when a Hob needs your approval. The alert does not include
-your conversation or the action to approve. The crew registration expires
+a generic alert when a Hob needs a decision. Updated crews can also send
+generic alerts for questions and finished replies. The alert contains neither the conversation nor the request text. The crew registration expires
 30 days after its last refresh.
 
 You can turn off notifications in the app settings. The app attempts to
@@ -58,7 +58,7 @@ stored on the device.
 - **Internet**: to reach your Hermes servers, at the address you enter. Use an
   `https://` address so the connection is encrypted.
 - **Notifications** help you see when a Hob finishes a reply or waits for
-  you. Participating crews can also send approval alerts through Firebase.
+  you. Participating crews can also send generic alerts through Firebase.
 - **Biometrics**: the optional app lock uses the system's Face ID, Touch ID or
   fingerprint prompt. The app never sees your biometric data.
 - **Photos and files**: only the items you pick or share into the app, and

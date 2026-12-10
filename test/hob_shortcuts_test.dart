@@ -304,6 +304,11 @@ void main() {
     final count = find.text('2');
     final row = find.bySemanticsLabel(RegExp(r'^Hobík 1, 2 nepřečtené zprávy'));
     expect(find.descendant(of: shortcuts, matching: count), findsNothing);
+    await tester.scrollUntilVisible(
+      row,
+      100,
+      scrollable: find.descendant(of: list, matching: find.byType(Scrollable)),
+    );
     expect(find.descendant(of: list, matching: count), findsOneWidget);
     expect(row, findsOneWidget);
     expect(tester.takeException(), isNull);
