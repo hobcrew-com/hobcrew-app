@@ -70,31 +70,25 @@ keychain/keystore as before; it is not bound to the biometric.
 
 ## Notifications
 
-For participating crews, push notifications through Firebase cover approval
-requests on Android, iOS and the signed macOS release. A tap opens the
-matching Hob's chat. The notification shows a generic message, with the
-approval details available in the chat.
+For participating crews, Firebase delivers generic alerts for approvals
+in individual Bot Chats on Android, iOS and the signed macOS release.
+With an updated HobCrew Box and relay, it also sends questions and finished
+replies to turns submitted from HobCrew. The payload identifies the Crew and Hob with opaque tags. The app
+opens the matching authenticated chat after unlock, where the gateway
+supplies any request that is still pending.
 
-The connected app also fires **local** notifications when:
+The floating **Needs you** bell appears in the roster when the active Crew
+has an approval or question waiting. Its badge counts waiting requests.
+Press and hold to move it. On desktop, you can also focus it and use the
+arrow keys. The position is stored on this device. The overview also includes chats with unread replies.
+Opening a row takes you to the chat to read or respond.
+The overview also works with system notifications disabled.
 
-- a Hob finishes a reply in its Bot Chat (`message.complete`): the Hob's name
-  and a short preview. Not when the reply answers another Hob: for a turn
-  this device did not start, the app reads the session's newest rows
-  (`GET /api/sessions/<stored id>/messages?profile=<hob>&limit=40&order=latest`)
-  and stays quiet when the newest user turn is a message from another Hob
-  (see *Turns from the gateway*). If that read fails, it notifies as usual;
-- a Hob waits for you: an approval (`approval.request` event or `approval`
-  server request) or a question (`clarify.request` / `clarify`). The Hob is
-  blocked until someone answers, so these matter most;
-- a member posts in a group chat: the group's name, then "Hob: preview";
-- a group chat waits for you: a member's command to approve or a failed turn
-  to retry or drop (`driver_status.pending_actions`).
-
-On Android a notification shows the Hob's face (drawn off screen from its
-avatar) and they bundle under one summary. An approval offers **Deny** and
-**Allow once**: both open the app, which answers only if that same request
-(by its id) is still waiting and the app is unlocked; otherwise it just
-opens the chat. A cold start from a button only opens the chat.
+While connected, the app shows the same generic alert locally for a finished
+reply, a pending approval or question, a new group reply, or a group action
+that needs attention. When another client starts an individual turn, the app
+checks the newest user message and skips alerts for replies to another Hob.
+Android bundles the alerts under one summary.
 
 This covers every visible Hob, not only the chats you opened, and turns that
 someone started elsewhere (a dashboard tab, another device) in a Hob's Bot
@@ -140,8 +134,7 @@ sign-in the app *watches* the Bot Chat of every visible Hob: a listen-only
 `session.resume {omit_messages: true}`, so no history crosses the wire, and
 skips the model and approval-mode reads a full chat does. Watchers attach one
 after another (`_SerialQueue` in `app_state.dart`, also for the re-attach after
-a reconnect), never create a Bot Chat, and are dropped for hidden Hobs and when
-notifications are off. Opening a watched Hob turns its watcher into the full
+a reconnect), never create a Bot Chat, and are dropped for hidden Hobs. Opening a watched Hob turns its watcher into the full
 chat (history, model, approval mode) and keeps what it already alerted. The
 cost is one `session.resume` per Hob at sign-in and after each reconnect, and
 one idle attached session per Hob on the server (the server still reads the
@@ -151,7 +144,7 @@ have nothing to watch until they get one.
 
 Group chats need no attach: the app already re-reads `groups.list` on every
 `groups.changed` and every roster refresh (20 s). A room the app has no open
-chat for is *peeked* only when its `latest_seq` grew past what the app looked
+chat for is *peeked* for the initial pending-action list and when its `latest_seq` grew past what the app looked
 at or `groups.changed` named it: one `groups.state` (pending actions) and one
 `groups.log {since_seq}` for at most the newest 50 events, one room after
 another. A room you opened in this run reports itself through its own
@@ -171,12 +164,10 @@ shortly after it leaves the screen. When you background the app while a reply
 is still streaming (in any chat, a watched Hob or an open group), it asks iOS
 for a short background task (`beginBackgroundTask`, channel `hobs/background`
 in `AppDelegate.swift`) so the reply can finish and notify; iOS ends that after
-about 30 seconds. Anything later (a long turn, an approval asked minutes after
-you left) arrives only when you open the app again; then the chats reconnect
-and show it. There is no keep-alive beyond that; reliable notifications in the
-background would need real push from the server. Android and macOS keep the
-socket while the process lives, though Android may still kill it under battery
-saving.
+about 30 seconds. Later replies and requests reach the phone through push
+when the Crew supports them. Group notifications and non-participating Crews
+still depend on the app's connection. Android and macOS can keep the socket
+while the process lives.
 
 ## Screens and sheets
 

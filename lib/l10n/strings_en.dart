@@ -1208,6 +1208,53 @@ class StringsEn extends Strings {
   @override
   String notifyClarify(String question) => 'Asks: $question';
   @override
+  String get attentionMoveHint => 'Press and hold to drag.';
+
+  @override
+  String get attentionMoveKeyboardHint =>
+      'Press and hold to drag, or use the arrow keys.';
+
+  @override
+  String get attentionMoveUp => 'Move up';
+
+  @override
+  String get attentionMoveDown => 'Move down';
+
+  @override
+  String get attentionMoveLeft => 'Move left';
+
+  @override
+  String get attentionMoveRight => 'Move right';
+
+  @override
+  String get attentionTitle => 'Needs you';
+
+  @override
+  String get attentionPending => 'To do';
+
+  @override
+  String get attentionReplies => 'New replies';
+
+  @override
+  String get attentionApproval => 'Waiting for approval';
+
+  @override
+  String get attentionQuestion => 'Follow-up question';
+
+  @override
+  String get attentionEmpty => 'No Hobs are waiting for your decision.';
+
+  @override
+  String get attentionNoReplies => 'No new replies yet.';
+
+  @override
+  String get attentionOffline =>
+      'Pending requests will appear when you reconnect.';
+
+  @override
+  String get notifyActivity => 'You have a new notification.';
+
+  @override
   String get notifyReplyDone => 'Finished the reply.';
   @override
   String get notifyGroupFailed => 'The reply failed. Retry or drop it?';

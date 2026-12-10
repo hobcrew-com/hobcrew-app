@@ -621,6 +621,21 @@ abstract class Strings {
   String notifyClarify(String question);
 
   /// Body when the finished reply has no text to preview.
+  String get attentionMoveHint;
+  String get attentionMoveKeyboardHint;
+  String get attentionMoveUp;
+  String get attentionMoveDown;
+  String get attentionMoveLeft;
+  String get attentionMoveRight;
+  String get attentionTitle;
+  String get attentionPending;
+  String get attentionReplies;
+  String get attentionApproval;
+  String get attentionQuestion;
+  String get attentionEmpty;
+  String get attentionNoReplies;
+  String get attentionOffline;
+  String get notifyActivity;
   String get notifyReplyDone;
 
   /// Body of a group chat's notification for a member turn that failed and

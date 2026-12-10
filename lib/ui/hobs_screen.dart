@@ -16,6 +16,8 @@ import '../state/app_state.dart';
 import '../state/credentials_store.dart';
 import '../state/share_inbox.dart';
 import 'accounts_ui.dart';
+import 'attention_screen.dart';
+import 'floating_attention.dart';
 import 'hob_avatar.dart';
 import 'chat_screen.dart';
 import 'format.dart';
@@ -135,8 +137,7 @@ class _HobsScreenState extends State<HobsScreen> {
         app.phase != AuthPhase.signedIn ||
         app.locked ||
         app.loadingHobs ||
-        app.pendingChat != null ||
-        app.pendingGroup != null ||
+        app.hasPendingChat ||
         _sharePending) {
       return;
     }
@@ -306,8 +307,7 @@ class _HobsScreenState extends State<HobsScreen> {
             }
           });
         }
-        if ((app.pendingChat != null || app.pendingGroup != null) &&
-            !app.locked) {
+        if (app.hasPendingChat && !app.locked) {
           _openPending(wide);
         }
         // Hidden hobs stay open too: they can be opened from their group.
@@ -382,16 +382,41 @@ class _HobsScreenState extends State<HobsScreen> {
                 ),
               ],
             ),
+            rosterWidth: pane,
           ),
         );
       },
     );
   }
 
-  Widget _home(BuildContext context, AppState app, Widget roster) {
+  Widget _home(
+    BuildContext context,
+    AppState app,
+    Widget roster, {
+    double? rosterWidth,
+  }) {
     final s = Strings.of(context);
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+
+    void openAttention() => Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => AttentionScreen(
+          onOpenHob: (hob) {
+            final current = app.hobNamed(hob.name);
+            if (current == null || app.locked) return;
+            if (_wide) Navigator.of(context).pop();
+            _open(current, _wide);
+          },
+          onOpenGroup: (room) {
+            final current = app.groupById(room.roomId);
+            if (current == null || app.locked) return;
+            if (_wide) Navigator.of(context).pop();
+            _openGroup(current, _wide);
+          },
+        ),
+      ),
+    );
 
     Widget destination(_HomeTab tab, Widget child) => TickerMode(
       enabled: _tab == tab,
@@ -416,7 +441,18 @@ class _HobsScreenState extends State<HobsScreen> {
           index: _tab.index,
           sizing: StackFit.expand,
           children: [
-            destination(_HomeTab.hobs, roster),
+            destination(
+              _HomeTab.hobs,
+              FloatingAttention(
+                count: app.attentionCount,
+                onOpen: openAttention,
+                topInset:
+                    MediaQuery.paddingOf(context).top +
+                    textBarHeight(context, text: 44, rest: 20),
+                rosterWidth: rosterWidth,
+                child: roster,
+              ),
+            ),
             destination(
               _HomeTab.discover,
               _visitedDiscover
