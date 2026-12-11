@@ -542,6 +542,8 @@ abstract class Strings {
   String get deleteJobMessage;
   String get jobDeleted;
   String get scheduleLabel;
+  String get jobCustomSchedule;
+  String jobRelativeSchedule(String duration, bool repeats);
   String get resultLabel;
   String chatWith(String hob);
   String repeatProgress(int done, int times);

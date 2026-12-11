@@ -1367,7 +1367,7 @@ void main() {
         final speakerNameCenter = tester.getCenter(
           dialogText(chat.hob.displayName),
         );
-        expect(find.text(s.voiceCallListening), findsNothing);
+        expect(dialogText(s.voiceCallListening).hitTestable(), findsOneWidget);
         expect(inDialog(find.byType(VoiceTranscriptRow)), findsNothing);
         expect(userRing, findsNothing);
         expect(hobRing, findsNothing);
@@ -1501,6 +1501,7 @@ void main() {
         );
         expect(engine.recording, same(recording));
         expect(find.bySemanticsLabel(s.voiceCallSpeaking), findsOneWidget);
+        expect(dialogText(s.voiceCallSpeaking).hitTestable(), findsOneWidget);
         expect(hobRing, findsOneWidget);
         expect(dialogText(chat.hob.displayName), findsOneWidget);
         expect(dialogText(s.you), findsNothing);
@@ -1518,6 +1519,7 @@ void main() {
           s.voiceCallEnableMicrophone,
         );
         expect(enableMic, findsOneWidget);
+        expect(inDialog(find.byTooltip(s.voiceCallMicOff)), findsOneWidget);
         expect(engine.playback, same(readingWhileMuting));
         expect(readingWhileMuting.isCompleted, isFalse);
         await tester.tap(enableMic);

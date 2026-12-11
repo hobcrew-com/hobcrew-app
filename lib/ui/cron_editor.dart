@@ -7,6 +7,8 @@ import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import '../state/cron_schedule.dart';
 import 'accounts_ui.dart' show FormErrorBox, accountField;
+import 'flow_layout.dart';
+import 'hob_avatar.dart';
 import 'sheets.dart';
 import 'theme.dart';
 
@@ -45,7 +47,12 @@ class _CronEditorScreenState extends State<CronEditorScreen> {
   String? Function()? _error;
 
   bool get _dirty =>
-      _name.text.trim().isNotEmpty || _prompt.text.trim().isNotEmpty;
+      _name.text.trim().isNotEmpty ||
+      _prompt.text.trim().isNotEmpty ||
+      _repeat.text.trim().isNotEmpty ||
+      _schedule.toSchedule() != CronSchedule().toSchedule() ||
+      _toChat ||
+      _continuity;
 
   @override
   void dispose() {
@@ -58,7 +65,12 @@ class _CronEditorScreenState extends State<CronEditorScreen> {
   }
 
   Future<void> _submit() async {
-    if (_busy || !_form.currentState!.validate()) return;
+    if (_busy) return;
+    final invalid = _form.currentState!.validateGranularly();
+    if (invalid.isNotEmpty) {
+      await Scrollable.ensureVisible(invalid.first.context);
+      return;
+    }
     final schedule = _schedule.toSchedule();
     if (schedule == null) return;
     setState(() {
@@ -166,6 +178,7 @@ class _CronEditorScreenState extends State<CronEditorScreen> {
       Expanded(
         child: DropdownButtonFormField<CronUnit>(
           initialValue: _schedule.unit,
+          isExpanded: true,
           decoration: accountField(
             context,
             '',
@@ -275,172 +288,206 @@ class _CronEditorScreenState extends State<CronEditorScreen> {
   @override
   Widget build(BuildContext context) {
     final s = Strings.of(context);
-    final theme = Theme.of(context);
+    final theme = flowTheme(context);
     final cs = theme.colorScheme;
     final error = _error?.call();
-    final schedule = _schedule.toSchedule();
-    final label = theme.textTheme.labelLarge?.copyWith(
-      color: cs.onSurfaceVariant,
+    Widget section(String title, List<Widget> children) => FlowCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(title, style: flowHeadingStyle(theme)),
+          ),
+          const SizedBox(height: 12),
+          ...children,
+        ],
+      ),
     );
     return PopScope(
       canPop: !_dirty && !_busy,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && !_busy) _askDiscard();
       },
-      child: Scaffold(
-        appBar: AppBar(
-          leading: inSheet(context) ? const CloseButton() : null,
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(s.newJob),
-              Text(
-                widget.hob.displayName,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: cs.onSurfaceVariant,
-                ),
-              ),
-            ],
+      child: Theme(
+        data: theme,
+        child: Scaffold(
+          appBar: flowAppBar(
+            context,
+            s.newJob,
+            leading: inSheet(context) ? const CloseButton() : null,
           ),
-        ),
-        body: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: Form(
-              key: _form,
-              onChanged: () => setState(() {}),
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-                children: [
-                  TextFormField(
-                    controller: _name,
-                    decoration: accountField(
-                      context,
-                      s.jobName,
-                      Icons.label_outline,
-                      hint: s.jobNameHint,
-                    ),
-                    textCapitalization: TextCapitalization.sentences,
-                    validator: (v) =>
-                        (v ?? '').trim().isEmpty ? s.fieldRequired : null,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _prompt,
-                    decoration: accountField(
-                      context,
-                      s.jobPrompt,
-                      Icons.notes,
-                      hint: s.jobPromptHint,
-                    ).copyWith(alignLabelWithHint: true),
-                    minLines: 4,
-                    maxLines: 10,
-                    textCapitalization: TextCapitalization.sentences,
-                    validator: (v) =>
-                        (v ?? '').trim().isEmpty ? s.fieldRequired : null,
-                  ),
-                  const SizedBox(height: 20),
-                  Text(s.whenToRun, style: label),
+          bottomNavigationBar: FlowFooter(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (error != null) ...[
+                  FormErrorBox(error),
                   const SizedBox(height: 8),
-                  DropdownButtonFormField<CronFreq>(
-                    initialValue: _schedule.freq,
-                    decoration: accountField(
-                      context,
-                      '',
-                      Icons.repeat,
-                    ).copyWith(labelText: null),
-                    items: [
-                      for (final f in CronFreq.values)
-                        DropdownMenuItem(
-                          value: f,
-                          child: Text(_freqLabel(s, f)),
-                        ),
-                    ],
-                    onChanged: _busy
-                        ? null
-                        : (f) => setState(
-                            () => _schedule.freq = f ?? _schedule.freq,
-                          ),
-                  ),
-                  const SizedBox(height: 12),
-                  ..._whenDetails(context, s),
-                  if (schedule != null) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      schedule,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: cs.onSurfaceVariant,
-                        fontFamily: HobsTheme.monoFamily,
-                      ),
-                    ),
-                  ],
-                  if (_schedule.repeats) ...[
-                    const SizedBox(height: 16),
-                    TextFormField(
-                      controller: _repeat,
-                      decoration: accountField(
-                        context,
-                        s.stopAfter,
-                        Icons.stop_circle_outlined,
-                        hint: '∞',
-                        helper: s.stopAfterHelper,
-                      ),
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      validator: (v) =>
-                          (v ?? '').trim().isEmpty ? null : _positive(v, s),
-                    ),
-                  ],
-                  const SizedBox(height: 20),
-                  Text(s.deliverTo, style: label),
-                  RadioGroup<bool>(
-                    groupValue: _toChat,
-                    onChanged: (v) {
-                      if (!_busy) setState(() => _toChat = v ?? false);
-                    },
-                    child: Column(
-                      children: [
-                        RadioListTile<bool>(
-                          value: false,
-                          title: Text(s.deliverHistory),
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                        RadioListTile<bool>(
-                          value: true,
-                          title: Text(s.deliverChat(widget.hob.displayName)),
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                      ],
-                    ),
-                  ),
-                  CheckboxListTile(
-                    value: _continuity,
-                    onChanged: _busy
-                        ? null
-                        : (v) => setState(() => _continuity = v ?? false),
-                    title: Text(s.continuity),
-                    subtitle: Text(s.continuityHelper),
-                    controlAffinity: ListTileControlAffinity.leading,
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                  if (error != null) ...[
-                    const SizedBox(height: 12),
-                    FormErrorBox(error),
-                  ],
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(52),
-                    ),
-                    onPressed: _busy ? null : _submit,
-                    child: _busy
-                        ? const SizedBox.square(
-                            dimension: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Text(s.createJob),
-                  ),
                 ],
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                  ),
+                  onPressed: _busy ? null : _submit,
+                  child: _busy
+                      ? const SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Text(s.createJob),
+                ),
+              ],
+            ),
+          ),
+          body: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: Form(
+                key: _form,
+                onChanged: () => setState(() {}),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      FlowCard(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                HobAvatar(hob: widget.hob, size: 36),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    widget.hob.displayName,
+                                    style: theme.textTheme.titleMedium
+                                        ?.copyWith(color: cs.onSurfaceVariant),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 16),
+                            TextFormField(
+                              controller: _name,
+                              decoration: accountField(
+                                context,
+                                s.jobName,
+                                Icons.label_outline,
+                                hint: s.jobNameHint,
+                              ),
+                              textCapitalization: TextCapitalization.sentences,
+                              validator: (v) => (v ?? '').trim().isEmpty
+                                  ? s.fieldRequired
+                                  : null,
+                            ),
+                            const SizedBox(height: 12),
+                            TextFormField(
+                              controller: _prompt,
+                              decoration: accountField(
+                                context,
+                                s.jobPrompt,
+                                Icons.notes,
+                                hint: s.jobPromptHint,
+                              ).copyWith(alignLabelWithHint: true),
+                              minLines: 4,
+                              maxLines: 10,
+                              textCapitalization: TextCapitalization.sentences,
+                              validator: (v) => (v ?? '').trim().isEmpty
+                                  ? s.fieldRequired
+                                  : null,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      section(s.whenToRun, [
+                        DropdownButtonFormField<CronFreq>(
+                          initialValue: _schedule.freq,
+                          isExpanded: true,
+                          decoration: accountField(
+                            context,
+                            '',
+                            Icons.repeat,
+                          ).copyWith(labelText: null),
+                          items: [
+                            for (final f in CronFreq.values)
+                              DropdownMenuItem(
+                                value: f,
+                                child: Text(_freqLabel(s, f)),
+                              ),
+                          ],
+                          onChanged: _busy
+                              ? null
+                              : (f) => setState(
+                                  () => _schedule.freq = f ?? _schedule.freq,
+                                ),
+                        ),
+                        const SizedBox(height: 12),
+                        ..._whenDetails(context, s),
+                        if (_schedule.repeats) ...[
+                          const SizedBox(height: 16),
+                          TextFormField(
+                            controller: _repeat,
+                            decoration: accountField(
+                              context,
+                              s.stopAfter,
+                              Icons.stop_circle_outlined,
+                              hint: '∞',
+                              helper: s.stopAfterHelper,
+                            ),
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                            ],
+                            validator: (v) => (v ?? '').trim().isEmpty
+                                ? null
+                                : _positive(v, s),
+                          ),
+                        ],
+                      ]),
+                      const SizedBox(height: 12),
+                      section(s.deliverTo, [
+                        RadioGroup<bool>(
+                          groupValue: _toChat,
+                          onChanged: (v) {
+                            if (!_busy) setState(() => _toChat = v ?? false);
+                          },
+                          child: Column(
+                            children: [
+                              RadioListTile<bool>(
+                                value: false,
+                                title: Text(s.deliverHistory),
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                              RadioListTile<bool>(
+                                value: true,
+                                title: Text(
+                                  s.deliverChat(widget.hob.displayName),
+                                ),
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                            ],
+                          ),
+                        ),
+                        CheckboxListTile(
+                          value: _continuity,
+                          onChanged: _busy
+                              ? null
+                              : (v) => setState(() => _continuity = v ?? false),
+                          title: Text(s.continuity),
+                          subtitle: Text(s.continuityHelper),
+                          controlAffinity: ListTileControlAffinity.leading,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ]),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),

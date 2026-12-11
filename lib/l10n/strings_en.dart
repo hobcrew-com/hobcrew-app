@@ -1086,6 +1086,11 @@ class StringsEn extends Strings {
   @override
   String get jobDeleted => 'Job deleted';
   @override
+  String get jobCustomSchedule => 'Custom schedule';
+  @override
+  String jobRelativeSchedule(String duration, bool repeats) =>
+      repeats ? 'Interval: $duration' : 'Once in $duration';
+  @override
   String get scheduleLabel => 'Schedule';
   @override
   String get resultLabel => 'Result';

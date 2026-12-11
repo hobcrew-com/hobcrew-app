@@ -259,6 +259,10 @@ void main() {
     testWidgets('the sheet switches a job off and opens its detail', (
       tester,
     ) async {
+      server.cronJobs.single.addAll({
+        'schedule_display': '0 9 * * *',
+        'prompt': 'Shrň nové poptávky.',
+      });
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -283,6 +287,9 @@ void main() {
 
       await settleIo();
       expect(find.text('Vibee poptavky'), findsOneWidget);
+      expect(find.text('Každý den · V čase 09:00'), findsOneWidget);
+      expect(find.text('Shrň nové poptávky.'), findsOneWidget);
+      expect(find.text('Chat Hobíka CTO'), findsOneWidget);
       await tester.tap(find.byType(Switch));
       await settleIo();
       expect(server.cronJobs.single['state'], 'paused');

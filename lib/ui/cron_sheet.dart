@@ -4,7 +4,9 @@ import 'package:provider/provider.dart';
 import '../api/models.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
+import '../state/cron_schedule.dart';
 import 'cron_editor.dart';
+import 'flow_layout.dart';
 import 'format.dart';
 import 'placeholders.dart';
 import 'sheets.dart';
@@ -152,73 +154,81 @@ class _CronSheetState extends State<CronSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final theme = flowTheme(context);
     final cs = theme.colorScheme;
     final s = Strings.of(context);
-    return Material(
-      type: MaterialType.transparency,
-      child: FutureBuilder<List<CronJob>>(
-        future: _jobs,
-        builder: (context, snap) {
-          final jobs = snap.data;
-          final open = _open == null || jobs == null
-              ? null
-              : jobs.where((j) => j.id == _open).firstOrNull;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  open == null ? 20 : 8,
-                  isWideWindow(context) ? 16 : sheetHandleGap,
-                  8,
-                  8,
-                ),
-                child: Row(
-                  children: [
-                    if (open != null)
-                      IconButton(
-                        tooltip: s.back,
-                        onPressed: () => setState(() => _open = null),
-                        icon: const BackButtonIcon(),
-                      ),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            open?.name ?? s.scheduledJobs,
-                            style: theme.textTheme.titleLarge,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          Text(
-                            widget.hob.displayName,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: cs.onSurfaceVariant,
+    return Theme(
+      data: theme,
+      child: Material(
+        type: MaterialType.transparency,
+        child: FutureBuilder<List<CronJob>>(
+          future: _jobs,
+          builder: (context, snap) {
+            final jobs = snap.data;
+            final open = _open == null || jobs == null
+                ? null
+                : jobs.where((j) => j.id == _open).firstOrNull;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    open == null ? 20 : 8,
+                    isWideWindow(context) ? 16 : sheetHandleGap,
+                    8,
+                    8,
+                  ),
+                  child: Row(
+                    children: [
+                      if (open != null)
+                        IconButton(
+                          tooltip: s.back,
+                          onPressed: () => setState(() => _open = null),
+                          icon: const BackButtonIcon(),
+                        ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              open?.name ?? s.scheduledJobs,
+                              style: flowHeadingStyle(theme, page: true),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                          ),
-                        ],
+                            Text(
+                              widget.hob.displayName,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    IconButton(
-                      tooltip: s.refresh,
-                      onPressed: _reload,
-                      icon: const Icon(Icons.refresh),
-                    ),
-                    if (open == null)
                       IconButton(
-                        tooltip: s.newJob,
-                        onPressed: _create,
-                        icon: const Icon(Icons.add),
+                        tooltip: s.refresh,
+                        onPressed: _reload,
+                        icon: const Icon(Icons.refresh),
                       ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              Expanded(child: _body(context, snap, open)),
-            ],
-          );
-        },
+                Expanded(child: _body(context, snap, open)),
+                if (open == null)
+                  FlowFooter(
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(48),
+                      ),
+                      onPressed: _create,
+                      icon: const Icon(Icons.add),
+                      label: Text(s.newJob),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -257,11 +267,6 @@ class _CronSheetState extends State<CronSheet> {
       return EmptyState(
         art: const EmptyArt(icon: Icons.event_available_outlined),
         title: s.noJobs,
-        action: FilledButton.icon(
-          onPressed: _create,
-          icon: const Icon(Icons.add),
-          label: Text(s.newJob),
-        ),
       );
     }
     return ListView.separated(
@@ -272,6 +277,7 @@ class _CronSheetState extends State<CronSheet> {
         final job = _shown(jobs[i]);
         return _JobCard(
           job: job,
+          destination: _deliverText(s, widget.app, job),
           switching: _switching.containsKey(job.id),
           onTap: () => setState(() => _open = job.id),
           onEnabled: (on) => _setEnabled(jobs[i], on),
@@ -290,26 +296,78 @@ class _CronSheetState extends State<CronSheet> {
     ? (cs.tertiaryContainer, cs.onTertiaryContainer, Icons.play_arrow)
     : (cs.primaryContainer, cs.onPrimaryContainer, Icons.schedule);
 
-/// The line that matters most: running, paused, or when it runs next.
+/// The next run or the state that is currently preventing it.
 String _statusLine(Strings s, CronJob job) => job.running
     ? s.runningNow
     : job.paused
     ? s.paused
     : job.nextRun != null
     ? s.nextRun(dayTime(job.nextRun!))
-    : job.schedule;
+    : _scheduleText(s, job.schedule);
 
-/// One job: what it is, when it runs next, its schedule as written, how the
-/// last run went, and its switch.
+String _deliverText(Strings s, AppState app, CronJob job) {
+  final hob = job.deliverHob;
+  if (hob != null) return s.chatWith(app.hobNamed(hob)?.displayName ?? hob);
+  if (job.deliver == null || job.deliver == 'local') return s.deliverHistory;
+  return job.deliver!;
+}
+
+String _scheduleText(Strings s, String schedule) {
+  final parts = schedule.trim().split(RegExp(r'\s+'));
+  if (parts case [final minute, final hour, final day, '*', final weekday]) {
+    final m = int.tryParse(minute);
+    final h = int.tryParse(hour);
+    if (m == null || m < 0 || m > 59) return s.jobCustomSchedule;
+    if (hour == '*' && day == '*' && weekday == '*') {
+      return m == 0
+          ? s.freqHourly
+          : '${s.freqHourly} · :${minute.padLeft(2, '0')}';
+    }
+    if (h == null || h < 0 || h > 23) return s.jobCustomSchedule;
+    final time =
+        '${s.atTime} ${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
+    if (day == '*') {
+      if (weekday == '*') return '${s.freqDaily} · $time';
+      if (weekday == '1-5') return '${s.freqWeekdays} · $time';
+      final weekdayNumber = int.tryParse(weekday);
+      if (weekdayNumber != null && weekdayNumber >= 0 && weekdayNumber <= 7) {
+        return '${s.freqWeekly} · ${s.weekdaysShort[(weekdayNumber + 6) % 7]} · $time';
+      }
+    } else if (weekday == '*') {
+      final dayNumber = int.tryParse(day);
+      if (dayNumber != null && dayNumber >= 1 && dayNumber <= 31) {
+        return '${s.freqMonthly} · ${s.onDay} $dayNumber · $time';
+      }
+    }
+    return s.jobCustomSchedule;
+  }
+  final relative = RegExp(r'^(every )?([1-9][0-9]*)([mhd])$')
+      .firstMatch(schedule);
+  if (relative != null) {
+    final unit = switch (relative[3]) {
+      'h' => 'h',
+      'd' => 'd',
+      _ => 'min',
+    };
+    return s.jobRelativeSchedule('${relative[2]} $unit', relative[1] != null);
+  }
+  final expression =
+      RegExp(r'^[*0-9/?,\-]+$').hasMatch(parts.first) &&
+      CronSchedule.validExpression(schedule);
+  return expression || schedule == '?' ? s.jobCustomSchedule : schedule;
+}
+
 class _JobCard extends StatelessWidget {
   const _JobCard({
     required this.job,
+    required this.destination,
     required this.switching,
     required this.onTap,
     required this.onEnabled,
   });
 
   final CronJob job;
+  final String destination;
   final bool switching;
   final VoidCallback onTap;
   final ValueChanged<bool> onEnabled;
@@ -320,82 +378,105 @@ class _JobCard extends StatelessWidget {
     final cs = theme.colorScheme;
     final s = Strings.of(context);
     final (badgeBg, badgeFg, icon) = _badge(cs, job);
-    final muted = theme.textTheme.bodySmall?.copyWith(
-      color: cs.onSurfaceVariant,
-    );
-    return Material(
-      color: cs.surfaceContainerLowest,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: cs.outlineVariant),
-      ),
-      clipBehavior: Clip.antiAlias,
+    final status = _statusLine(s, job);
+    final schedule = _scheduleText(s, job.schedule);
+    return FlowCard(
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: badgeBg,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(icon, size: 18, color: badgeFg),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      job.name,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
+              Row(
+                children: [
+                  CircleAvatar(
+                    radius: 18,
+                    backgroundColor: badgeBg,
+                    foregroundColor: badgeFg,
+                    child: Icon(icon, size: 18),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(job.name, style: theme.textTheme.titleMedium),
+                  ),
+                  Semantics(
+                    label: s.jobOn,
+                    child: Switch(
+                      value: !job.paused,
+                      onChanged: switching ? null : onEnabled,
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _statusLine(s, job),
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: job.paused ? cs.onSurfaceVariant : cs.primary,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        _ScheduleChip(job.schedule),
-                        if (job.lastRun != null)
-                          Text(
-                            '${s.lastRun(dayTime(job.lastRun!))}'
-                            '${job.failed ? ', ${s.failedTag}' : ''}',
-                            style: muted?.copyWith(
-                              color: job.failed ? cs.error : null,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-              Semantics(
-                label: s.jobOn,
-                child: Switch(
-                  value: job.enabled && job.state != 'paused',
-                  onChanged: switching ? null : onEnabled,
+              if (job.prompt.trim().isNotEmpty) ...[
+                Text(
+                  job.prompt.trim(),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium,
                 ),
+                const SizedBox(height: 8),
+              ],
+              _JobFact(
+                icon: Icons.schedule_outlined,
+                text: status,
+                color: job.paused ? cs.onSurfaceVariant : cs.primary,
               ),
+              if (status != schedule)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 26, top: 2),
+                  child: Text(
+                    schedule,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 6),
+              _JobFact(icon: Icons.outbound_outlined, text: destination),
+              if (job.lastRun != null || job.failed) ...[
+                const SizedBox(height: 6),
+                _JobFact(
+                  icon: job.failed ? Icons.error_outline : Icons.history,
+                  text: [
+                    if (job.lastRun != null) s.lastRun(dayTime(job.lastRun!)),
+                    if (job.failed) s.failedTag,
+                  ].join(' · '),
+                  color: job.failed ? cs.error : null,
+                ),
+              ],
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+class _JobFact extends StatelessWidget {
+  const _JobFact({required this.icon, required this.text, this.color});
+
+  final IconData icon;
+  final String text;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final foreground = color ?? theme.colorScheme.onSurfaceVariant;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 18, color: foreground),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            text,
+            style: theme.textTheme.bodySmall?.copyWith(color: foreground),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -475,16 +556,6 @@ class _JobDetailState extends State<_JobDetail> {
     }
   }
 
-  String _deliverText(Strings s) {
-    final job = widget.job;
-    final hob = job.deliverHob;
-    if (hob != null) {
-      return s.chatWith(widget.app.hobNamed(hob)?.displayName ?? hob);
-    }
-    if (job.deliver == null || job.deliver == 'local') return s.deliverHistory;
-    return job.deliver!;
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -498,6 +569,7 @@ class _JobDetailState extends State<_JobDetail> {
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: cs.onSurfaceVariant,
     );
+    final schedule = _scheduleText(s, job.schedule);
     final longPrompt = job.prompt.length > 400;
 
     Widget fact(String name, Widget value) => Padding(
@@ -582,7 +654,9 @@ class _JobDetailState extends State<_JobDetail> {
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              _ScheduleChip(job.schedule),
+              Text(schedule, style: theme.textTheme.bodyMedium),
+              if (schedule == s.jobCustomSchedule && job.schedule != '?')
+                _ScheduleChip(job.schedule),
               if (job.repeatTimes != null)
                 Text(
                   s.repeatProgress(job.repeatCompleted, job.repeatTimes!),
@@ -593,7 +667,10 @@ class _JobDetailState extends State<_JobDetail> {
         ),
         fact(
           s.resultLabel,
-          Text(_deliverText(s), style: theme.textTheme.bodyMedium),
+          Text(
+            _deliverText(s, widget.app, job),
+            style: theme.textTheme.bodyMedium,
+          ),
         ),
         if (job.lastRun != null)
           fact(
