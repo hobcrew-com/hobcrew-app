@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../api/hermes_rpc.dart' show ConnectionStatus;
 import '../api/server_address.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
@@ -10,6 +11,7 @@ import 'desktop_pairing.dart';
 import 'pair_scan_screen.dart';
 import 'pairing_confirmation.dart';
 import 'sheets.dart';
+import 'theme.dart';
 
 Color accountColor(String hex) {
   final v = int.tryParse(hex.replaceFirst('#', ''), radix: 16);
@@ -19,6 +21,32 @@ Color accountColor(String hex) {
 /// "dan · hermes.example.com": who and where, under the account's name.
 String accountLine(ServerAccount a) =>
     a.username.isEmpty ? a.host : '${a.username} · ${a.host}';
+
+ServerAccount displayedAccount(AppState app) =>
+    app.activeAccount ??
+    ServerAccount(
+      id: app.activeId,
+      name: '',
+      color: accountColors.first,
+      serverUrl: app.serverUrl,
+      username: app.username,
+    );
+
+(Color, String) accountConnection(
+  BuildContext context,
+  ConnectionStatus status,
+) {
+  final s = Strings.of(context);
+  final colors = HobsColors.of(context);
+  return switch (status) {
+    ConnectionStatus.connected => (colors.working, s.connected),
+    ConnectionStatus.connecting => (colors.attention, s.connecting),
+    ConnectionStatus.disconnected => (
+      Theme.of(context).colorScheme.error,
+      s.disconnected,
+    ),
+  };
+}
 
 /// Checks a server address typed into a form; null when it is fine.
 String? validateServerUrl(String? value, Strings s) {
