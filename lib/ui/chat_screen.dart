@@ -578,11 +578,18 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
                 PullUpReload(
                   onReload: c.reload,
                   child: ChatColumn(
-                    child: _buildMessages(
-                      c,
-                      theme,
-                      offline: offline,
-                      call: callPanel?.call,
+                    child: ChatHistory(
+                      child:
+                          !offline &&
+                              c.phase == ChatPhase.starting &&
+                              c.messages.isEmpty
+                          ? null
+                          : _buildMessages(
+                              c,
+                              theme,
+                              offline: offline,
+                              call: callPanel?.call,
+                            ),
                     ),
                   ),
                 ),
@@ -787,9 +794,6 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
           textAlign: TextAlign.center,
         ),
       );
-    }
-    if (c.phase == ChatPhase.starting && c.messages.isEmpty) {
-      return const ChatSkeleton();
     }
     if (call == null && c.messages.isEmpty && c.queuedMessages.isEmpty) {
       final hob = c.hob;

@@ -596,13 +596,17 @@ class _GroupChatViewState extends State<_GroupChatView>
           ],
           Expanded(
             child: ChatColumn(
-              child: _buildLog(
-                c,
-                app,
-                theme,
-                offline: offline,
-                selected: selected,
-                call: callPanel?.call,
+              child: ChatHistory(
+                child: !offline && c.loading && c.displayLog.isEmpty
+                    ? null
+                    : _buildLog(
+                        c,
+                        app,
+                        theme,
+                        offline: offline,
+                        selected: selected,
+                        call: callPanel?.call,
+                      ),
               ),
             ),
           ),
@@ -678,9 +682,6 @@ class _GroupChatViewState extends State<_GroupChatView>
           textAlign: TextAlign.center,
         ),
       );
-    }
-    if (c.loading && c.displayLog.isEmpty) {
-      return const ChatSkeleton();
     }
     final rows = _rows(c, selected);
     if (call == null && rows.isEmpty && c.pendingText == null) {

@@ -10,7 +10,9 @@ import 'package:hobs/api/team_catalog.dart';
 import 'package:hobs/l10n/strings_cs.dart';
 import 'package:hobs/state/app_state.dart';
 import 'package:hobs/ui/chat_screen.dart';
+import 'package:hobs/ui/hob_avatar.dart';
 import 'package:hobs/ui/hobs_screen.dart';
+import 'package:hobs/ui/marketplace_hob_view.dart';
 import 'package:hobs/ui/team_catalog_screen.dart';
 
 import 'credentials_test.dart' show settle;
@@ -182,6 +184,105 @@ void main() {
     expect(attempts, 2);
     await tester.pumpWidget(const SizedBox());
   });
+
+  for (final embedded in [false, true]) {
+    testWidgets('empty catalogs offer a next step (embedded: $embedded)', (
+      tester,
+    ) async {
+      final app = AppState()
+        ..teamCatalog = TeamCatalogClient(
+          fetch: (_) async => '{"schema":1,"hobs":[],"teams":[]}',
+        );
+      addTearDown(app.dispose);
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: app,
+          child: MaterialApp(
+            home: TeamCatalogScreen(onAdded: embedded ? (_) {} : null),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(s.marketplaceHobsEmpty), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(ChoiceChip, s.teamsSection));
+      await tester.pumpAndSettle();
+      expect(find.text(s.teamsEmpty), findsOneWidget);
+
+      await tester.tap(
+        find.widgetWithText(FilledButton, s.marketplaceBrowseHobs),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(s.marketplaceHobsEmpty), findsOneWidget);
+
+      await tester.tap(
+        find.widgetWithText(FilledButton, s.marketplaceCreateCustomHob),
+      );
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextField, s.newHobNameLabel), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  for (final reducedMotion in [false, true]) {
+    testWidgets('catalog avatar follows reduced motion ($reducedMotion)', (
+      tester,
+    ) async {
+      final app = AppState()..teamCatalog = marketplaceTestClient();
+      addTearDown(app.dispose);
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: app,
+          child: MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(disableAnimations: reducedMotion),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => TeamCatalogScreen.open(context),
+                  child: Text(s.addHobTitle),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text(s.addHobTitle));
+      await tester.pumpAndSettle();
+      final avatar = find.byType(HobAvatar);
+      final heroes = find.byType(Hero);
+      final listBounds = tester.getRect(avatar);
+      final listTag = reducedMotion ? null : tester.widget<Hero>(heroes).tag;
+      expect(heroes, reducedMotion ? findsNothing : findsOneWidget);
+
+      await tester.tap(find.text(template.cs.title));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      if (!reducedMotion) {
+        expect(avatar, findsOneWidget);
+        final flightBounds = tester.getRect(avatar);
+        await tester.pumpAndSettle();
+        final detailBounds = tester.getRect(avatar);
+        expect(flightBounds, isNot(listBounds));
+        expect(flightBounds, isNot(detailBounds));
+        expect(tester.widget<Hero>(heroes).tag, listTag);
+      } else {
+        await tester.pumpAndSettle();
+        expect(heroes, findsNothing);
+        expect(avatar, findsOneWidget);
+      }
+
+      final detail = find.byType(MarketplaceHobView);
+      expect(detail, findsOneWidget);
+      Navigator.of(tester.element(detail)).pop();
+      await tester.pumpAndSettle();
+      expect(tester.getRect(avatar), listBounds);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   testWidgets('an existing chat resolves a retired template directly', (
     tester,

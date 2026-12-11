@@ -450,6 +450,8 @@ class StringsCs extends Strings {
       'Spojení se serverem přerušeno, připojuji znovu…';
   @override
   String get reconnectNow => 'Teď';
+  @override
+  String get loadingMessages => 'Načítám zprávy';
 
   // --- offline -------------------------------------------------------------
   @override
@@ -1361,7 +1363,13 @@ class StringsCs extends Strings {
       'Celý tým Hobíků na jedno klepnutí: každý má svou roli a pokyny, '
       'všichni jsou v jedné složce a spolu ve skupinovém chatu.';
   @override
-  String get teamsEmpty => 'Katalog je zatím prázdný.';
+  String get marketplaceHobsEmpty => 'V katalogu zatím nejsou žádní Hobíci.';
+  @override
+  String get marketplaceCreateCustomHob => 'Vytvořit vlastního Hobíka';
+  @override
+  String get teamsEmpty => 'V katalogu zatím nejsou žádné týmy.';
+  @override
+  String get marketplaceBrowseHobs => 'Prohlédnout Hobíky';
   @override
   String teamsLoadFailed(String reason) =>
       'Katalog týmů se nepodařilo načíst: $reason';
