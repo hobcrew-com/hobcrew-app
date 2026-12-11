@@ -11,8 +11,6 @@ import 'format.dart';
 import 'lock_screen.dart';
 import 'sheets.dart';
 
-/// App settings: the biometric lock (when the device has one),
-/// notifications and the language (follow the device, or pin one of the language packs).
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key, this.accountActions});
 
@@ -91,19 +89,34 @@ class SettingsScreen extends StatelessWidget {
           _Group(
             title: s.language,
             children: [
-              _LanguageTile(
+              _SettingOptionTile(
                 title: s.languageSystem,
                 subtitle: s.languageSystemNow(device.languageName),
                 selected: app.languageCode == null,
                 onTap: () => app.setLanguage(null),
               ),
               for (final locale in Strings.supportedLocales)
-                _LanguageTile(
+                _SettingOptionTile(
                   // Each language is listed under its own name, so it can be
                   // found by someone who cannot read the current one.
                   title: Strings.forLocale(locale).languageName,
                   selected: app.languageCode == locale.languageCode,
                   onTap: () => app.setLanguage(locale.languageCode),
+                ),
+            ],
+          ),
+          _Group(
+            title: s.appearance,
+            children: [
+              for (final (mode, title) in [
+                (ThemeMode.system, s.appearanceSystem),
+                (ThemeMode.light, s.appearanceLight),
+                (ThemeMode.dark, s.appearanceDark),
+              ])
+                _SettingOptionTile(
+                  title: title,
+                  selected: app.themeMode == mode,
+                  onTap: () => app.setThemeMode(mode),
                 ),
             ],
           ),
@@ -319,8 +332,8 @@ class _BiometricTileState extends State<_BiometricTile> {
   }
 }
 
-class _LanguageTile extends StatelessWidget {
-  const _LanguageTile({
+class _SettingOptionTile extends StatelessWidget {
+  const _SettingOptionTile({
     required this.title,
     required this.selected,
     required this.onTap,

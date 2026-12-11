@@ -1190,6 +1190,12 @@ class StringsEn extends Strings {
   String languageSystemNow(String name) => 'Now: $name';
   @override
   String get languageName => 'English';
+  @override
+  String get appearanceSystem => 'Follow system';
+  @override
+  String get appearanceLight => 'Light';
+  @override
+  String get appearanceDark => 'Dark';
 
   // --- notifications -------------------------------------------------------
   @override

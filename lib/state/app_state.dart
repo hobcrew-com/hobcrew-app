@@ -6,6 +6,7 @@ import 'dart:ui';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/scheduler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -178,6 +179,10 @@ class AppState extends ChangeNotifier {
 
   static const _languageKey = 'language';
 
+  static const _themeModeKey = 'themeMode';
+  ThemeMode _themeMode = ThemeMode.system;
+  ThemeMode get themeMode => _themeMode;
+
   HermesHttp? _http;
   HermesRpc? _rpc;
   StreamSubscription<ConnectionStatus>? _statusSub;
@@ -252,6 +257,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> init() async {
     await _loadLanguage();
+    await _loadThemeMode();
     await _initNotifications();
     biometricLock = await _store.biometricLock();
     biometricKind = await _biometrics.available();
@@ -3231,6 +3237,34 @@ class AppState extends ChangeNotifier {
           ? Locale(languageCode!)
           : Strings.resolve(PlatformDispatcher.instance.locales),
     );
+  }
+
+  // --- appearance ----------------------------------------------------------
+
+  Future<void> _loadThemeMode() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final mode = switch (prefs.getString(_themeModeKey)) {
+        'light' => ThemeMode.light,
+        'dark' => ThemeMode.dark,
+        _ => ThemeMode.system,
+      };
+      if (_disposed || mode == _themeMode) return;
+      _themeMode = mode;
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    if (mode == _themeMode) return;
+    _themeMode = mode;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (mode == _themeMode) {
+        await prefs.setString(_themeModeKey, mode.name);
+      }
+    } catch (_) {}
   }
 
   // --- local persistence ---------------------------------------------------

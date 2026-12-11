@@ -604,6 +604,10 @@ abstract class Strings {
   /// This pack's language, written in that language.
   String get languageName;
 
+  String get appearanceSystem;
+  String get appearanceLight;
+  String get appearanceDark;
+
   // --- notifications -------------------------------------------------------
   String get notifications;
 
