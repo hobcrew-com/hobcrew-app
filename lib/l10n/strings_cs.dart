@@ -1224,6 +1224,12 @@ class StringsCs extends Strings {
   String languageSystemNow(String name) => 'Teď: $name';
   @override
   String get languageName => 'Čeština';
+  @override
+  String get appearanceSystem => 'Podle systému';
+  @override
+  String get appearanceLight => 'Světlý';
+  @override
+  String get appearanceDark => 'Tmavý';
 
   // --- notifications -------------------------------------------------------
   @override

@@ -257,6 +257,7 @@ class _HobsAppState extends State<HobsApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final language = context.select<AppState, String?>((s) => s.languageCode);
+    final themeMode = context.select<AppState, ThemeMode>((s) => s.themeMode);
     final locked = context.select<AppState, bool>(
       (s) => s.locked && s.phase == AuthPhase.signedIn,
     );
@@ -277,6 +278,7 @@ class _HobsAppState extends State<HobsApp> with WidgetsBindingObserver {
       localeListResolutionCallback: (locales, _) => Strings.resolve(locales),
       theme: HobsTheme.lightTheme(),
       darkTheme: HobsTheme.darkTheme(),
+      themeMode: themeMode,
       // The lock sits above the navigator, so it also covers pushed routes
       // (an open chat, settings) and they are still there after unlocking.
       builder: (context, child) => OfflineGate(
