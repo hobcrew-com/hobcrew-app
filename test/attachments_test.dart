@@ -603,8 +603,6 @@ void main() {
       await pumpUntil(tester, () => chat.phase == ChatPhase.idle);
       await tester.pump();
 
-      expect(find.text('Co je na fotce?'), findsOneWidget);
-      expect(find.byType(MessageAttachments), findsNWidgets(2));
       expect(find.text('report.pdf'), findsOneWidget);
       expect(find.text(webUrl), findsOneWidget);
       expect(find.text(nonWebUrl), findsNothing);
@@ -615,6 +613,14 @@ void main() {
       // The bubble only: the question is on screen, so it is not pinned.
       expect(find.text('Shrň to'), findsOneWidget);
       expect(find.text('@file:attachments/report.pdf'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('Co je na fotce?'),
+        100,
+        scrollable: find.descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        ),
+      );
       await pumpUntil(
         tester,
         () => find

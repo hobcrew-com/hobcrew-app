@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../api/hermes_rpc.dart';
 import '../api/models.dart';
 import '../api/marketplace_hobs.dart';
 import '../api/team_catalog.dart';
@@ -12,10 +13,28 @@ import 'marketplace_hob_view.dart';
 import 'new_hob_screen.dart';
 import 'placeholders.dart';
 import 'sheets.dart';
+import 'theme.dart';
 
 /// The corner radius of every large surface on these pages: cards, covers,
 /// notes. Thumbnails and blocks inside them use 12.
 const _radius = 18.0;
+
+Color _discoverPanel(ColorScheme colors) => colors.brightness == Brightness.dark
+    ? colors.surfaceContainer
+    : colors.surfaceContainerLowest;
+
+ThemeData _marketplaceTheme(ThemeData theme) => theme.copyWith(
+  textTheme: theme.textTheme.apply(fontFamily: 'Instrument Sans'),
+);
+
+TextStyle? _discoverHeading(ThemeData theme) =>
+    theme.textTheme.headlineSmall?.copyWith(
+      fontFamily: 'Fraunces',
+      fontSize: 26,
+      height: 32 / 26,
+      fontWeight: FontWeight.w500,
+      letterSpacing: -0.25,
+    );
 
 typedef MarketplaceResult = ({
   TeamImport? team,
@@ -284,14 +303,17 @@ class _TeamCatalogScreenState extends State<TeamCatalogScreen> {
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop) _backToList();
         },
-        child: _TeamView(
-          card: card,
-          cover: catalog.coverOf(card),
-          plan: _plan,
-          error: _teamError,
-          onBack: _backToList,
-          onRetry: () => _openCard(card),
-          onAdd: _start,
+        child: Theme(
+          data: _marketplaceTheme(Theme.of(context)),
+          child: _TeamView(
+            card: card,
+            cover: catalog.coverOf(card),
+            plan: _plan,
+            error: _teamError,
+            onBack: _backToList,
+            onRetry: () => _openCard(card),
+            onAdd: _start,
+          ),
         ),
       );
     }
@@ -304,7 +326,7 @@ class _TeamCatalogScreenState extends State<TeamCatalogScreen> {
     final catalog = context.read<AppState>().teamCatalog;
     final embedded = widget.onAdded != null;
     final catalogView = _CatalogView(
-      fullWidth: embedded,
+      discover: embedded,
       tab: _tab,
       onTab: _selectTab,
       onHob: _openHob,
@@ -319,19 +341,21 @@ class _TeamCatalogScreenState extends State<TeamCatalogScreen> {
       onOpen: embedded ? (card) => _openAddSheet(card: card) : _openCard,
     );
     if (embedded) {
-      return Scaffold(
-        appBar: AppBar(
-          title: Text(s.discover),
-          centerTitle: false,
-          actions: [
-            IconButton(
-              tooltip: s.createCustomHob,
-              onPressed: _createCustomHob,
-              icon: const Icon(Icons.person_add_alt_outlined),
-            ),
-          ],
+      return Theme(
+        data: _marketplaceTheme(Theme.of(context)),
+        child: Scaffold(
+          appBar: AppBar(
+            title: const _DiscoverTitle(),
+            titleSpacing: 20,
+            centerTitle: false,
+            toolbarHeight: textBarHeight(context, text: 50, rest: 22),
+            actions: [
+              _DiscoverAddButton(onPressed: _createCustomHob),
+              const SizedBox(width: 16),
+            ],
+          ),
+          body: catalogView,
         ),
-        body: catalogView,
       );
     }
     final detail = _teamDetail(catalog);
@@ -395,6 +419,94 @@ class _TeamCatalogScreenState extends State<TeamCatalogScreen> {
         ),
         ?detail,
       ],
+    );
+  }
+}
+
+class _DiscoverTitle extends StatelessWidget {
+  const _DiscoverTitle();
+
+  @override
+  Widget build(BuildContext context) {
+    final (connection, account) = context
+        .select<AppState, (ConnectionStatus, String?)>(
+          (app) => (app.connection, app.activeAccount?.label),
+        );
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final s = Strings.of(context);
+    final (status, color, icon) = switch (connection) {
+      ConnectionStatus.connected => (s.connected, colors.primary, Icons.circle),
+      ConnectionStatus.connecting => (
+        s.connecting,
+        colors.secondary,
+        Icons.sync,
+      ),
+      ConnectionStatus.disconnected => (
+        s.disconnected,
+        colors.error,
+        Icons.cloud_off_outlined,
+      ),
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(s.discover, style: _discoverHeading(theme)),
+        const SizedBox(height: 2),
+        Row(
+          children: [
+            Icon(
+              icon,
+              size: connection == ConnectionStatus.connected ? 8 : 14,
+              color: color,
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                account == null ? status : '$status · $account',
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: color,
+                  fontSize: 12,
+                  height: 16 / 12,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _DiscoverAddButton extends StatelessWidget {
+  const _DiscoverAddButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return IconButton(
+      tooltip: Strings.of(context).createCustomHob,
+      onPressed: onPressed,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+      icon: SizedBox.square(
+        dimension: 40,
+        child: DecoratedBox(
+          decoration: ShapeDecoration(
+            color: _discoverPanel(colors),
+            shape: CircleBorder(side: BorderSide(color: colors.outlineVariant)),
+          ),
+          child: Icon(
+            Icons.person_add_alt_outlined,
+            size: 20,
+            color: colors.onSurface,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -468,20 +580,21 @@ class _AddModeSwitch extends StatelessWidget {
 
 /// A scrolling column that can be capped for use in a sheet.
 class _Body extends StatelessWidget {
-  const _Body({required this.children, this.maxWidth = 620});
+  const _Body({
+    required this.children,
+    this.maxWidth = 620,
+    this.padding = const EdgeInsets.fromLTRB(16, 8, 16, 32),
+  });
 
   final List<Widget> children;
   final double maxWidth;
+  final EdgeInsets padding;
 
   @override
   Widget build(BuildContext context) => Center(
     child: ConstrainedBox(
       constraints: BoxConstraints(maxWidth: maxWidth),
-      child: ListView(
-        primary: false,
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-        children: children,
-      ),
+      child: ListView(primary: false, padding: padding, children: children),
     ),
   );
 }
@@ -525,15 +638,11 @@ class _SectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 24, 4, 8),
-      child: Text(
-        text,
-        style: theme.textTheme.titleSmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-          fontWeight: FontWeight.w600,
-        ),
+      padding: const EdgeInsets.only(top: 24, bottom: 12),
+      child: Semantics(
+        header: true,
+        child: Text(text, style: _discoverHeading(Theme.of(context))),
       ),
     );
   }
@@ -543,7 +652,7 @@ class _SectionLabel extends StatelessWidget {
 
 class _CatalogView extends StatelessWidget {
   const _CatalogView({
-    required this.fullWidth,
+    required this.discover,
     required this.tab,
     required this.onTab,
     required this.onHob,
@@ -558,7 +667,7 @@ class _CatalogView extends StatelessWidget {
     required this.onOpen,
   });
 
-  final bool fullWidth;
+  final bool discover;
   final _CatalogTab tab;
   final ValueChanged<_CatalogTab> onTab;
   final ValueChanged<MarketplaceHob> onHob;
@@ -577,24 +686,39 @@ class _CatalogView extends StatelessWidget {
     final s = Strings.of(context);
     final theme = Theme.of(context);
     final list = cards;
+    final tiles = [
+      for (final template in hobs ?? const <MarketplaceHob>[])
+        MarketplaceHobTile(
+          template: template,
+          onTap: () => onHob(template),
+          discover: discover,
+        ),
+    ];
     return _Body(
-      maxWidth: fullWidth
+      maxWidth: discover
           ? double.infinity
           : tab == _CatalogTab.hobs
           ? 620
           : 980,
+      padding: discover
+          ? const EdgeInsets.fromLTRB(20, 0, 20, 32)
+          : const EdgeInsets.fromLTRB(16, 8, 16, 32),
       children: [
-        _CatalogTabs(tab: tab, onTab: onTab),
-        const SizedBox(height: 12),
-        if (tab == _CatalogTab.hobs) ...[
+        _CatalogTabs(tab: tab, onTab: onTab, discover: discover),
+        SizedBox(height: discover ? 16 : 12),
+        if (discover || tab == _CatalogTab.hobs) ...[
           Semantics(
             header: true,
             child: Text(
               s.marketplaceTaskHeading,
-              style: theme.textTheme.headlineSmall,
+              style: discover
+                  ? _discoverHeading(theme)
+                  : theme.textTheme.headlineSmall,
             ),
           ),
-          const SizedBox(height: 10),
+          SizedBox(height: discover ? 24 : 10),
+        ],
+        if (tab == _CatalogTab.hobs) ...[
           if (hobsFailed)
             _ErrorBox(message: s.marketplaceLoadFailed, onRetry: onRetryHobs)
           else if (hobs == null)
@@ -605,22 +729,23 @@ class _CatalogView extends StatelessWidget {
               actionLabel: s.marketplaceCreateCustomHob,
               onAction: onCreateCustomHob,
             )
+          else if (discover)
+            _DiscoverRows(children: tiles)
           else
-            for (final (index, template) in hobs!.indexed) ...[
+            for (final (index, tile) in tiles.indexed) ...[
               if (index > 0) const Divider(height: 1),
-              MarketplaceHobTile(
-                template: template,
-                onTap: () => onHob(template),
-              ),
+              tile,
             ],
         ] else ...[
-          Text(
-            s.teamsIntro,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+          if (!discover) ...[
+            Text(
+              s.teamsIntro,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
-          ),
-          const SizedBox(height: 12),
+            const SizedBox(height: 12),
+          ],
           if (error != null)
             _ErrorBox(message: s.teamsLoadFailed(error!), onRetry: onRetry)
           else if (list == null)
@@ -630,6 +755,17 @@ class _CatalogView extends StatelessWidget {
               message: s.teamsEmpty,
               actionLabel: s.marketplaceBrowseHobs,
               onAction: () => onTab(_CatalogTab.hobs),
+            )
+          else if (discover)
+            _DiscoverRows(
+              children: [
+                for (final card in list)
+                  _DiscoverTeamTile(
+                    card: card,
+                    cover: coverOf(card),
+                    onTap: () => onOpen(card),
+                  ),
+              ],
             )
           else
             _RowGrid(
@@ -644,6 +780,130 @@ class _CatalogView extends StatelessWidget {
             ),
         ],
       ],
+    );
+  }
+}
+
+class _DiscoverRows extends StatelessWidget {
+  const _DiscoverRows({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: _discoverPanel(colors),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (final (index, child) in children.indexed) ...[
+            if (index > 0) Divider(height: 1, color: colors.outlineVariant),
+            child,
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _DiscoverTeamTile extends StatelessWidget {
+  const _DiscoverTeamTile({
+    required this.card,
+    required this.cover,
+    required this.onTap,
+  });
+
+  final TeamCard card;
+  final Uri? cover;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final summary = card.summary.pick(s.code);
+    final travel = card.tags.contains('travel');
+    final subtitle = summary.isNotEmpty
+        ? summary
+        : card.members > 0
+        ? s.teamMemberCount(card.members)
+        : '';
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 96,
+                  child: _Cover(
+                    uri: cover,
+                    radius: 16,
+                    aspectRatio: 4 / 3,
+                    placeholder: ColoredBox(
+                      color: travel
+                          ? colors.tertiaryContainer
+                          : colors.primaryContainer,
+                      child: Center(
+                        child: Icon(
+                          travel
+                              ? Icons.luggage_outlined
+                              : Icons.groups_outlined,
+                          color: travel
+                              ? colors.onTertiaryContainer
+                              : colors.onPrimaryContainer,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        card.name.pick(s.code),
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontSize: 14,
+                          height: 20 / 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (subtitle.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                            fontSize: 13,
+                            height: 18 / 13,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  Icons.chevron_right,
+                  size: 20,
+                  color: colors.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -676,10 +936,15 @@ class _EmptyCatalog extends StatelessWidget {
 }
 
 class _CatalogTabs extends StatelessWidget {
-  const _CatalogTabs({required this.tab, required this.onTab});
+  const _CatalogTabs({
+    required this.tab,
+    required this.onTab,
+    required this.discover,
+  });
 
   final _CatalogTab tab;
   final ValueChanged<_CatalogTab> onTab;
+  final bool discover;
 
   @override
   Widget build(BuildContext context) {
@@ -695,11 +960,24 @@ class _CatalogTabs extends StatelessWidget {
           ChoiceChip(
             label: Text(label),
             selected: value == tab,
-            selectedColor: colors.primaryContainer,
+            selectedColor: discover ? colors.primary : colors.primaryContainer,
+            backgroundColor: discover ? _discoverPanel(colors) : null,
+            side: discover
+                ? BorderSide(
+                    color: value == tab
+                        ? colors.primary
+                        : colors.outlineVariant,
+                  )
+                : null,
+            padding: discover
+                ? const EdgeInsets.symmetric(horizontal: 12, vertical: 3)
+                : null,
             labelStyle: TextStyle(
               color: value == tab
-                  ? colors.onPrimaryContainer
-                  : colors.onSurfaceVariant,
+                  ? (discover ? colors.onPrimary : colors.onPrimaryContainer)
+                  : (discover ? colors.onSurface : colors.onSurfaceVariant),
+              fontSize: discover ? 14 : null,
+              fontWeight: discover ? FontWeight.w600 : null,
             ),
             onSelected: (_) => onTab(value),
           ),
@@ -708,45 +986,55 @@ class _CatalogTabs extends StatelessWidget {
   }
 }
 
-/// A team's picture at 16:9. While it loads, and when it cannot be had,
-/// a calm moss-tinted panel with a team icon stands in.
+/// A team's picture with a placeholder while it loads or if it is unavailable.
 class _Cover extends StatelessWidget {
-  const _Cover({required this.uri, this.radius = 0});
+  const _Cover({
+    required this.uri,
+    this.radius = 0,
+    this.aspectRatio = 16 / 9,
+    this.placeholder,
+  });
 
   final Uri? uri;
   final double radius;
+  final double aspectRatio;
+  final Widget? placeholder;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final placeholder = ColoredBox(
-      color: cs.primaryContainer,
-      child: Center(
-        child: Icon(
-          Icons.groups_outlined,
-          size: 48,
-          color: cs.onPrimaryContainer.withValues(alpha: 0.5),
-        ),
-      ),
-    );
+    final fallback =
+        placeholder ??
+        ColoredBox(
+          color: cs.primaryContainer,
+          child: Center(
+            child: Icon(
+              Icons.groups_outlined,
+              size: 48,
+              color: cs.onPrimaryContainer.withValues(alpha: 0.5),
+            ),
+          ),
+        );
     final url = uri?.toString();
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: AspectRatio(
-        aspectRatio: 16 / 9,
+        aspectRatio: aspectRatio,
         child: url == null
-            ? placeholder
+            ? fallback
             : Image.network(
                 url,
+                width: double.infinity,
+                height: double.infinity,
                 fit: BoxFit.cover,
                 excludeFromSemantics: true,
                 frameBuilder: (context, child, frame, sync) => sync
                     ? child
                     : AnimatedSwitcher(
                         duration: const Duration(milliseconds: 250),
-                        child: frame == null ? placeholder : child,
+                        child: frame == null ? fallback : child,
                       ),
-                errorBuilder: (_, _, _) => placeholder,
+                errorBuilder: (_, _, _) => fallback,
               ),
       ),
     );
@@ -968,21 +1256,29 @@ class _TeamView extends StatelessWidget {
     final lang = s.code;
     final summary = card.summary.pick(lang);
     final description = p?.team.description.pick(lang) ?? '';
+    final topInset = MediaQuery.paddingOf(context).top;
     return Scaffold(
-      appBar: AppBar(leading: BackButton(onPressed: onBack)),
       bottomNavigationBar: p == null
           ? null
-          : SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: Center(
+          : DecoratedBox(
+              decoration: BoxDecoration(
+                color: cs.surface,
+                border: Border(top: BorderSide(color: cs.outlineVariant)),
+              ),
+              child: SafeArea(
+                top: false,
+                minimum: const EdgeInsets.fromLTRB(20, 10, 20, 8),
+                child: Align(
                   heightFactor: 1,
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 620),
+                    constraints: const BoxConstraints(maxWidth: 580),
                     child: SizedBox(
                       width: double.infinity,
-                      height: 52,
                       child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, 52),
+                          textStyle: theme.textTheme.labelLarge,
+                        ),
                         onPressed: () => onAdd(p),
                         icon: const Icon(Icons.group_add_outlined),
                         label: Text(s.addTeam),
@@ -992,102 +1288,143 @@ class _TeamView extends StatelessWidget {
                 ),
               ),
             ),
-      body: _Body(
-        children: [
-          _Cover(uri: cover, radius: _radius),
-          const SizedBox(height: 16),
-          Text(
-            card.name.pick(lang),
-            style: theme.textTheme.headlineSmall?.copyWith(
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.5,
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 620),
+            child: LayoutBuilder(
+              builder: (context, constraints) => CustomScrollView(
+                primary: false,
+                slivers: [
+                  SliverAppBar(
+                    automaticallyImplyLeading: false,
+                    pinned: true,
+                    leadingWidth: 72,
+                    leading: Center(
+                      child: BackButton(
+                        onPressed: onBack,
+                        style: IconButton.styleFrom(
+                          backgroundColor: cs.surface,
+                          foregroundColor: cs.onSurface,
+                        ),
+                      ),
+                    ),
+                    expandedHeight: (constraints.maxWidth * 9 / 16 - topInset)
+                        .clamp(kToolbarHeight, double.infinity),
+                    backgroundColor: cs.surface,
+                    surfaceTintColor: Colors.transparent,
+                    scrolledUnderElevation: 0,
+                    flexibleSpace: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        FlexibleSpaceBar(background: _Cover(uri: cover)),
+                        if (topInset > 0)
+                          Positioned(
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            height: topInset + 20,
+                            child: IgnorePointer(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      cs.surface,
+                                      cs.surface.withValues(alpha: 0.85),
+                                      cs.surface.withValues(alpha: 0),
+                                    ],
+                                    stops: [0, topInset / (topInset + 20), 1],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+                    sliver: SliverList.list(
+                      children: [
+                        Semantics(
+                          header: true,
+                          child: Text(
+                            card.name.pick(lang),
+                            style: _discoverHeading(theme),
+                          ),
+                        ),
+                        if (summary.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            summary,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                        if (error != null) ...[
+                          const SizedBox(height: 16),
+                          _ErrorBox(
+                            message: s.teamsLoadFailed(error!),
+                            onRetry: onRetry,
+                          ),
+                        ] else if (p == null)
+                          const _TeamSkeleton()
+                        else ...[
+                          const SizedBox(height: 14),
+                          Row(
+                            children: [
+                              _FaceStack(
+                                faces: [
+                                  for (final m in p.members)
+                                    (m.handle, m.spec.face),
+                                ],
+                              ),
+                              const SizedBox(width: 12),
+                              Flexible(
+                                child: Text(
+                                  s.teamMemberCount(p.members.length),
+                                  style: theme.textTheme.labelLarge?.copyWith(
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (description.isNotEmpty) ...[
+                            const SizedBox(height: 16),
+                            Text(description, style: theme.textTheme.bodyLarge),
+                          ],
+                          const SizedBox(height: 16),
+                          _DiscoverRows(
+                            children: [
+                              _InfoRow(
+                                icon: Icons.folder_outlined,
+                                text: s.teamFolder(p.folderName),
+                              ),
+                              if (p.jobCount > 0)
+                                _InfoRow(
+                                  icon: Icons.schedule,
+                                  text: s.teamJobsOff,
+                                ),
+                            ],
+                          ),
+                          _SectionLabel(s.teamMembersHeading),
+                          for (final m in p.members)
+                            _MemberTile(plan: p, member: m),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-          if (summary.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              summary,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: cs.onSurfaceVariant,
-              ),
-            ),
-          ],
-          if (error != null) ...[
-            const SizedBox(height: 16),
-            _ErrorBox(message: s.teamsLoadFailed(error!), onRetry: onRetry),
-          ] else if (p == null)
-            const _TeamSkeleton()
-          else ...[
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                _FaceStack(
-                  faces: [for (final m in p.members) (m.handle, m.spec.face)],
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  s.teamMemberCount(p.members.length),
-                  style: theme.textTheme.labelLarge,
-                ),
-              ],
-            ),
-            if (description.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              Text(description, style: theme.textTheme.bodyLarge),
-            ],
-            const SizedBox(height: 16),
-            // What adding the team makes, in one place.
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(
-                color: cs.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(_radius),
-              ),
-              child: Column(
-                children: [
-                  _InfoRow(
-                    icon: Icons.folder_outlined,
-                    text: s.teamFolder(p.folderName),
-                  ),
-                  if (p.groupName != null)
-                    _InfoRow(
-                      icon: Icons.forum_outlined,
-                      text: s.teamGroup(p.groupName!),
-                    ),
-                  if (p.jobCount > 0)
-                    _InfoRow(icon: Icons.schedule, text: s.teamJobsOff),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: cs.tertiaryContainer,
-                borderRadius: BorderRadius.circular(_radius),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.visibility_outlined,
-                    size: 20,
-                    color: cs.onTertiaryContainer,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      s.teamReviewNote,
-                      style: TextStyle(color: cs.onTertiaryContainer),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            _SectionLabel(s.teamMembersHeading),
-            for (final m in p.members) _MemberTile(plan: p, member: m),
-          ],
-        ],
+        ),
       ),
     );
   }
@@ -1129,10 +1466,10 @@ class _InfoRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       child: Row(
         children: [
-          Icon(icon, size: 18, color: theme.colorScheme.onSurfaceVariant),
+          Icon(icon, size: 18, color: theme.colorScheme.primary),
           const SizedBox(width: 10),
           Expanded(child: Text(text, style: theme.textTheme.bodyMedium)),
         ],
@@ -1165,8 +1502,11 @@ class _MemberTile extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
-        color: cs.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(_radius),
+        color: _discoverPanel(cs),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: cs.outlineVariant),
+        ),
         clipBehavior: Clip.antiAlias,
         child: ExpansionTile(
           shape: const Border(),
@@ -1389,7 +1729,7 @@ class _StepRow extends StatelessWidget {
       TeamStepState.warning => Icon(
         Icons.warning_amber_rounded,
         size: 20,
-        color: cs.tertiary,
+        color: cs.secondary,
       ),
       TeamStepState.failed => Icon(Icons.error, size: 20, color: cs.error),
     };

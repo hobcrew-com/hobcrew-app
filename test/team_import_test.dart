@@ -457,17 +457,46 @@ void main() {
 
       await tester.tap(find.text('Vývojový tým'));
       await tester.pumpAndSettle();
-      expect(find.text(s.teamFolder('Vývoj')), findsOneWidget);
-      expect(find.text(s.teamGroup('Vývoj chat')), findsOneWidget);
-      expect(find.text(s.teamReviewNote), findsOneWidget);
+      tester.view.physicalSize = const Size(390, 3200);
+      tester.view.padding = const FakeViewPadding(top: 48);
+      await tester.pumpAndSettle();
+      final cover = tester.getRect(find.byType(Image));
+      expect(cover.topLeft, Offset.zero);
+      expect(cover.width, 390);
+      final back = tester.getRect(find.byType(BackButton));
+      expect(back.top, greaterThanOrEqualTo(48));
+      expect(cover.contains(back.center), isTrue);
+      final title = find.text('Vývojový tým');
+      expect(tester.getTopLeft(title).dy, greaterThan(cover.bottom));
+      expect(tester.widget<Text>(title).style?.fontFamily, 'Fraunces');
+      final folder = find.text('Hobíky najdeš ve složce Vývoj');
+      expect(tester.widget<Text>(folder).style?.fontFamily, 'Instrument Sans');
+      expect(find.text('Skupinový chat Vývoj chat'), findsNothing);
+      expect(
+        find.textContaining('Než tým přidáš, projdi si je.'),
+        findsNothing,
+      );
+      expect(find.text(s.teamMembersHeading), findsOneWidget);
       expect(find.text('Ten cto'), findsOneWidget);
       expect(find.textContaining('@cto-2'), findsOneWidget);
       expect(find.text(s.teamJobsOff), findsOneWidget);
 
+      final addTeam = find.widgetWithText(FilledButton, s.addTeam);
       await tester.tap(find.text('Ten cto'));
       await tester.pumpAndSettle();
       expect(find.text(s.teamHandleTaken('cto')), findsOneWidget);
       expect(find.text('Naplánuj s @analyst.'), findsOneWidget);
+
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpAndSettle();
+      final footerPosition = tester.getTopLeft(addTeam);
+      expect(footerPosition.dy, greaterThan(cover.bottom));
+      final titlePosition = tester.getTopLeft(title);
+      final scroll = find.byType(CustomScrollView);
+      await tester.drag(scroll, const Offset(0, -200));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(title).dy, lessThan(titlePosition.dy));
+      expect(tester.getTopLeft(addTeam), footerPosition);
 
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
@@ -492,16 +521,22 @@ void main() {
       const s = StringsCs();
       final list = find.byType(ListView);
       expect(tester.getSize(list).width, 1200);
-      expect(tester.getTopLeft(find.text(s.marketplaceTaskHeading)).dx, 16);
+      expect(tester.getTopLeft(find.text(s.marketplaceTaskHeading)).dx, 20);
 
       await tester.tap(find.widgetWithText(ChoiceChip, s.teamsSection));
       await tester.pumpAndSettle();
       expect(tester.getSize(list).width, 1200);
-      expect(tester.getTopLeft(find.text(s.teamsIntro)).dx, 16);
+      expect(tester.getTopLeft(find.text(s.marketplaceTaskHeading)).dx, 20);
+      expect(find.text(s.teamsIntro), findsNothing);
+      final thumbnail = find.byType(Image);
+      final source = tester.widget<Image>(thumbnail).image as NetworkImage;
+      expect(source.url, _root.resolve('teams/dev-team/cover.webp').toString());
+      expect(tester.getSize(thumbnail), const Size(96, 72));
+      expect(find.byIcon(Icons.groups_outlined), findsOneWidget);
       tester.view.physicalSize = const Size(800, 632);
       await tester.pumpAndSettle();
       expect(tester.getSize(list).width, 800);
-      expect(tester.getTopLeft(find.text(s.teamsIntro)).dx, 16);
+      expect(tester.getTopLeft(find.text(s.marketplaceTaskHeading)).dx, 20);
     });
 
     testWidgets('five teams fit a narrow phone without overflowing', (

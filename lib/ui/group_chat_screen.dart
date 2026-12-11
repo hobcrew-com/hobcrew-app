@@ -18,6 +18,7 @@ import 'attachments_ui.dart';
 import 'chat_search_bar.dart';
 import 'chat_send_shortcut.dart';
 import 'chat_composer_frame.dart';
+import 'chat_detail_style.dart';
 import 'chat_voice_controls.dart';
 import 'voice_call_screen.dart';
 import 'placeholders.dart';
@@ -390,7 +391,10 @@ class _GroupChatViewState extends State<_GroupChatView>
   }
 
   @override
-  Widget build(BuildContext context) => voiceScope(buildVoiceChat(_buildChat));
+  Widget build(BuildContext context) => Theme(
+    data: chatDetailTheme(Theme.of(context)),
+    child: voiceScope(buildVoiceChat(_buildChat)),
+  );
 
   Widget _buildChat(BuildContext context) {
     final c = context.watch<GroupChatController>();
@@ -413,6 +417,7 @@ class _GroupChatViewState extends State<_GroupChatView>
     final matchIndex = selectedIndex < 0 ? 0 : selectedIndex;
     final selected = matches.isEmpty ? null : matches[matchIndex];
     final members = c.room.members;
+    final title = c.room.name.isEmpty ? s.groupChats : c.room.name;
     final working = [
       for (final m in members)
         if (c.stateOf(m.memberId) == MemberState.working) app.memberName(m),
@@ -428,10 +433,9 @@ class _GroupChatViewState extends State<_GroupChatView>
       final speaker = members
           .where((m) => m.memberId == voiceCall.speakerId)
           .firstOrNull;
-      final roomName = c.room.name.isEmpty ? s.groupChats : c.room.name;
       callPanel = VoiceCallPanel(
         call: voiceCall,
-        hobName: speaker == null ? roomName : app.memberName(speaker),
+        hobName: speaker == null ? title : app.memberName(speaker),
         hobAvatar: (size) => speaker == null
             ? CircleAvatar(
                 radius: size / 2,
@@ -472,46 +476,37 @@ class _GroupChatViewState extends State<_GroupChatView>
               onClose: _closeSearch,
             )
           : AppBar(
-              toolbarHeight: textBarHeight(context, text: 38, rest: 18),
+              toolbarHeight: chatToolbarHeight(context),
               automaticallyImplyLeading: !widget.embedded,
-              titleSpacing: widget.embedded ? 16 : 0,
+              titleSpacing: widget.embedded ? 20 : 0,
+              leadingWidth: 64,
+              shape: Border(bottom: BorderSide(color: cs.outlineVariant)),
               leading: callPanel != null && !widget.embedded
                   ? BackButton(onPressed: voiceCall.hangUp)
                   : null,
               title: callPanel != null
-                  ? Text(
-                      c.room.name.isEmpty ? s.groupChats : c.room.name,
-                      overflow: TextOverflow.ellipsis,
-                    )
+                  ? Text(title, overflow: TextOverflow.ellipsis)
                   : Row(
                       children: [
-                        GroupAvatars(
-                          hobs: [for (final m in members) app.memberHob(m)],
-                          size: 30,
+                        SizedBox.square(
+                          dimension: 48,
+                          child: Center(
+                            child: GroupAvatars(
+                              hobs: [for (final m in members) app.memberHob(m)],
+                              size: 40,
+                            ),
+                          ),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                c.room.name.isEmpty
-                                    ? s.groupChats
-                                    : c.room.name,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              Text(
-                                working.isNotEmpty
-                                    ? s.groupWorking(working.join(', '))
-                                    : s.groupMembers(members.length),
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: working.isNotEmpty
-                                      ? HobsColors.of(context).working
-                                      : cs.onSurfaceVariant,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
+                          child: ChatHeading(
+                            title: title,
+                            subtitle: working.isNotEmpty
+                                ? s.groupWorking(working.join(', '))
+                                : s.groupMembers(members.length),
+                            subtitleColor: working.isNotEmpty
+                                ? HobsColors.of(context).working
+                                : cs.onSurfaceVariant,
                           ),
                         ),
                       ],
@@ -526,12 +521,17 @@ class _GroupChatViewState extends State<_GroupChatView>
                         ),
                       IconButton(
                         tooltip: s.searchInChat,
-                        icon: const Icon(Icons.search),
+                        icon: const Icon(Icons.search, size: 20),
                         onPressed: _openSearch,
                       ),
                       if (!c.disbanded && !readingSaved)
                         PopupMenuButton<String>(
                           tooltip: s.groupOptions,
+                          position: PopupMenuPosition.under,
+                          shape: const RoundedRectangleBorder(
+                            borderRadius: BorderRadius.all(Radius.circular(16)),
+                          ),
+                          child: const ChatHeaderMenuIcon(),
                           onSelected: (v) {
                             if (v == 'add') _addMember(c);
                             if (v == 'new') _startGroupFrom(c.room);
@@ -576,6 +576,7 @@ class _GroupChatViewState extends State<_GroupChatView>
                             ),
                           ],
                         ),
+                      const SizedBox(width: 12),
                     ],
             ),
       body: Column(
@@ -640,7 +641,7 @@ class _GroupChatViewState extends State<_GroupChatView>
             if (request != null) Flexible(flex: 2, child: request),
             callPanel,
           ] else if (canCompose && !_searching)
-            ChatColumn(
+            ChatComposerFooter(
               child: _GroupComposer(
                 controller: _input,
                 focusNode: _focus,
@@ -726,7 +727,7 @@ class _GroupChatViewState extends State<_GroupChatView>
       child: ListView(
         controller: _scroll,
         reverse: true,
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+        padding: chatHistoryPadding,
         children: [
           if (call != null)
             VoiceTranscriptRow(
@@ -833,7 +834,7 @@ class _GroupChatViewState extends State<_GroupChatView>
             ? DecoratedBox(
                 key: _messageKeys[e] ??= GlobalKey(),
                 decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.tertiaryContainer
+                  color: Theme.of(context).colorScheme.secondaryContainer
                       .withValues(alpha: 0.7),
                   borderRadius: BorderRadius.circular(14),
                 ),
@@ -913,7 +914,7 @@ class _MemberStrip extends StatelessWidget {
                 final state = chat.stateOf(m.memberId);
                 final waits = asking.contains(m.memberId);
                 final (ring, label, labelColor) = waits
-                    ? (hobs.lantern, s.memberWaits, hobs.lantern)
+                    ? (hobs.attention, s.memberWaits, hobs.attention)
                     : switch (state) {
                         MemberState.working => (
                           hobs.working,
@@ -975,7 +976,7 @@ class _MemberStrip extends StatelessWidget {
                                     child: Container(
                                       padding: const EdgeInsets.all(2),
                                       decoration: BoxDecoration(
-                                        color: cs.tertiaryContainer,
+                                        color: cs.secondaryContainer,
                                         shape: BoxShape.circle,
                                         border: Border.all(
                                           color: theme.scaffoldBackgroundColor,
@@ -985,7 +986,7 @@ class _MemberStrip extends StatelessWidget {
                                       child: Icon(
                                         Icons.shield_outlined,
                                         size: 12,
-                                        color: cs.onTertiaryContainer,
+                                        color: cs.onSecondaryContainer,
                                       ),
                                     ),
                                   ),
@@ -1103,9 +1104,14 @@ class _GroupFileChipState extends State<_GroupFileChip> {
     final label = Text(file.name, maxLines: 1, overflow: TextOverflow.ellipsis);
     final download = widget.onDownload;
     if (download == null) {
-      return Chip(avatar: Icon(icon, size: 18), label: label);
+      return Chip(
+        backgroundColor: chatPanelColor(Theme.of(context).colorScheme),
+        avatar: Icon(icon, size: 18),
+        label: label,
+      );
     }
     return ActionChip(
+      backgroundColor: chatPanelColor(Theme.of(context).colorScheme),
       avatar: _downloading
           ? const SizedBox.square(
               dimension: 18,
@@ -1149,62 +1155,50 @@ class _UserBubble extends StatelessWidget {
     // Yours on the right like in a Hob's chat; the members answer on the
     // left under their faces.
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Opacity(
-        opacity: pending ? 0.6 : 1,
-        child: LayoutBuilder(
-          builder: (context, box) => Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              MessageReadSide(
-                button: readButton,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: (box.maxWidth * 0.82).clamp(0, 620),
-                  ),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: cs.primaryContainer,
-                      borderRadius: const BorderRadius.only(
-                        topLeft: Radius.circular(16),
-                        topRight: Radius.circular(16),
-                        bottomLeft: Radius.circular(16),
-                        bottomRight: Radius.circular(6),
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (text.isNotEmpty)
-                          MessageText(
-                            text,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: cs.onPrimaryContainer,
-                            ),
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: LayoutBuilder(
+        builder: (context, box) => Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            MessageReadSide(
+              button: readButton,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: (box.maxWidth * 0.78).clamp(0, 620),
+                ),
+                child: ChatOutgoingBubble(
+                  pending: pending,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (text.isNotEmpty)
+                        MessageText(
+                          text,
+                          style: chatMessageStyle(
+                            theme,
+                            color: pending
+                                ? cs.onPrimaryContainer
+                                : cs.onPrimary,
                           ),
-                        attachments,
-                      ],
-                    ),
+                        ),
+                      attachments,
+                    ],
                   ),
                 ),
               ),
-              if (metadata.isNotEmpty || reserveTime)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4, right: 4),
-                  child: Text(
-                    metadata.isEmpty ? '\u00a0' : metadata,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: cs.outline,
-                    ),
+            ),
+            if (metadata.isNotEmpty || reserveTime)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(top: 4, end: 4),
+                child: Text(
+                  metadata.isEmpty ? '\u00a0' : metadata,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: cs.onSurfaceVariant,
                   ),
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
     );
@@ -1233,57 +1227,64 @@ class _MemberMessage extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (hob case final h?)
-            HobAvatar(hob: h, size: 28)
-          else
-            const SizedBox(width: 28),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  name,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (text.isNotEmpty)
-                  MessageMarkdown(
-                    data: text,
-                    styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
-                      p: theme.textTheme.bodyMedium?.copyWith(
-                        fontSize: 15,
-                        height: 23 / 15,
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label: Strings.of(context).messageFrom(name),
+      child: ChatReplyCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ExcludeSemantics(
+              child: Row(
+                children: [
+                  if (hob case final h?) ...[
+                    HobAvatar(hob: h, size: 28),
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(
+                    child: Text(
+                      name,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: cs.onSurface,
                       ),
-                      blockSpacing: 6,
-                      code: theme.textTheme.bodySmall?.copyWith(
-                        fontFamily: HobsTheme.monoFamily,
-                        backgroundColor: cs.surfaceContainerHighest,
-                      ),
-                      codeblockDecoration: BoxDecoration(
-                        color: cs.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                attachments,
-                if (text.trim().isNotEmpty || time != null)
-                  MessageActionBar(
-                    text: text,
-                    readButton: readButton,
-                    time: time,
-                  ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+            if (text.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              MessageMarkdown(
+                data: text,
+                styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
+                  p: chatMessageStyle(theme),
+                  blockSpacing: 6,
+                  code: theme.textTheme.bodySmall?.copyWith(
+                    fontFamily: HobsTheme.monoFamily,
+                    backgroundColor: cs.surfaceContainerHighest,
+                  ),
+                  codeblockDecoration: BoxDecoration(
+                    color: cs.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+            ],
+            attachments,
+            if (text.trim().isNotEmpty || time != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: MessageActionBar(
+                  text: text,
+                  readButton: readButton,
+                  time: time,
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -1483,6 +1484,7 @@ class _GroupComposer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = Strings.of(context);
+    final theme = Theme.of(context);
     final ready =
         !chat.loading && chat.connection == ConnectionStatus.connected;
     final draft = chat.draft;
@@ -1492,7 +1494,7 @@ class _GroupComposer extends StatelessWidget {
       builder: (context, _) => SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+          padding: chatComposerPadding,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
@@ -1503,7 +1505,13 @@ class _GroupComposer extends StatelessWidget {
                   child: DraftStrip(draft: draft),
                 ),
               ChatComposerFrame(
-                padding: const EdgeInsetsDirectional.fromSTEB(14, 3, 8, 3),
+                focusNode: focusNode,
+                padding: EdgeInsetsDirectional.fromSTEB(
+                  chat.canUploadAttachments ? 2 : 14,
+                  3,
+                  4,
+                  3,
+                ),
                 child: Row(
                   children: [
                     if (chat.canUploadAttachments)
@@ -1525,7 +1533,11 @@ class _GroupComposer extends StatelessWidget {
                           minLines: 1,
                           maxLines: 6,
                           textInputAction: TextInputAction.newline,
-                          decoration: chatMessageDecoration(s.groupMessageHint),
+                          style: chatMessageStyle(theme),
+                          decoration: chatMessageDecoration(
+                            theme,
+                            s.groupMessageHint,
+                          ),
                         ),
                       ),
                     ),

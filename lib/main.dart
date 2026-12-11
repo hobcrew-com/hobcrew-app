@@ -31,6 +31,12 @@ void main() {
       'Geist',
       'Geist Mono',
     ], await rootBundle.loadString('assets/fonts/OFL.txt'));
+    yield LicenseEntryWithLineBreaks(const [
+      'Fraunces',
+    ], await rootBundle.loadString('assets/fonts/Fraunces-OFL.txt'));
+    yield LicenseEntryWithLineBreaks(const [
+      'Instrument Sans',
+    ], await rootBundle.loadString('assets/fonts/InstrumentSans-OFL.txt'));
   });
   final binding = WidgetsFlutterBinding.ensureInitialized();
   // Verified pairing links open the app on a phone. Android also accepts the

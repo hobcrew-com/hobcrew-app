@@ -684,12 +684,10 @@ abstract class Strings {
   String teamMemberCount(int n);
   String get addTeam;
   String teamFolder(String name);
-  String teamGroup(String name);
   String get teamMembersHeading;
   String get teamInstructions;
   String get teamJobsHeading;
   String get teamJobsOff;
-  String get teamReviewNote;
   String teamModel(String model);
   String teamHandleTaken(String wanted);
   String get teamImporting;

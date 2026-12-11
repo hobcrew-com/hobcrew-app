@@ -259,8 +259,8 @@ class _FloatingAttentionState extends State<FloatingAttention>
                     animation: _motion,
                     child: FloatingActionButton(
                       heroTag: null,
-                      backgroundColor: colors.tertiary,
-                      foregroundColor: colors.onTertiary,
+                      backgroundColor: colors.secondary,
+                      foregroundColor: colors.onSecondary,
                       shape: const CircleBorder(),
                       onPressed: widget.onOpen,
                       child: ExcludeSemantics(

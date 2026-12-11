@@ -12,10 +12,12 @@ class MarketplaceHobTile extends StatelessWidget {
     super.key,
     required this.template,
     required this.onTap,
+    this.discover = false,
   });
 
   final MarketplaceHob template;
   final VoidCallback onTap;
+  final bool discover;
 
   @override
   Widget build(BuildContext context) {
@@ -29,28 +31,46 @@ class MarketplaceHobTile extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 14),
+            padding: EdgeInsets.symmetric(
+              horizontal: discover ? 14 : 0,
+              vertical: 14,
+            ),
             child: Row(
               children: [
-                _CatalogAvatar(template: template, size: 44),
-                const SizedBox(width: 12),
+                _CatalogAvatar(template: template, size: discover ? 48 : 44),
+                SizedBox(width: discover ? 14 : 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(copy.title, style: theme.textTheme.titleMedium),
-                      const SizedBox(height: 3),
+                      Text(
+                        copy.title,
+                        style: discover
+                            ? theme.textTheme.titleSmall?.copyWith(
+                                fontSize: 14,
+                                height: 20 / 14,
+                                fontWeight: FontWeight.w600,
+                              )
+                            : theme.textTheme.titleMedium,
+                      ),
+                      SizedBox(height: discover ? 2 : 3),
                       Text(
                         '${template.nameFor(lang)} · ${copy.role}',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,
+                          fontSize: discover ? 13 : null,
+                          height: discover ? 18 / 13 : null,
                         ),
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(width: 8),
-                Icon(Icons.chevron_right, color: colors.onSurfaceVariant),
+                Icon(
+                  Icons.chevron_right,
+                  size: discover ? 20 : null,
+                  color: colors.onSurfaceVariant,
+                ),
               ],
             ),
           ),

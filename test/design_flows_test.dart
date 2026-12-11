@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hobs/api/models.dart';
 import 'package:hobs/api/team_catalog.dart';
 import 'package:hobs/l10n/strings.dart';
+import 'package:hobs/ui/chat_voice_controls.dart';
 import 'package:hobs/ui/chat_screen.dart';
 import 'package:hobs/state/composer_draft.dart';
 import 'package:hobs/state/chat_controller.dart';
@@ -312,6 +313,26 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  testWidgets('the dashboard add button opens the Hob catalog', (tester) async {
+    SharedPreferences.setMockInitialValues({'welcomeSeen': true});
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final app = signedIn();
+    addTearDown(app.dispose);
+    await pumpList(tester, app);
+
+    final title = find.descendant(
+      of: find.byType(AppBar).hitTestable(),
+      matching: find.text(Strings.current.hobsTitle),
+    );
+    expect(tester.widget<Text>(title).style?.fontFamily, 'Fraunces');
+    final add = find.byTooltip(Strings.current.addHobTitle);
+    expect(tester.getSize(add).height, greaterThanOrEqualTo(44));
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    expect(find.byType(TeamCatalogScreen).hitTestable(), findsOneWidget);
+  });
+
   testWidgets('a new group is picked from faces, two at least', (tester) async {
     SharedPreferences.setMockInitialValues({'welcomeSeen': true});
     await pumpList(tester, signedIn()..groupsSupported = true);
@@ -608,6 +629,8 @@ void main() {
     tester,
   ) async {
     HttpOverrides.global = null;
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     late FakeHermesServer server;
     late HermesRpc rpc;
     late HermesHttp http;
@@ -649,18 +672,24 @@ void main() {
           ChangeNotifierProvider.value(value: chat),
           ChangeNotifierProvider(create: (_) => ComposerDraft(null)),
         ],
-        child: const MaterialApp(
-          localizationsDelegates: [
+        child: MaterialApp(
+          theme: HobsTheme.darkTheme(),
+          localizationsDelegates: const [
             Strings.delegate,
             ...GlobalMaterialLocalizations.delegates,
           ],
           supportedLocales: Strings.supportedLocales,
-          locale: Locale('cs'),
-          home: ChatView(),
+          locale: const Locale('cs'),
+          home: const ChatView(),
         ),
       ),
     );
     await tester.pump(const Duration(milliseconds: 300));
+    final title = tester.widget<Text>(find.text(chat.hob.displayName));
+    expect(title.style?.fontFamily, 'Fraunces');
+    expect(find.byType(MessageActionBar), findsOneWidget);
+    final input = tester.widget<TextField>(find.byType(TextField));
+    expect(input.style?.fontFamily, 'Instrument Sans');
     await tester.enterText(find.byType(TextField), 'rozepsáno');
     await tester.tap(find.byTooltip('Další možnosti'));
     await tester.pumpAndSettle();

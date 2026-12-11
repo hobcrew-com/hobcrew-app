@@ -347,11 +347,10 @@ class _LoginScreenState extends State<LoginScreen> {
     final biometric = app.canBiometricSignIn ? app.biometricKind : null;
     final error = _error?.call();
     final cs = theme.colorScheme;
-    // Flat fields like the search above the Hob list: filled, outlined
-    // only while focused.
+    // Keep an outline visible on the warm neutral fill before focus.
     final flat = OutlineInputBorder(
       borderRadius: BorderRadius.circular(14),
-      borderSide: BorderSide.none,
+      borderSide: BorderSide(color: cs.outline),
     );
     InputDecoration field(String label, IconData icon, {Widget? suffix}) =>
         InputDecoration(

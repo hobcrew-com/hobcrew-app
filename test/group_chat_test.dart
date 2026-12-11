@@ -19,6 +19,7 @@ import 'package:hobs/state/chat_voice.dart';
 import 'package:hobs/state/hob_voice.dart';
 import 'package:hobs/state/group_chat_controller.dart';
 import 'package:hobs/ui/attachments_ui.dart';
+import 'package:hobs/ui/chat_detail_style.dart';
 import 'package:hobs/ui/hobs_screen.dart';
 import 'package:hobs/ui/group_chat_screen.dart';
 import 'package:hobs/ui/chat_voice_controls.dart';
@@ -918,7 +919,16 @@ void main() {
       );
       await tester.pumpAndSettle();
       final replies = chat.log.where((e) => e.isMemberMessage).toList();
+      expect(find.byType(ChatHeading), findsOneWidget);
+      expect(find.byType(ChatOutgoingBubble), findsOneWidget);
       for (final (index, reply) in replies.indexed) {
+        expect(
+          find.descendant(
+            of: find.byKey(ValueKey(reply.eventId)),
+            matching: find.byType(ChatReplyCard),
+          ),
+          findsOneWidget,
+        );
         final settings = HobVoiceSettings(
           locale: index == 0 ? 'en-US' : null,
           voiceId: 'voice-$index',
@@ -929,6 +939,8 @@ void main() {
           matching: find.byTooltip(s.voiceReadMessage),
         );
         await tester.ensureVisible(read);
+        await tester.pumpAndSettle();
+        expect(read.hitTestable(), findsOneWidget);
         await tester.tap(read);
         await tester.pumpAndSettle();
         expect(engine.spoken, reply.text);

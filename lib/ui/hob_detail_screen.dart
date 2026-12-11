@@ -847,7 +847,7 @@ class _ShapeTile extends StatelessWidget {
       child: Tooltip(
         message: label,
         child: Material(
-          color: selected ? cs.secondaryContainer : Colors.transparent,
+          color: selected ? cs.primaryContainer : Colors.transparent,
           shape: RoundedRectangleBorder(
             borderRadius: border,
             side: BorderSide(

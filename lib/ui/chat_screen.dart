@@ -22,6 +22,7 @@ import 'attachments_ui.dart';
 import 'chat_search_bar.dart';
 import 'chat_send_shortcut.dart';
 import 'chat_composer_frame.dart';
+import 'chat_detail_style.dart';
 import 'chat_voice_controls.dart';
 import 'voice_call_screen.dart';
 import '../state/mentions.dart';
@@ -376,7 +377,13 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
   }
 
   @override
-  Widget build(BuildContext context) => voiceScope(buildVoiceChat(_buildChat));
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Theme(
+      data: chatDetailTheme(theme),
+      child: voiceScope(buildVoiceChat(_buildChat)),
+    );
+  }
 
   Widget _buildChat(BuildContext context) {
     final c = context.watch<ChatController>();
@@ -395,6 +402,7 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
       });
     }
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final s = Strings.of(context);
     final working = c.busy || c.hob.workingNow;
     var prompt = c.lastPrompt;
@@ -445,9 +453,11 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
               onClose: _closeSearch,
             )
           : AppBar(
-              toolbarHeight: textBarHeight(context, text: 38, rest: 18),
+              toolbarHeight: chatToolbarHeight(context),
               automaticallyImplyLeading: !widget.embedded,
-              titleSpacing: widget.embedded ? 16 : 0,
+              titleSpacing: widget.embedded ? 20 : 0,
+              leadingWidth: 64,
+              shape: Border(bottom: BorderSide(color: colors.outlineVariant)),
               leading: callPanel != null && !widget.embedded
                   ? BackButton(onPressed: voiceCall.hangUp)
                   : null,
@@ -455,41 +465,35 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
                   ? Text(c.hob.displayName, overflow: TextOverflow.ellipsis)
                   : Row(
                       children: [
-                        Tooltip(
-                          message: s.editHob(c.hob.displayName),
-                          child: InkResponse(
-                            onTap: () => HobDetailScreen.open(context, c.hob),
-                            radius: 24,
-                            child: HobHero(
-                              name: c.hob.name,
-                              enabled: !widget.embedded,
-                              child: HobAvatar(
-                                hob: c.hob,
-                                size: 30,
-                                working: working,
+                        SizedBox.square(
+                          dimension: 48,
+                          child: Tooltip(
+                            message: s.editHob(c.hob.displayName),
+                            child: InkResponse(
+                              onTap: () => HobDetailScreen.open(context, c.hob),
+                              radius: 24,
+                              child: Center(
+                                child: HobHero(
+                                  name: c.hob.name,
+                                  enabled: !widget.embedded,
+                                  child: HobAvatar(
+                                    hob: c.hob,
+                                    size: 40,
+                                    working: working,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                c.hob.displayName,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              Text(
-                                _subtitle(c, s),
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: c.busy
-                                      ? HobsColors.of(context).working
-                                      : theme.colorScheme.onSurfaceVariant,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
+                          child: ChatHeading(
+                            title: c.hob.displayName,
+                            subtitle: _subtitle(c, s),
+                            subtitleColor: c.busy
+                                ? HobsColors.of(context).working
+                                : colors.onSurfaceVariant,
                           ),
                         ),
                       ],
@@ -505,9 +509,10 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
                       PopupMenuButton<String>(
                         tooltip: s.chatMenu,
                         position: PopupMenuPosition.under,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
+                        shape: const RoundedRectangleBorder(
+                          borderRadius: BorderRadius.all(Radius.circular(16)),
                         ),
+                        child: const ChatHeaderMenuIcon(),
                         onSelected: (v) {
                           if (v == 'search') _openSearch();
                           if (v == 'cron') showCronSheet(context, c.hob);
@@ -541,7 +546,7 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
                             ),
                         ],
                       ),
-                      const SizedBox(width: 4),
+                      const SizedBox(width: 12),
                     ],
             ),
       body: Column(
@@ -672,7 +677,7 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
                           _dismissMention,
                     }
                   : const {},
-              child: ChatColumn(
+              child: ChatComposerFooter(
                 child: _Composer(
                   controller: _input,
                   focusNode: _focus,
@@ -846,7 +851,7 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
         key: _listKey,
         controller: _scroll,
         reverse: true,
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+        padding: chatHistoryPadding,
         itemCount:
             items.length +
             (showHistoryLoading || showTyping ? 1 : 0) +
@@ -914,7 +919,7 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
                     decoration: BoxDecoration(
                       // Only the hit on screen is lit; the bar counts the rest.
                       color: current
-                          ? theme.colorScheme.tertiaryContainer.withValues(
+                          ? theme.colorScheme.secondaryContainer.withValues(
                               alpha: 0.7,
                             )
                           : Colors.transparent,
@@ -1035,8 +1040,8 @@ class _MentionSuggestions extends StatelessWidget {
               return ListTile(
                 dense: true,
                 selected: i == highlighted,
-                selectedTileColor: cs.secondaryContainer,
-                selectedColor: cs.onSecondaryContainer,
+                selectedTileColor: cs.primaryContainer,
+                selectedColor: cs.onPrimaryContainer,
                 leading: HobAvatar(hob: hob, size: 28),
                 title: Text(hob.displayName, overflow: TextOverflow.ellipsis),
                 subtitle: Text(
@@ -1163,7 +1168,7 @@ class _MessageRow extends StatelessWidget {
           context,
           Strings.of(context).you,
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
+            padding: const EdgeInsets.symmetric(vertical: 8),
             child: LayoutBuilder(
               builder: (context, box) => Align(
                 alignment: Alignment.centerRight,
@@ -1171,22 +1176,9 @@ class _MessageRow extends StatelessWidget {
                   button: readButton,
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
-                      maxWidth: (box.maxWidth * 0.82).clamp(0, 620),
+                      maxWidth: (box.maxWidth * 0.78).clamp(0, 620),
                     ),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: cs.primaryContainer,
-                        borderRadius: const BorderRadius.only(
-                          topLeft: Radius.circular(16),
-                          topRight: Radius.circular(16),
-                          bottomLeft: Radius.circular(16),
-                          bottomRight: Radius.circular(6),
-                        ),
-                      ),
+                    child: ChatOutgoingBubble(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -1208,8 +1200,9 @@ class _MessageRow extends StatelessWidget {
                                 controller,
                                 const TextStyle(fontWeight: FontWeight.w600),
                               ),
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: cs.onPrimaryContainer,
+                              style: chatMessageStyle(
+                                theme,
+                                color: cs.onPrimary,
                               ),
                             ),
                           if (queued)
@@ -1218,7 +1211,7 @@ class _MessageRow extends StatelessWidget {
                               child: Text(
                                 Strings.of(context).queuedMessage,
                                 style: theme.textTheme.labelSmall?.copyWith(
-                                  color: cs.onPrimaryContainer,
+                                  color: cs.onPrimary,
                                 ),
                               ),
                             ),
@@ -1232,18 +1225,14 @@ class _MessageRow extends StatelessWidget {
           ),
         );
       case ChatRole.assistant:
-        final body = Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
+        final body = ChatReplyCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               MessageMarkdown(
                 data: message.text + (message.streaming ? ' ▍' : ''),
                 styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
-                  p: theme.textTheme.bodyMedium?.copyWith(
-                    fontSize: 15,
-                    height: 23 / 15,
-                  ),
+                  p: chatMessageStyle(theme),
                   blockSpacing: 6,
                   code: theme.textTheme.bodySmall?.copyWith(
                     fontFamily: HobsTheme.monoFamily,
@@ -1261,17 +1250,20 @@ class _MessageRow extends StatelessWidget {
                   child: Text(
                     Strings.of(context).interruptedTag,
                     style: theme.textTheme.labelSmall?.copyWith(
-                      color: cs.outline,
+                      color: cs.onSurfaceVariant,
                     ),
                   ),
                 ),
               if (!message.streaming &&
                   (message.text.trim().isNotEmpty || showTime))
-                MessageActionBar(
-                  key: ObjectKey(message),
-                  text: message.text,
-                  readButton: readButton,
-                  time: showTime ? message.time : null,
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: MessageActionBar(
+                    key: ObjectKey(message),
+                    text: message.text,
+                    readButton: readButton,
+                    time: showTime ? message.time : null,
+                  ),
                 ),
             ],
           ),
@@ -1383,7 +1375,7 @@ class _ScheduledOutputCardState extends State<_ScheduledOutputCard> {
                 Text(
                   clockTime(m.time),
                   style: theme.textTheme.labelSmall?.copyWith(
-                    color: cs.outline,
+                    color: cs.onSurfaceVariant,
                   ),
                 ),
                 ?widget.readButton,
@@ -1449,9 +1441,6 @@ class _SystemTurnRow extends StatelessWidget {
       SystemTurnKind.delegationDone => Icons.task_alt,
       SystemTurnKind.processDone => Icons.terminal,
     };
-    final muted = theme.textTheme.bodySmall?.copyWith(
-      color: cs.onSurfaceVariant,
-    );
     final sheet = MarkdownStyleSheet.fromTheme(theme).copyWith(
       p: theme.textTheme.bodySmall?.copyWith(height: 1.45),
       code: theme.textTheme.bodySmall?.copyWith(
@@ -1507,38 +1496,11 @@ class _SystemTurnRow extends StatelessWidget {
             Semantics(
               button: true,
               expanded: message.expanded,
-              child: InkWell(
+              child: _ChatActivityChip(
                 onTap: onToggle,
-                borderRadius: BorderRadius.circular(14),
-                child: Container(
-                  padding: const EdgeInsets.fromLTRB(10, 5, 6, 5),
-                  decoration: BoxDecoration(
-                    color: cs.surfaceContainer,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(icon, size: 14, color: cs.outline),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          line,
-                          style: muted,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: 2),
-                      Icon(
-                        message.expanded
-                            ? Icons.expand_less
-                            : Icons.chevron_right,
-                        size: 16,
-                        color: cs.outline,
-                      ),
-                    ],
-                  ),
-                ),
+                expanded: message.expanded,
+                icon: Icon(icon, size: 15, color: cs.onSurfaceVariant),
+                label: line,
               ),
             ),
             if (message.expanded) ...[
@@ -1554,6 +1516,65 @@ class _SystemTurnRow extends StatelessWidget {
                   reply,
                 ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ChatActivityChip extends StatelessWidget {
+  const _ChatActivityChip({
+    required this.onTap,
+    required this.expanded,
+    required this.icon,
+    required this.label,
+  });
+
+  final VoidCallback onTap;
+  final bool expanded;
+  final Widget icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final radius = BorderRadius.circular(24);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: radius,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 32),
+        margin: const EdgeInsets.symmetric(vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        decoration: BoxDecoration(
+          color: colors.brightness == Brightness.dark
+              ? colors.surfaceContainer
+              : colors.surfaceContainerLow,
+          border: Border.all(color: colors.outlineVariant),
+          borderRadius: radius,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            icon,
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Icon(
+              expanded ? Icons.expand_less : Icons.chevron_right,
+              size: 15,
+              color: colors.onSurfaceVariant,
+            ),
           ],
         ),
       ),
@@ -1611,49 +1632,20 @@ class _ActivityRow extends StatelessWidget {
               button: true,
               expanded: message.expanded,
               label: Strings.of(context).toolsUsed,
-              child: InkWell(
+              child: _ChatActivityChip(
                 onTap: onToggle,
-                borderRadius: BorderRadius.circular(14),
-                child: Container(
-                  padding: const EdgeInsets.fromLTRB(10, 5, 6, 5),
-                  decoration: BoxDecoration(
-                    color: cs.surfaceContainer,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (running)
-                        const SizedBox(
-                          width: 13,
-                          height: 13,
-                          child: CircularProgressIndicator(strokeWidth: 1.6),
-                        )
-                      else
-                        Icon(
-                          failed ? Icons.error_outline : Icons.build_outlined,
-                          size: 14,
-                          color: failed ? cs.error : cs.outline,
-                        ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          _summary(Strings.of(context)),
-                          style: muted,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                expanded: message.expanded,
+                label: _summary(Strings.of(context)),
+                icon: running
+                    ? const SizedBox.square(
+                        dimension: 15,
+                        child: CircularProgressIndicator(strokeWidth: 1.6),
+                      )
+                    : Icon(
+                        failed ? Icons.error_outline : Icons.build_outlined,
+                        size: 15,
+                        color: failed ? cs.error : cs.onSurfaceVariant,
                       ),
-                      const SizedBox(width: 2),
-                      Icon(
-                        message.expanded
-                            ? Icons.expand_less
-                            : Icons.chevron_right,
-                        size: 16,
-                        color: cs.outline,
-                      ),
-                    ],
-                  ),
-                ),
               ),
             ),
             if (message.expanded)
@@ -1802,12 +1794,13 @@ class _Composer extends StatelessWidget {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+        padding: chatComposerPadding,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             DraftStrip(draft: draft),
             ChatComposerFrame(
+              focusNode: focusNode,
               child: Row(
                 children: [
                   AttachButton(draft: draft, enabled: canAttach),
@@ -1821,6 +1814,7 @@ class _Composer extends StatelessWidget {
                         textAlignVertical: TextAlignVertical.center,
                         minLines: 1,
                         maxLines: 6,
+                        style: chatMessageStyle(theme),
                         textInputAction: TextInputAction.newline,
                         // Android keyboards insert clipboard images and GIFs.
                         contentInsertionConfiguration:
@@ -1842,7 +1836,7 @@ class _Composer extends StatelessWidget {
                                 );
                               },
                             ),
-                        decoration: chatMessageDecoration(s.messageHint),
+                        decoration: chatMessageDecoration(theme, s.messageHint),
                       ),
                     ),
                   ),
@@ -1873,7 +1867,7 @@ class _Composer extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 4),
             Align(
               alignment: Alignment.centerLeft,
               child: _ChatSettingsChip(chat: chat, style: chipStyle),
@@ -2169,15 +2163,18 @@ class _ChatSettingsChip extends StatelessWidget {
       message: s.chatSettings,
       child: InkWell(
         key: const ValueKey('chat-settings'),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(24),
         onTap: chat.ready ? () => showChatSettings(context, chat) : null,
         child: Container(
           constraints: const BoxConstraints(minHeight: 32),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          margin: const EdgeInsets.symmetric(vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
           decoration: BoxDecoration(
-            color: cs.surfaceContainerHigh,
-            border: unasked ? Border.all(color: cs.error) : null,
-            borderRadius: BorderRadius.circular(14),
+            color: cs.brightness == Brightness.dark
+                ? cs.surfaceContainer
+                : cs.surfaceContainerLow,
+            border: Border.all(color: unasked ? cs.error : cs.outlineVariant),
+            borderRadius: BorderRadius.circular(24),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,

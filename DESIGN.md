@@ -4,9 +4,8 @@
 Use the quiet, compact Hobs profile layout. Place a voice and language section directly below Model, using the same green heading and inset surface as other profile sections. Put language first because it determines the available voices.
 
 ## 2. Color palette and roles
-- Canvas uses Hobs Fog Green (#F5F8F3) in light mode and Deep Forest (#121813) in dark mode.
-- Main text uses Forest Ink (#1C2620) in light mode and Pale Mist (#E3EBE4) in dark mode.
-- Moss (#2F6B4A) in light mode and Soft Moss (#8FD3A8) in dark mode provide the sole action accent for focus and saving.
+- The [Hobíci palette in Google Stitch](https://stitch.google.com/projects/6899033070791147233?node-id=node_6846141251050985680) pairs warm paper (#FEF9F0) with charcoal ink (#353228) in light mode, and a warm charcoal canvas (#0F0E0A) with pale ink (#EBE5D6) in dark mode.
+- Sage (#3A6945 light, #A9D0AD dark) marks focus and primary actions. Terracotta (#954A2C light, #FFB59A dark) highlights items that need attention.
 - Use the existing theme for dividers, input states, and surface contrast.
 
 ## 3. Typography
