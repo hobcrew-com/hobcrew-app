@@ -140,6 +140,27 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a template that uses the web shows the usual AI note', (
+    tester,
+  ) async {
+    final app = AppState();
+    addTearDown(app.dispose);
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: app,
+        child: MaterialApp(
+          home: MarketplaceHobView(
+            template: marketplaceFixture('web-template', needsWeb: true),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text(s.marketplaceAccessNote), findsOneWidget);
+    expect(find.text(s.marketplaceAddHob), findsOneWidget);
+  });
+
   test('only accepts the cover belonging to the Hob in this catalog', () {
     final catalog = marketplaceTestClient();
     for (final path in [

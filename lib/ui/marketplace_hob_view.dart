@@ -131,9 +131,7 @@ class _MarketplaceHobViewState extends State<MarketplaceHobView> {
                         )
                       else if (!installed)
                         Text(
-                          template.needsWeb
-                              ? s.marketplaceWebAccessNote
-                              : s.marketplaceAccessNote,
+                          s.marketplaceAccessNote,
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colors.onSurfaceVariant,
                           ),
