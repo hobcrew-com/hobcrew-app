@@ -13,6 +13,7 @@ class MarketplaceHob {
     required this.color,
     required this.cs,
     required this.en,
+    this.cover,
   });
 
   final String id;
@@ -23,6 +24,7 @@ class MarketplaceHob {
   final String color;
   final MarketplaceHobCopy cs;
   final MarketplaceHobCopy en;
+  final String? cover;
 
   String get profileName {
     const prefix = 'marketplace-';
@@ -47,6 +49,7 @@ class MarketplaceHob {
       _idPattern.firstMatch(id)?.end == id.length;
 
   factory MarketplaceHob.fromJson(Object? value) {
+    final cover = value is Map ? value['cover'] : null;
     if (value
         case {
           'id': final String id,
@@ -66,6 +69,7 @@ class MarketplaceHob {
         color: color,
         cs: MarketplaceHobCopy.fromJson(cs),
         en: MarketplaceHobCopy.fromJson(en),
+        cover: cover is String && cover == 'hobs/$id/cover.webp' ? cover : null,
       );
     }
     throw const FormatException('Unsupported Hob template');

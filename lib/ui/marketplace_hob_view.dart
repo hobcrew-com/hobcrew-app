@@ -6,84 +6,39 @@ import '../api/models.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import 'hob_avatar.dart';
+import 'marketplace_display.dart';
 
 class MarketplaceHobTile extends StatelessWidget {
   const MarketplaceHobTile({
     super.key,
     required this.template,
+    required this.cover,
     required this.onTap,
-    this.discover = false,
   });
 
   final MarketplaceHob template;
+  final Uri? cover;
   final VoidCallback onTap;
-  final bool discover;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final lang = Strings.of(context).code;
     final copy = template.copyFor(lang);
-    return MergeSemantics(
-      child: Semantics(
-        button: true,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: discover ? 14 : 0,
-              vertical: 14,
-            ),
-            child: Row(
-              children: [
-                _CatalogAvatar(template: template, size: discover ? 48 : 44),
-                SizedBox(width: discover ? 14 : 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        copy.title,
-                        style: discover
-                            ? theme.textTheme.titleSmall?.copyWith(
-                                fontSize: 14,
-                                height: 20 / 14,
-                                fontWeight: FontWeight.w600,
-                              )
-                            : theme.textTheme.titleMedium,
-                      ),
-                      SizedBox(height: discover ? 2 : 3),
-                      Text(
-                        '${template.nameFor(lang)} · ${copy.role}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                          fontSize: discover ? 13 : null,
-                          height: discover ? 18 / 13 : null,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Icon(
-                  Icons.chevron_right,
-                  size: discover ? 20 : null,
-                  color: colors.onSurfaceVariant,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+    return MarketplaceCatalogTile(
+      title: copy.title,
+      subtitle: '${template.nameFor(lang)} · ${copy.role}',
+      cover: cover,
+      placeholder: _HobCoverPlaceholder(template: template, size: 44),
+      onTap: onTap,
     );
   }
 }
 
 class MarketplaceHobView extends StatefulWidget {
-  const MarketplaceHobView({super.key, required this.template});
+  const MarketplaceHobView({super.key, required this.template, this.cover});
 
   final MarketplaceHob template;
+  final Uri? cover;
 
   @override
   State<MarketplaceHobView> createState() => _MarketplaceHobViewState();
@@ -116,7 +71,7 @@ class _MarketplaceHobViewState extends State<MarketplaceHobView> {
   @override
   Widget build(BuildContext context) {
     final s = Strings.of(context);
-    final theme = Theme.of(context);
+    final theme = marketplaceTheme(Theme.of(context));
     final colors = theme.colorScheme;
     final template = widget.template;
     final copy = template.copyFor(s.code);
@@ -125,87 +80,85 @@ class _MarketplaceHobViewState extends State<MarketplaceHobView> {
     );
     return PopScope(
       canPop: !_adding,
-      child: Scaffold(
-        appBar: AppBar(title: Text(s.teamsTitle)),
-        body: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 620),
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-              children: [
-                Row(
-                  children: [
-                    _CatalogAvatar(template: template, size: 52),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        '${template.nameFor(s.code)} · ${copy.role}',
-                        style: theme.textTheme.titleMedium,
-                      ),
-                    ),
-                  ],
+      child: Theme(
+        data: theme,
+        child: Scaffold(
+          body: MarketplaceDetailBody(
+            cover: widget.cover,
+            onBack: () => Navigator.maybePop(context),
+            placeholder: _HobCoverPlaceholder(template: template, size: 72),
+            children: [
+              Semantics(
+                header: true,
+                child: Text(copy.title, style: marketplaceHeading(theme)),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${template.nameFor(s.code)} · ${copy.role}',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
                 ),
-                const SizedBox(height: 14),
-                Semantics(
-                  header: true,
-                  child: Text(copy.title, style: theme.textTheme.headlineSmall),
-                ),
-                const SizedBox(height: 8),
-                Text(copy.description, style: theme.textTheme.bodyLarge),
-                const SizedBox(height: 24),
-                _Sample(copy: copy),
-              ],
+              ),
+              const SizedBox(height: 16),
+              Text(copy.description, style: theme.textTheme.bodyLarge),
+              const SizedBox(height: 24),
+              _Sample(copy: copy),
+            ],
+          ),
+          bottomNavigationBar: DecoratedBox(
+            decoration: BoxDecoration(
+              color: colors.surface,
+              border: Border(top: BorderSide(color: colors.outlineVariant)),
             ),
-          ),
-        ),
-        bottomNavigationBar: DecoratedBox(
-          decoration: BoxDecoration(
-            color: colors.surface,
-            border: Border(top: BorderSide(color: colors.outlineVariant)),
-          ),
-          child: SafeArea(
-            top: false,
-            minimum: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-            child: Align(
-              heightFactor: 1,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 588),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (_failed)
-                      Semantics(
-                        liveRegion: true,
-                        child: Text(
-                          s.marketplaceAddFailed,
-                          style: TextStyle(color: colors.error),
+            child: SafeArea(
+              top: false,
+              minimum: const EdgeInsets.fromLTRB(20, 10, 20, 8),
+              child: Align(
+                heightFactor: 1,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 580),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_failed)
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            s.marketplaceAddFailed,
+                            style: TextStyle(color: colors.error),
+                          ),
+                        )
+                      else if (!installed)
+                        Text(
+                          template.needsWeb
+                              ? s.marketplaceWebAccessNote
+                              : s.marketplaceAccessNote,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
                         ),
-                      )
-                    else if (!installed)
-                      Text(
-                        template.needsWeb
-                            ? s.marketplaceWebAccessNote
-                            : s.marketplaceAccessNote,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
+                      const SizedBox(height: 6),
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, 52),
                         ),
+                        onPressed: _adding ? null : () => _add(s.code),
+                        child: _adding
+                            ? const SizedBox.square(
+                                dimension: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : Text(
+                                installed
+                                    ? s.marketplaceOpenChat
+                                    : s.marketplaceAddHob,
+                              ),
                       ),
-                    const SizedBox(height: 6),
-                    FilledButton(
-                      onPressed: _adding ? null : () => _add(s.code),
-                      child: _adding
-                          ? const SizedBox.square(
-                              dimension: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Text(
-                              installed
-                                  ? s.marketplaceOpenChat
-                                  : s.marketplaceAddHob,
-                            ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -300,8 +253,8 @@ class _SampleState extends State<_Sample> {
   }
 }
 
-class _CatalogAvatar extends StatelessWidget {
-  const _CatalogAvatar({required this.template, required this.size});
+class _HobCoverPlaceholder extends StatelessWidget {
+  const _HobCoverPlaceholder({required this.template, required this.size});
 
   final MarketplaceHob template;
   final double size;
@@ -319,7 +272,13 @@ class _CatalogAvatar extends StatelessWidget {
         size: size,
       ),
     );
-    if (MediaQuery.disableAnimationsOf(context)) return avatar;
-    return Hero(tag: (_CatalogAvatar, template), child: avatar);
+    return ColoredBox(
+      color: Theme.of(context).colorScheme.primaryContainer,
+      child: Center(
+        child: MediaQuery.disableAnimationsOf(context)
+            ? avatar
+            : Hero(tag: (_HobCoverPlaceholder, template), child: avatar),
+      ),
+    );
   }
 }

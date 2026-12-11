@@ -9,6 +9,7 @@ import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import '../state/team_import.dart';
 import 'hob_avatar.dart';
+import 'marketplace_display.dart';
 import 'marketplace_hob_view.dart';
 import 'new_hob_screen.dart';
 import 'placeholders.dart';
@@ -22,19 +23,6 @@ const _radius = 18.0;
 Color _discoverPanel(ColorScheme colors) => colors.brightness == Brightness.dark
     ? colors.surfaceContainer
     : colors.surfaceContainerLowest;
-
-ThemeData _marketplaceTheme(ThemeData theme) => theme.copyWith(
-  textTheme: theme.textTheme.apply(fontFamily: 'Instrument Sans'),
-);
-
-TextStyle? _discoverHeading(ThemeData theme) =>
-    theme.textTheme.headlineSmall?.copyWith(
-      fontFamily: 'Fraunces',
-      fontSize: 26,
-      height: 32 / 26,
-      fontWeight: FontWeight.w500,
-      letterSpacing: -0.25,
-    );
 
 typedef MarketplaceResult = ({
   TeamImport? team,
@@ -166,7 +154,12 @@ class _TeamCatalogScreenState extends State<TeamCatalogScreen> {
     final app = context.read<AppState>();
     final account = app.activeId;
     final hob = await Navigator.of(context).push<Hob>(
-      MaterialPageRoute(builder: (_) => MarketplaceHobView(template: template)),
+      MaterialPageRoute(
+        builder: (_) => MarketplaceHobView(
+          template: template,
+          cover: app.teamCatalog.hobCoverOf(template),
+        ),
+      ),
     );
     if (hob != null && mounted && app.activeId == account) {
       _finish((team: null, hob: hob, createdFromScratch: false));
@@ -304,7 +297,7 @@ class _TeamCatalogScreenState extends State<TeamCatalogScreen> {
           if (!didPop) _backToList();
         },
         child: Theme(
-          data: _marketplaceTheme(Theme.of(context)),
+          data: marketplaceTheme(Theme.of(context)),
           child: _TeamView(
             card: card,
             cover: catalog.coverOf(card),
@@ -337,12 +330,13 @@ class _TeamCatalogScreenState extends State<TeamCatalogScreen> {
       cards: _cards,
       error: _cardsError,
       coverOf: catalog.coverOf,
+      hobThumbnail: (hob) => catalog.hobCoverOf(hob, thumbnail: true),
       onRetry: _loadCards,
       onOpen: embedded ? (card) => _openAddSheet(card: card) : _openCard,
     );
     if (embedded) {
       return Theme(
-        data: _marketplaceTheme(Theme.of(context)),
+        data: marketplaceTheme(Theme.of(context)),
         child: Scaffold(
           appBar: AppBar(
             title: const _DiscoverTitle(),
@@ -452,7 +446,7 @@ class _DiscoverTitle extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(s.discover, style: _discoverHeading(theme)),
+        Text(s.discover, style: marketplaceHeading(theme)),
         const SizedBox(height: 2),
         Row(
           children: [
@@ -642,7 +636,7 @@ class _SectionLabel extends StatelessWidget {
       padding: const EdgeInsets.only(top: 24, bottom: 12),
       child: Semantics(
         header: true,
-        child: Text(text, style: _discoverHeading(Theme.of(context))),
+        child: Text(text, style: marketplaceHeading(Theme.of(context))),
       ),
     );
   }
@@ -663,6 +657,7 @@ class _CatalogView extends StatelessWidget {
     required this.cards,
     required this.error,
     required this.coverOf,
+    required this.hobThumbnail,
     required this.onRetry,
     required this.onOpen,
   });
@@ -678,6 +673,7 @@ class _CatalogView extends StatelessWidget {
   final List<TeamCard>? cards;
   final String? error;
   final Uri? Function(TeamCard card) coverOf;
+  final Uri? Function(MarketplaceHob hob) hobThumbnail;
   final VoidCallback onRetry;
   final ValueChanged<TeamCard> onOpen;
 
@@ -690,8 +686,8 @@ class _CatalogView extends StatelessWidget {
       for (final template in hobs ?? const <MarketplaceHob>[])
         MarketplaceHobTile(
           template: template,
+          cover: hobThumbnail(template),
           onTap: () => onHob(template),
-          discover: discover,
         ),
     ];
     return _Body(
@@ -712,7 +708,7 @@ class _CatalogView extends StatelessWidget {
             child: Text(
               s.marketplaceTaskHeading,
               style: discover
-                  ? _discoverHeading(theme)
+                  ? marketplaceHeading(theme)
                   : theme.textTheme.headlineSmall,
             ),
           ),
@@ -729,13 +725,8 @@ class _CatalogView extends StatelessWidget {
               actionLabel: s.marketplaceCreateCustomHob,
               onAction: onCreateCustomHob,
             )
-          else if (discover)
-            _DiscoverRows(children: tiles)
           else
-            for (final (index, tile) in tiles.indexed) ...[
-              if (index > 0) const Divider(height: 1),
-              tile,
-            ],
+            _DiscoverRows(children: tiles),
         ] else ...[
           if (!discover) ...[
             Text(
@@ -825,8 +816,7 @@ class _DiscoverTeamTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = Strings.of(context);
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final colors = Theme.of(context).colorScheme;
     final summary = card.summary.pick(s.code);
     final travel = card.tags.contains('travel');
     final subtitle = summary.isNotEmpty
@@ -834,73 +824,19 @@ class _DiscoverTeamTile extends StatelessWidget {
         : card.members > 0
         ? s.teamMemberCount(card.members)
         : '';
-    return MergeSemantics(
-      child: Semantics(
-        button: true,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 96,
-                  child: _Cover(
-                    uri: cover,
-                    radius: 16,
-                    aspectRatio: 4 / 3,
-                    placeholder: ColoredBox(
-                      color: travel
-                          ? colors.tertiaryContainer
-                          : colors.primaryContainer,
-                      child: Center(
-                        child: Icon(
-                          travel
-                              ? Icons.luggage_outlined
-                              : Icons.groups_outlined,
-                          color: travel
-                              ? colors.onTertiaryContainer
-                              : colors.onPrimaryContainer,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        card.name.pick(s.code),
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontSize: 14,
-                          height: 20 / 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      if (subtitle.isNotEmpty) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          subtitle,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.onSurfaceVariant,
-                            fontSize: 13,
-                            height: 18 / 13,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Icon(
-                  Icons.chevron_right,
-                  size: 20,
-                  color: colors.onSurfaceVariant,
-                ),
-              ],
-            ),
+    return MarketplaceCatalogTile(
+      title: card.name.pick(s.code),
+      subtitle: subtitle,
+      cover: cover,
+      onTap: onTap,
+      placeholder: ColoredBox(
+        color: travel ? colors.tertiaryContainer : colors.primaryContainer,
+        child: Center(
+          child: Icon(
+            travel ? Icons.luggage_outlined : Icons.groups_outlined,
+            color: travel
+                ? colors.onTertiaryContainer
+                : colors.onPrimaryContainer,
           ),
         ),
       ),
@@ -986,61 +922,6 @@ class _CatalogTabs extends StatelessWidget {
   }
 }
 
-/// A team's picture with a placeholder while it loads or if it is unavailable.
-class _Cover extends StatelessWidget {
-  const _Cover({
-    required this.uri,
-    this.radius = 0,
-    this.aspectRatio = 16 / 9,
-    this.placeholder,
-  });
-
-  final Uri? uri;
-  final double radius;
-  final double aspectRatio;
-  final Widget? placeholder;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final fallback =
-        placeholder ??
-        ColoredBox(
-          color: cs.primaryContainer,
-          child: Center(
-            child: Icon(
-              Icons.groups_outlined,
-              size: 48,
-              color: cs.onPrimaryContainer.withValues(alpha: 0.5),
-            ),
-          ),
-        );
-    final url = uri?.toString();
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(radius),
-      child: AspectRatio(
-        aspectRatio: aspectRatio,
-        child: url == null
-            ? fallback
-            : Image.network(
-                url,
-                width: double.infinity,
-                height: double.infinity,
-                fit: BoxFit.cover,
-                excludeFromSemantics: true,
-                frameBuilder: (context, child, frame, sync) => sync
-                    ? child
-                    : AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 250),
-                        child: frame == null ? fallback : child,
-                      ),
-                errorBuilder: (_, _, _) => fallback,
-              ),
-      ),
-    );
-  }
-}
-
 class _TeamRow extends StatelessWidget {
   const _TeamRow({
     required this.card,
@@ -1077,7 +958,10 @@ class _TeamRow extends StatelessWidget {
             padding: const EdgeInsets.all(10),
             child: Row(
               children: [
-                SizedBox(width: 112, child: _Cover(uri: cover, radius: 12)),
+                SizedBox(
+                  width: 112,
+                  child: MarketplaceCover(uri: cover, radius: 12),
+                ),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
@@ -1256,7 +1140,6 @@ class _TeamView extends StatelessWidget {
     final lang = s.code;
     final summary = card.summary.pick(lang);
     final description = p?.team.description.pick(lang) ?? '';
-    final topInset = MediaQuery.paddingOf(context).top;
     return Scaffold(
       bottomNavigationBar: p == null
           ? null
@@ -1288,143 +1171,65 @@ class _TeamView extends StatelessWidget {
                 ),
               ),
             ),
-      body: SafeArea(
-        top: false,
-        bottom: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 620),
-            child: LayoutBuilder(
-              builder: (context, constraints) => CustomScrollView(
-                primary: false,
-                slivers: [
-                  SliverAppBar(
-                    automaticallyImplyLeading: false,
-                    pinned: true,
-                    leadingWidth: 72,
-                    leading: Center(
-                      child: BackButton(
-                        onPressed: onBack,
-                        style: IconButton.styleFrom(
-                          backgroundColor: cs.surface,
-                          foregroundColor: cs.onSurface,
-                        ),
-                      ),
-                    ),
-                    expandedHeight: (constraints.maxWidth * 9 / 16 - topInset)
-                        .clamp(kToolbarHeight, double.infinity),
-                    backgroundColor: cs.surface,
-                    surfaceTintColor: Colors.transparent,
-                    scrolledUnderElevation: 0,
-                    flexibleSpace: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        FlexibleSpaceBar(background: _Cover(uri: cover)),
-                        if (topInset > 0)
-                          Positioned(
-                            top: 0,
-                            left: 0,
-                            right: 0,
-                            height: topInset + 20,
-                            child: IgnorePointer(
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    begin: Alignment.topCenter,
-                                    end: Alignment.bottomCenter,
-                                    colors: [
-                                      cs.surface,
-                                      cs.surface.withValues(alpha: 0.85),
-                                      cs.surface.withValues(alpha: 0),
-                                    ],
-                                    stops: [0, topInset / (topInset + 20), 1],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-                    sliver: SliverList.list(
-                      children: [
-                        Semantics(
-                          header: true,
-                          child: Text(
-                            card.name.pick(lang),
-                            style: _discoverHeading(theme),
-                          ),
-                        ),
-                        if (summary.isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            summary,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: cs.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                        if (error != null) ...[
-                          const SizedBox(height: 16),
-                          _ErrorBox(
-                            message: s.teamsLoadFailed(error!),
-                            onRetry: onRetry,
-                          ),
-                        ] else if (p == null)
-                          const _TeamSkeleton()
-                        else ...[
-                          const SizedBox(height: 14),
-                          Row(
-                            children: [
-                              _FaceStack(
-                                faces: [
-                                  for (final m in p.members)
-                                    (m.handle, m.spec.face),
-                                ],
-                              ),
-                              const SizedBox(width: 12),
-                              Flexible(
-                                child: Text(
-                                  s.teamMemberCount(p.members.length),
-                                  style: theme.textTheme.labelLarge?.copyWith(
-                                    color: cs.onSurfaceVariant,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (description.isNotEmpty) ...[
-                            const SizedBox(height: 16),
-                            Text(description, style: theme.textTheme.bodyLarge),
-                          ],
-                          const SizedBox(height: 16),
-                          _DiscoverRows(
-                            children: [
-                              _InfoRow(
-                                icon: Icons.folder_outlined,
-                                text: s.teamFolder(p.folderName),
-                              ),
-                              if (p.jobCount > 0)
-                                _InfoRow(
-                                  icon: Icons.schedule,
-                                  text: s.teamJobsOff,
-                                ),
-                            ],
-                          ),
-                          _SectionLabel(s.teamMembersHeading),
-                          for (final m in p.members)
-                            _MemberTile(plan: p, member: m),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
+      body: MarketplaceDetailBody(
+        cover: cover,
+        onBack: onBack,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(card.name.pick(lang), style: marketplaceHeading(theme)),
+          ),
+          if (summary.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              summary,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: cs.onSurfaceVariant,
               ),
             ),
-          ),
-        ),
+          ],
+          if (error != null) ...[
+            const SizedBox(height: 16),
+            _ErrorBox(message: s.teamsLoadFailed(error!), onRetry: onRetry),
+          ] else if (p == null)
+            const _TeamSkeleton()
+          else ...[
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                _FaceStack(
+                  faces: [for (final m in p.members) (m.handle, m.spec.face)],
+                ),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Text(
+                    s.teamMemberCount(p.members.length),
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (description.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Text(description, style: theme.textTheme.bodyLarge),
+            ],
+            const SizedBox(height: 16),
+            _DiscoverRows(
+              children: [
+                _InfoRow(
+                  icon: Icons.folder_outlined,
+                  text: s.teamFolder(p.folderName),
+                ),
+                if (p.jobCount > 0)
+                  _InfoRow(icon: Icons.schedule, text: s.teamJobsOff),
+              ],
+            ),
+            _SectionLabel(s.teamMembersHeading),
+            for (final m in p.members) _MemberTile(plan: p, member: m),
+          ],
+        ],
       ),
     );
   }
@@ -1648,7 +1453,7 @@ class _ImportView extends StatelessWidget {
       ),
       body: _Body(
         children: [
-          _Cover(uri: cover, radius: _radius),
+          MarketplaceCover(uri: cover, radius: _radius),
           const SizedBox(height: 20),
           Text(
             stopped
