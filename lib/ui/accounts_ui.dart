@@ -8,6 +8,7 @@ import '../state/app_state.dart';
 import '../state/credentials_store.dart';
 import '../state/pairing.dart';
 import 'desktop_pairing.dart';
+import 'flow_layout.dart';
 import 'pair_scan_screen.dart';
 import 'pairing_confirmation.dart';
 import 'sheets.dart';
@@ -399,7 +400,7 @@ class _AddServerScreenState extends State<AddServerScreen> {
   @override
   Widget build(BuildContext context) {
     final s = Strings.of(context);
-    final theme = Theme.of(context);
+    final theme = flowTheme(context);
     final error = _error?.call();
     final preview = ServerAccount(
       id: '',
@@ -408,195 +409,222 @@ class _AddServerScreenState extends State<AddServerScreen> {
       serverUrl: _server.text.trim(),
       username: _user.text.trim(),
     );
+    final connectionCard = FlowCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_choosing) ...[
+            if (DesktopPairingButton.isSupported)
+              DesktopPairingButton(
+                onPressed: _busy
+                    ? null
+                    : () => _pair(DesktopPairingDialog.open),
+              )
+            else
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(52),
+                ),
+                onPressed: _busy ? null : _scan,
+                icon: const Icon(Icons.qr_code_scanner),
+                label: Text(s.scanQr),
+              ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
+              onPressed: _busy
+                  ? null
+                  : () => setState(() {
+                      _choosing = false;
+                      _error = null;
+                    }),
+              icon: const Icon(Icons.keyboard_outlined),
+              label: Text(
+                DesktopPairingButton.isSupported
+                    ? s.signInWithPassword
+                    : s.enterManually,
+              ),
+            ),
+            if (error != null) ...[
+              const SizedBox(height: 12),
+              FormErrorBox(error),
+            ],
+          ] else ...[
+            if (DesktopPairingButton.isSupported)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  onPressed: _busy
+                      ? null
+                      : () => setState(() {
+                          _choosing = true;
+                          _error = null;
+                        }),
+                  icon: const Icon(Icons.arrow_back),
+                  label: Text(s.back),
+                ),
+              ),
+            TextFormField(
+              controller: _server,
+              decoration: accountField(
+                context,
+                s.serverLabel,
+                Icons.dns_outlined,
+              ),
+              keyboardType: TextInputType.url,
+              autocorrect: false,
+              validator: (v) => validateServerUrl(v, s),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _user,
+              decoration: accountField(
+                context,
+                s.usernameLabel,
+                Icons.person_outline,
+              ),
+              autocorrect: false,
+              autofillHints: const [AutofillHints.username],
+              validator: (v) =>
+                  (v ?? '').trim().isEmpty ? s.fieldRequired : null,
+            ),
+            const SizedBox(height: 12),
+            PasswordField(
+              controller: _pass,
+              label: s.passwordLabel,
+              onSubmitted: (_) => _submit(),
+              validator: (v) => (v ?? '').isEmpty ? s.fieldRequired : null,
+            ),
+            const SizedBox(height: 4),
+            CheckboxListTile(
+              value: _remember,
+              onChanged: _busy
+                  ? null
+                  : (v) => setState(() => _remember = v ?? true),
+              title: Text(s.rememberPassword),
+              controlAffinity: ListTileControlAffinity.leading,
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+            ),
+            if (error != null) ...[
+              const SizedBox(height: 12),
+              FormErrorBox(error),
+            ],
+            const SizedBox(height: 16),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
+              onPressed: _busy ? null : _submit,
+              child: _busy
+                  ? const SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(s.signInAndSwitch),
+            ),
+            // Typing after all: the scan stays one tap away.
+            if (_canScan) ...[
+              const SizedBox(height: 8),
+              TextButton.icon(
+                onPressed: _busy ? null : _scan,
+                icon: const Icon(Icons.qr_code_scanner),
+                label: Text(s.scanQr),
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
     return PopScope(
       canPop: !_dirty && !_busy,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && !_busy) _askDiscard();
       },
-      child: Scaffold(
-        appBar: AppBar(
-          leading: inSheet(context) ? const CloseButton() : null,
-          title: Text(s.addServer),
-        ),
-        body: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: Form(
-              key: _form,
-              onChanged: () => setState(() {}),
-              child: AutofillGroup(
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-                  children: [
-                    Center(child: AccountBadge(account: preview, size: 72)),
-                    const SizedBox(height: 8),
-                    Text(
-                      preview.label.isEmpty ? s.addServer : preview.label,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    if (!_choosing || !DesktopPairingButton.isSupported) ...[
-                      TextFormField(
-                        controller: _name,
-                        decoration: accountField(
-                          context,
-                          s.accountName,
-                          Icons.label_outline,
-                          hint: s.accountNameHint,
+      child: Theme(
+        data: theme,
+        child: Scaffold(
+          appBar: flowAppBar(
+            context,
+            s.addServer,
+            leading: inSheet(context) ? const CloseButton() : null,
+          ),
+          body: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: Form(
+                key: _form,
+                onChanged: () => setState(() {}),
+                child: AutofillGroup(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                    children: [
+                      if (_choosing) ...[
+                        connectionCard,
+                        const SizedBox(height: 12),
+                      ],
+                      if (!_choosing || !DesktopPairingButton.isSupported) ...[
+                        FlowCard(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Center(
+                                child: AccountBadge(account: preview, size: 52),
+                              ),
+                              if (preview.label.isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  preview.label,
+                                  textAlign: TextAlign.center,
+                                  style: flowHeadingStyle(theme),
+                                ),
+                              ],
+                              const SizedBox(height: 16),
+                              TextFormField(
+                                controller: _name,
+                                decoration: accountField(
+                                  context,
+                                  s.accountName,
+                                  Icons.label_outline,
+                                  hint: s.accountNameHint,
+                                ),
+                                textCapitalization:
+                                    TextCapitalization.sentences,
+                              ),
+                              const SizedBox(height: 16),
+                              Text(
+                                s.accountColor,
+                                style: theme.textTheme.labelLarge?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              AccountColorPicker(
+                                value: _color,
+                                onChanged: (c) => setState(() => _color = c),
+                              ),
+                            ],
+                          ),
                         ),
-                        textCapitalization: TextCapitalization.sentences,
-                      ),
-                      const SizedBox(height: 16),
+                      ],
+                      if (!_choosing) ...[
+                        const SizedBox(height: 12),
+                        connectionCard,
+                      ],
+                      const SizedBox(height: 10),
                       Text(
-                        s.accountColor,
-                        style: theme.textTheme.labelLarge?.copyWith(
+                        s.addServerHint,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      AccountColorPicker(
-                        value: _color,
-                        onChanged: (c) => setState(() => _color = c),
-                      ),
-                      const SizedBox(height: 16),
                     ],
-                    if (_choosing) ...[
-                      if (DesktopPairingButton.isSupported)
-                        DesktopPairingButton(
-                          onPressed: _busy
-                              ? null
-                              : () => _pair(DesktopPairingDialog.open),
-                        )
-                      else
-                        FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size.fromHeight(52),
-                          ),
-                          onPressed: _busy ? null : _scan,
-                          icon: const Icon(Icons.qr_code_scanner),
-                          label: Text(s.scanQr),
-                        ),
-                      const SizedBox(height: 12),
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size.fromHeight(52),
-                        ),
-                        onPressed: _busy
-                            ? null
-                            : () => setState(() {
-                                _choosing = false;
-                                _error = null;
-                              }),
-                        icon: const Icon(Icons.keyboard_outlined),
-                        label: Text(
-                          DesktopPairingButton.isSupported
-                              ? s.signInWithPassword
-                              : s.enterManually,
-                        ),
-                      ),
-                      if (error != null) ...[
-                        const SizedBox(height: 12),
-                        FormErrorBox(error),
-                      ],
-                    ] else ...[
-                      if (DesktopPairingButton.isSupported)
-                        Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: TextButton.icon(
-                            onPressed: _busy
-                                ? null
-                                : () => setState(() {
-                                    _choosing = true;
-                                    _error = null;
-                                  }),
-                            icon: const Icon(Icons.arrow_back),
-                            label: Text(s.back),
-                          ),
-                        ),
-                      TextFormField(
-                        controller: _server,
-                        decoration: accountField(
-                          context,
-                          s.serverLabel,
-                          Icons.dns_outlined,
-                        ),
-                        keyboardType: TextInputType.url,
-                        autocorrect: false,
-                        validator: (v) => validateServerUrl(v, s),
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _user,
-                        decoration: accountField(
-                          context,
-                          s.usernameLabel,
-                          Icons.person_outline,
-                        ),
-                        autocorrect: false,
-                        autofillHints: const [AutofillHints.username],
-                        validator: (v) =>
-                            (v ?? '').trim().isEmpty ? s.fieldRequired : null,
-                      ),
-                      const SizedBox(height: 12),
-                      PasswordField(
-                        controller: _pass,
-                        label: s.passwordLabel,
-                        onSubmitted: (_) => _submit(),
-                        validator: (v) =>
-                            (v ?? '').isEmpty ? s.fieldRequired : null,
-                      ),
-                      const SizedBox(height: 4),
-                      CheckboxListTile(
-                        value: _remember,
-                        onChanged: _busy
-                            ? null
-                            : (v) => setState(() => _remember = v ?? true),
-                        title: Text(s.rememberPassword),
-                        controlAffinity: ListTileControlAffinity.leading,
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                      ),
-                      if (error != null) ...[
-                        const SizedBox(height: 12),
-                        FormErrorBox(error),
-                      ],
-                      const SizedBox(height: 16),
-                      FilledButton(
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size.fromHeight(52),
-                        ),
-                        onPressed: _busy ? null : _submit,
-                        child: _busy
-                            ? const SizedBox.square(
-                                dimension: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : Text(s.signInAndSwitch),
-                      ),
-                      // Typing after all: the scan stays one tap away.
-                      if (_canScan) ...[
-                        const SizedBox(height: 8),
-                        TextButton.icon(
-                          onPressed: _busy ? null : _scan,
-                          icon: const Icon(Icons.qr_code_scanner),
-                          label: Text(s.scanQr),
-                        ),
-                      ],
-                    ],
-                    const SizedBox(height: 10),
-                    Text(
-                      s.addServerHint,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -622,30 +650,20 @@ class AccountsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     final s = Strings.of(context);
-    final theme = Theme.of(context);
+    final theme = flowTheme(context);
     final cs = theme.colorScheme;
     final accounts = app.accounts;
-    return Scaffold(
-      appBar: AppBar(
-        leading: inSheet(context) ? const CloseButton() : null,
-        title: Text(s.accounts),
-      ),
-      body: ReorderableListView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
-        buildDefaultDragHandles: false,
-        header: Padding(
-          padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
-          child: Text(
-            s.accountsHint,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: cs.onSurfaceVariant,
-            ),
-          ),
+    return Theme(
+      data: theme,
+      child: Scaffold(
+        appBar: flowAppBar(
+          context,
+          s.accounts,
+          leading: inSheet(context) ? const CloseButton() : null,
         ),
-        footer: Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
+        bottomNavigationBar: FlowFooter(
+          child: FilledButton.icon(
+            style: FilledButton.styleFrom(
               minimumSize: const Size.fromHeight(48),
             ),
             onPressed: () => AddServerScreen.open(context),
@@ -653,64 +671,80 @@ class AccountsScreen extends StatelessWidget {
             label: Text(s.addServer),
           ),
         ),
-        itemCount: accounts.length,
-        onReorderItem: app.reorderAccounts,
-        itemBuilder: (context, i) {
-          final a = accounts[i];
-          final active = a.id == app.activeId;
-          return Padding(
-            key: ValueKey('account-${a.id}'),
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Material(
-              color: cs.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(16),
-              clipBehavior: Clip.antiAlias,
-              child: ListTile(
-                contentPadding: const EdgeInsets.only(left: 14, right: 4),
-                leading: AccountBadge(account: a),
-                title: Text(a.label, overflow: TextOverflow.ellipsis),
-                subtitle: Text(accountLine(a), overflow: TextOverflow.ellipsis),
-                onTap: () => EditAccountScreen.open(context, a.id),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (active)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: cs.primaryContainer,
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                        child: Text(
-                          s.accountActive,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: cs.onPrimaryContainer,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    if (accounts.length > 1)
-                      ReorderableDragStartListener(
-                        index: i,
-                        child: Tooltip(
-                          message: s.dragToReorder,
-                          child: const SizedBox.square(
-                            dimension: 48,
-                            child: Icon(Icons.drag_handle),
-                          ),
-                        ),
-                      )
-                    else
-                      const SizedBox(width: 12),
-                  ],
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 620),
+            child: ReorderableListView.builder(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+              buildDefaultDragHandles: false,
+              header: Padding(
+                padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
+                child: Text(
+                  s.accountsHint,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
                 ),
               ),
+              itemCount: accounts.length,
+              onReorderItem: app.reorderAccounts,
+              itemBuilder: (context, i) {
+                final a = accounts[i];
+                final active = a.id == app.activeId;
+                return Padding(
+                  key: ValueKey('account-${a.id}'),
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: FlowCard(
+                    child: ListTile(
+                      contentPadding: const EdgeInsetsDirectional.fromSTEB(
+                        14,
+                        8,
+                        4,
+                        8,
+                      ),
+                      leading: AccountBadge(account: a),
+                      title: Text(a.label, overflow: TextOverflow.ellipsis),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            accountLine(a),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          if (active)
+                            Text(
+                              s.accountActive,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: cs.primary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                        ],
+                      ),
+                      onTap: () => EditAccountScreen.open(context, a.id),
+                      trailing: accounts.length > 1
+                          ? ReorderableDragStartListener(
+                              index: i,
+                              child: Tooltip(
+                                message: s.dragToReorder,
+                                child: const SizedBox.square(
+                                  dimension: 48,
+                                  child: Icon(Icons.drag_handle),
+                                ),
+                              ),
+                            )
+                          : const Padding(
+                              padding: EdgeInsetsDirectional.only(end: 10),
+                              child: Icon(Icons.chevron_right),
+                            ),
+                    ),
+                  ),
+                );
+              },
             ),
-          );
-        },
+          ),
+        ),
       ),
     );
   }
@@ -809,100 +843,123 @@ class _EditAccountScreenState extends State<EditAccountScreen> {
   @override
   Widget build(BuildContext context) {
     final s = Strings.of(context);
-    final theme = Theme.of(context);
+    final theme = flowTheme(context);
     final account = context.select<AppState, ServerAccount?>(
       (a) => a.accountById(widget.id),
     );
     if (account == null) return const SizedBox.shrink();
     final error = _error?.call();
     final preview = account.copyWith(name: _name.text, color: _color);
-    return Scaffold(
-      appBar: AppBar(
-        leading: inSheet(context) ? const CloseButton() : null,
-        title: Text(s.editAccount),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: FilledButton(
-              onPressed: _busy ? null : _save,
-              child: _busy
-                  ? const SizedBox.square(
-                      dimension: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Text(s.save),
+    return Theme(
+      data: theme,
+      child: Scaffold(
+        appBar: flowAppBar(
+          context,
+          s.editAccount,
+          leading: inSheet(context) ? const CloseButton() : null,
+        ),
+        bottomNavigationBar: FlowFooter(
+          child: FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+            ),
+            onPressed: _busy ? null : _save,
+            child: _busy
+                ? const SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Text(s.save),
+          ),
+        ),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 550),
+            child: Form(
+              key: _form,
+              onChanged: () => setState(() {}),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+                children: [
+                  FlowCard(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Center(child: AccountBadge(account: preview, size: 64)),
+                        const SizedBox(height: 8),
+                        Text(
+                          preview.label,
+                          textAlign: TextAlign.center,
+                          style: flowHeadingStyle(theme),
+                        ),
+                        Text(
+                          accountLine(account),
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  FlowCard(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TextFormField(
+                          controller: _name,
+                          decoration: accountField(
+                            context,
+                            s.accountName,
+                            Icons.label_outline,
+                            hint: account.host,
+                          ),
+                          textCapitalization: TextCapitalization.sentences,
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          s.accountColor,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        AccountColorPicker(
+                          value: _color,
+                          onChanged: (c) => setState(() => _color = c),
+                        ),
+                        const SizedBox(height: 16),
+                        PasswordField(
+                          controller: _pass,
+                          label: s.newPassword,
+                          helper: s.newPasswordHint,
+                          onSubmitted: (_) => _save(),
+                        ),
+                        if (error != null) ...[
+                          const SizedBox(height: 12),
+                          FormErrorBox(error),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 32),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                      foregroundColor: theme.colorScheme.error,
+                      side: BorderSide(color: theme.colorScheme.error),
+                    ),
+                    onPressed: _busy ? null : _remove,
+                    icon: const Icon(Icons.delete_outline),
+                    label: Text(s.removeAccount),
+                  ),
+                ],
+              ),
             ),
           ),
-        ],
-      ),
-      body: Form(
-        key: _form,
-        onChanged: () => setState(() {}),
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-          children: [
-            Center(child: AccountBadge(account: preview, size: 64)),
-            const SizedBox(height: 8),
-            Text(
-              preview.label,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            Text(
-              accountLine(account),
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 24),
-            TextFormField(
-              controller: _name,
-              decoration: accountField(
-                context,
-                s.accountName,
-                Icons.label_outline,
-                hint: account.host,
-              ),
-              textCapitalization: TextCapitalization.sentences,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              s.accountColor,
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 4),
-            AccountColorPicker(
-              value: _color,
-              onChanged: (c) => setState(() => _color = c),
-            ),
-            const SizedBox(height: 16),
-            PasswordField(
-              controller: _pass,
-              label: s.newPassword,
-              helper: s.newPasswordHint,
-              onSubmitted: (_) => _save(),
-            ),
-            if (error != null) ...[
-              const SizedBox(height: 12),
-              FormErrorBox(error),
-            ],
-            const SizedBox(height: 32),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size.fromHeight(48),
-                foregroundColor: theme.colorScheme.error,
-                side: BorderSide(color: theme.colorScheme.error),
-              ),
-              onPressed: _busy ? null : _remove,
-              icon: const Icon(Icons.delete_outline),
-              label: Text(s.removeAccount),
-            ),
-          ],
         ),
       ),
     );

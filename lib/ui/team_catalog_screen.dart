@@ -8,6 +8,7 @@ import '../api/team_catalog.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import '../state/team_import.dart';
+import 'flow_layout.dart';
 import 'hob_avatar.dart';
 import 'marketplace_display.dart';
 import 'marketplace_hob_view.dart';
@@ -360,10 +361,10 @@ class _TeamCatalogScreenState extends State<TeamCatalogScreen> {
           visible: detail == null,
           maintainState: true,
           child: Scaffold(
-            appBar: AppBar(
+            appBar: flowAppBar(
+              context,
+              s.addHobTitle,
               leading: inSheet(context) ? const CloseButton() : null,
-              title: Text(s.addHobTitle),
-              centerTitle: false,
             ),
             body: Column(
               children: [

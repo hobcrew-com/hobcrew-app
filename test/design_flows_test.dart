@@ -15,6 +15,7 @@ import 'package:hobs/ui/chat_voice_controls.dart';
 import 'package:hobs/ui/chat_screen.dart';
 import 'package:hobs/state/composer_draft.dart';
 import 'package:hobs/state/chat_controller.dart';
+import 'package:hobs/state/credentials_store.dart';
 import 'package:hobs/api/hermes_rpc.dart';
 import 'package:hobs/api/hermes_http.dart';
 import 'package:hobs/state/app_state.dart';
@@ -332,6 +333,50 @@ void main() {
     await tester.tap(add);
     await tester.pumpAndSettle();
     expect(find.byType(TeamCatalogScreen).hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('account management edits a saved account on a narrow phone', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final strings = Strings.current;
+    const account = ServerAccount(
+      id: 'existing',
+      name: 'Posádka',
+      color: '#256740',
+      serverUrl: 'https://crew.example',
+      username: 'test',
+    );
+    final app = signedIn()
+      ..accounts = [account]
+      ..activeId = account.id;
+    addTearDown(app.dispose);
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: app,
+        child: const MaterialApp(home: AccountsScreen()),
+      ),
+    );
+    expect(find.text(strings.accountActive), findsOneWidget);
+
+    await tester.tap(find.text(account.name));
+    await tester.pumpAndSettle();
+    expect(find.byType(EditAccountScreen), findsOneWidget);
+    final name = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField &&
+          widget.decoration?.labelText == strings.accountName,
+    );
+    await tester.enterText(name, 'Moje posádka');
+    await tester.tap(find.widgetWithText(FilledButton, strings.save));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Moje posádka'), findsOneWidget);
+    expect(app.activeId, account.id);
+    expect(app.accountById(account.id)?.name, 'Moje posádka');
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a new group is picked from faces, two at least', (tester) async {

@@ -6,6 +6,7 @@ import '../api/hermes_rpc.dart';
 import '../api/models.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
+import 'flow_layout.dart';
 import 'hob_avatar.dart';
 
 class AttentionScreen extends StatelessWidget {
@@ -30,26 +31,26 @@ class AttentionScreen extends StatelessWidget {
         final attention = app.attentionFor(hob);
         final approval = attention.approval;
         if (approval != null) {
-          pending.add(
-            _hobTile(
-              hob,
-              approval.description.trim().isNotEmpty
-                  ? approval.description
-                  : s.attentionApproval,
-              s.attentionApproval,
-            ),
-          );
+          pending.add(_hobTile(hob, approval.description, s.attentionApproval));
         }
         for (final question in attention.questions) {
           pending.add(_hobTile(hob, question.question, s.attentionQuestion));
         }
         if ((app.unreadMessageCount(hob) ?? 0) > 0) {
-          replies.add(_hobTile(hob, hob.displayName, s.attentionReplies));
+          replies.add(_hobTile(hob, '', s.attentionReplies));
         }
       }
       for (final room in app.groups) {
-        for (final _ in app.attentionForGroup(room)) {
-          pending.add(_roomTile(room, s.attentionApproval));
+        for (final action in app.attentionForGroup(room)) {
+          pending.add(
+            _roomTile(
+              room,
+              action.kind == 'approval'
+                  ? s.attentionApproval
+                  : s.attentionPending,
+              detail: action.description.trim(),
+            ),
+          );
         }
         if ((app.groupUnreadMessageCount(room) ?? 0) > 0) {
           replies.add(_roomTile(room, s.attentionReplies));
@@ -57,53 +58,60 @@ class AttentionScreen extends StatelessWidget {
       }
     }
 
-    return Scaffold(
-      appBar: AppBar(title: Text(s.attentionTitle)),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 620),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-            children: [
-              _AttentionSection(
-                title: s.attentionPending,
-                empty: connected ? s.attentionEmpty : s.attentionOffline,
-                items: pending,
-              ),
-              const SizedBox(height: 20),
-              _AttentionSection(
-                title: s.attentionReplies,
-                empty: s.attentionNoReplies,
-                items: replies,
-              ),
-            ],
+    return Theme(
+      data: flowTheme(context),
+      child: Scaffold(
+        appBar: flowAppBar(context, s.attentionTitle),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 620),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+              children: [
+                _AttentionSection(
+                  title: s.attentionPending,
+                  empty: connected ? s.attentionEmpty : s.attentionOffline,
+                  items: pending,
+                  urgent: true,
+                ),
+                const SizedBox(height: 20),
+                _AttentionSection(
+                  title: s.attentionReplies,
+                  empty: s.attentionNoReplies,
+                  items: replies,
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _hobTile(Hob hob, String title, String type) => _AttentionTile(
+  Widget _hobTile(Hob hob, String detail, String type) => _AttentionTile(
     leading: HobAvatar(hob: hob, size: 36),
-    title: title.trim().isEmpty ? type : title,
-    subtitle: title == hob.displayName ? type : '${hob.displayName} · $type',
+    title: hob.displayName,
+    type: type,
+    detail: detail.trim(),
     onTap: () => onOpenHob(hob),
   );
 
-  Widget _roomTile(GroupRoom room, String type) => _AttentionTile(
-    leading: const Icon(Icons.forum_outlined),
-    title: room.name.isNotEmpty
-        ? room.name
-        : room.members
-              .map(
-                (member) => member.displayName.isNotEmpty
-                    ? member.displayName
-                    : member.handle,
-              )
-              .join(', '),
-    subtitle: type,
-    onTap: () => onOpenGroup(room),
-  );
+  Widget _roomTile(GroupRoom room, String type, {String detail = ''}) =>
+      _AttentionTile(
+        leading: const Icon(Icons.forum_outlined),
+        title: room.name.isNotEmpty
+            ? room.name
+            : room.members
+                  .map(
+                    (member) => member.displayName.isNotEmpty
+                        ? member.displayName
+                        : member.handle,
+                  )
+                  .join(', '),
+        type: type,
+        detail: detail,
+        onTap: () => onOpenGroup(room),
+      );
 }
 
 class _AttentionSection extends StatelessWidget {
@@ -111,11 +119,13 @@ class _AttentionSection extends StatelessWidget {
     required this.title,
     required this.empty,
     required this.items,
+    this.urgent = false,
   });
 
   final String title;
   final String empty;
   final List<Widget> items;
+  final bool urgent;
 
   @override
   Widget build(BuildContext context) {
@@ -127,23 +137,41 @@ class _AttentionSection extends StatelessWidget {
           header: true,
           child: Row(
             children: [
-              Flexible(child: Text(title, style: theme.textTheme.titleSmall)),
-              const SizedBox(width: 8),
-              Badge(
-                label: Text(items.length > 99 ? '99+' : '${items.length}'),
-                backgroundColor: theme.colorScheme.secondaryContainer,
-                textColor: theme.colorScheme.onSecondaryContainer,
-              ),
+              Flexible(child: Text(title, style: flowHeadingStyle(theme))),
+              if (items.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Badge(
+                  label: Text(items.length > 99 ? '99+' : '${items.length}'),
+                  backgroundColor: urgent
+                      ? theme.colorScheme.secondaryContainer
+                      : theme.colorScheme.primaryContainer,
+                  textColor: urgent
+                      ? theme.colorScheme.onSecondaryContainer
+                      : theme.colorScheme.onPrimaryContainer,
+                ),
+              ],
             ],
           ),
         ),
         const SizedBox(height: 8),
-        if (items.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Text(empty, style: theme.textTheme.bodyMedium),
-          ),
-        ...items,
+        FlowCard(
+          child: items.isEmpty
+              ? ListTile(
+                  leading: Icon(
+                    urgent ? Icons.notifications_none : Icons.forum_outlined,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  title: Text(empty, style: theme.textTheme.bodyMedium),
+                )
+              : Column(
+                  children: [
+                    for (final (index, item) in items.indexed) ...[
+                      if (index > 0) const Divider(height: 1, thickness: 1),
+                      item,
+                    ],
+                  ],
+                ),
+        ),
       ],
     );
   }
@@ -153,25 +181,31 @@ class _AttentionTile extends StatelessWidget {
   const _AttentionTile({
     required this.leading,
     required this.title,
-    required this.subtitle,
+    required this.type,
     required this.onTap,
+    this.detail = '',
   });
 
   final Widget leading;
   final String title;
-  final String subtitle;
+  final String type;
+  final String detail;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Card(
-    margin: const EdgeInsets.only(bottom: 8),
-    child: ListTile(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      leading: leading,
-      title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
-      subtitle: Text(subtitle),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: onTap,
+  Widget build(BuildContext context) => ListTile(
+    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+    leading: leading,
+    title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
+    subtitle: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(type),
+        if (detail.isNotEmpty)
+          Text(detail, maxLines: 2, overflow: TextOverflow.ellipsis),
+      ],
     ),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: onTap,
   );
 }

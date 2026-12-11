@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../api/models.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
+import 'flow_layout.dart';
 import 'hob_avatar.dart';
 import 'sheets.dart';
 
@@ -140,7 +141,7 @@ class _NewHobFormState extends State<NewHobForm> {
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     final s = Strings.of(context);
-    final theme = Theme.of(context);
+    final theme = flowTheme(context);
     final cs = theme.colorScheme;
     final slug = _slugFor(app);
     final problem = _handleProblem(app, s, slug);
@@ -159,174 +160,223 @@ class _NewHobFormState extends State<NewHobForm> {
           _askDiscard();
         }
       },
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 620),
-          child: SingleChildScrollView(
-            primary: false,
-            padding: const EdgeInsets.fromLTRB(16, 24, 16, 32),
+      child: Theme(
+        data: theme,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 620),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Center(
-                  child: HobAvatar(
-                    hob: preview,
-                    size: 77,
-                    face: HobAvatar.resolve(
-                      name: slug.isEmpty ? 'hob' : slug,
-                      shape: _shape,
-                    ),
-                  ),
-                ),
-                // Name and handle grow in under the face as the name is
-                // typed, instead of leaving an empty gap before.
-                AnimatedSize(
-                  duration: MediaQuery.disableAnimationsOf(context)
-                      ? Duration.zero
-                      : const Duration(milliseconds: 200),
-                  curve: Curves.easeOutCubic,
-                  alignment: Alignment.topCenter,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (title.isNotEmpty) ...[
-                        const SizedBox(height: 12),
-                        Text(
-                          title,
-                          textAlign: TextAlign.center,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleLarge,
-                        ),
-                      ],
-                      if (slug.isNotEmpty)
-                        Center(
-                          child: _customHandle
-                              ? Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 10,
-                                  ),
-                                  child: Text(
-                                    '@$slug',
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      color: cs.onSurfaceVariant,
-                                    ),
-                                  ),
-                                )
-                              // The made-up handle is shown where the Hob's
-                              // identity is; tapping it opens the field.
-                              : Tooltip(
-                                  message: s.editHobHandle,
-                                  child: TextButton.icon(
-                                    onPressed: _creating
-                                        ? null
-                                        : () => _editHandle(slug),
-                                    style: TextButton.styleFrom(
-                                      foregroundColor: cs.onSurfaceVariant,
-                                      textStyle: theme.textTheme.bodyMedium,
-                                      visualDensity: VisualDensity.compact,
-                                    ),
-                                    iconAlignment: IconAlignment.end,
-                                    icon: const Icon(
-                                      Icons.edit_outlined,
-                                      size: 16,
-                                    ),
-                                    label: Text('@$slug'),
+                Expanded(
+                  child: SingleChildScrollView(
+                    primary: false,
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        FlowCard(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            children: [
+                              Center(
+                                child: HobAvatar(
+                                  hob: preview,
+                                  size: 77,
+                                  face: HobAvatar.resolve(
+                                    name: slug.isEmpty ? 'hob' : slug,
+                                    shape: _shape,
                                   ),
                                 ),
+                              ),
+                              // Name and handle grow in under the face as the name is
+                              // typed, instead of leaving an empty gap before.
+                              AnimatedSize(
+                                duration:
+                                    MediaQuery.disableAnimationsOf(context)
+                                    ? Duration.zero
+                                    : const Duration(milliseconds: 200),
+                                curve: Curves.easeOutCubic,
+                                alignment: Alignment.topCenter,
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    if (title.isNotEmpty) ...[
+                                      const SizedBox(height: 12),
+                                      Text(
+                                        title,
+                                        textAlign: TextAlign.center,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: flowHeadingStyle(theme),
+                                      ),
+                                    ],
+                                    if (slug.isNotEmpty)
+                                      Center(
+                                        child: _customHandle
+                                            ? Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      vertical: 10,
+                                                    ),
+                                                child: Text(
+                                                  '@$slug',
+                                                  style: theme
+                                                      .textTheme
+                                                      .bodyMedium
+                                                      ?.copyWith(
+                                                        color:
+                                                            cs.onSurfaceVariant,
+                                                      ),
+                                                ),
+                                              )
+                                            // The made-up handle is shown where the Hob's
+                                            // identity is; tapping it opens the field.
+                                            : Tooltip(
+                                                message: s.editHobHandle,
+                                                child: TextButton.icon(
+                                                  onPressed: _creating
+                                                      ? null
+                                                      : () => _editHandle(slug),
+                                                  style: TextButton.styleFrom(
+                                                    foregroundColor:
+                                                        cs.onSurfaceVariant,
+                                                    textStyle: theme
+                                                        .textTheme
+                                                        .bodyMedium,
+                                                    visualDensity:
+                                                        VisualDensity.compact,
+                                                  ),
+                                                  iconAlignment:
+                                                      IconAlignment.end,
+                                                  icon: const Icon(
+                                                    Icons.edit_outlined,
+                                                    size: 16,
+                                                  ),
+                                                  label: Text('@$slug'),
+                                                ),
+                                              ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              Center(
+                                child: TextButton.icon(
+                                  onPressed: _creating ? null : _randomizeFace,
+                                  icon: const Icon(Icons.refresh, size: 18),
+                                  label: Text(s.randomizeFace),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
+                        const SizedBox(height: 12),
+                        FlowCard(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              TextField(
+                                controller: _name,
+                                enabled: !_creating,
+                                maxLength: 80,
+                                textCapitalization:
+                                    TextCapitalization.sentences,
+                                textInputAction: TextInputAction.next,
+                                onChanged: _nameChanged,
+                                decoration: InputDecoration(
+                                  labelText: s.newHobNameLabel,
+                                  hintText: s.newHobNameHint,
+                                  floatingLabelBehavior:
+                                      FloatingLabelBehavior.always,
+                                  counterText: '',
+                                ),
+                              ),
+                              if (_customHandle) ...[
+                                const SizedBox(height: 16),
+                                TextField(
+                                  controller: _handle,
+                                  focusNode: _handleFocus,
+                                  enabled: !_creating,
+                                  maxLength: 64,
+                                  autocorrect: false,
+                                  enableSuggestions: false,
+                                  textInputAction: TextInputAction.next,
+                                  onChanged: (_) =>
+                                      setState(() => _error = null),
+                                  decoration: InputDecoration(
+                                    labelText: s.hobHandleLabel,
+                                    counterText: '',
+                                    prefixText: '@',
+                                    helperText: s.hobHandleHelp,
+                                    helperMaxLines: 3,
+                                    errorText: problem,
+                                    errorMaxLines: 3,
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 16),
+                              TextField(
+                                controller: _description,
+                                enabled: !_creating,
+                                minLines: 3,
+                                maxLines: 8,
+                                textCapitalization:
+                                    TextCapitalization.sentences,
+                                onChanged: (_) => setState(() {}),
+                                decoration: InputDecoration(
+                                  labelText: s.hobDescriptionLabel,
+                                  hintText: s.hobDescriptionHint,
+                                  floatingLabelBehavior:
+                                      FloatingLabelBehavior.always,
+                                  alignLabelWithHint: true,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                FlowFooter(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_error != null) ...[
+                        Semantics(
+                          liveRegion: true,
+                          child: Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: cs.errorContainer,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Text(
+                              _error!,
+                              style: TextStyle(color: cs.onErrorContainer),
+                            ),
+                          ),
+                        ),
+                      ],
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(48),
+                        ),
+                        onPressed: canCreate ? () => _create(app, slug) : null,
+                        child: _creating
+                            ? const SizedBox.square(
+                                dimension: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : Text(s.createCustomHob),
+                      ),
                     ],
                   ),
-                ),
-                Center(
-                  child: TextButton.icon(
-                    onPressed: _creating ? null : _randomizeFace,
-                    icon: const Icon(Icons.refresh, size: 18),
-                    label: Text(s.randomizeFace),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                TextField(
-                  controller: _name,
-                  enabled: !_creating,
-                  maxLength: 80,
-                  textCapitalization: TextCapitalization.sentences,
-                  textInputAction: TextInputAction.next,
-                  onChanged: _nameChanged,
-                  decoration: InputDecoration(
-                    labelText: s.newHobNameLabel,
-                    hintText: s.newHobNameHint,
-                    floatingLabelBehavior: FloatingLabelBehavior.always,
-                    counterText: '',
-                  ),
-                ),
-                if (_customHandle) ...[
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: _handle,
-                    focusNode: _handleFocus,
-                    enabled: !_creating,
-                    maxLength: 64,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    textInputAction: TextInputAction.next,
-                    onChanged: (_) => setState(() => _error = null),
-                    decoration: InputDecoration(
-                      labelText: s.hobHandleLabel,
-                      counterText: '',
-                      prefixText: '@',
-                      helperText: s.hobHandleHelp,
-                      helperMaxLines: 3,
-                      errorText: problem,
-                      errorMaxLines: 3,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _description,
-                  enabled: !_creating,
-                  minLines: 3,
-                  maxLines: 8,
-                  textCapitalization: TextCapitalization.sentences,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    labelText: s.hobDescriptionLabel,
-                    hintText: s.hobDescriptionHint,
-                    floatingLabelBehavior: FloatingLabelBehavior.always,
-                    alignLabelWithHint: true,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                if (_error != null) ...[
-                  Semantics(
-                    liveRegion: true,
-                    child: Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: cs.errorContainer,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Text(
-                        _error!,
-                        style: TextStyle(color: cs.onErrorContainer),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                ],
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
-                  ),
-                  onPressed: canCreate ? () => _create(app, slug) : null,
-                  child: _creating
-                      ? const SizedBox.square(
-                          dimension: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Text(s.createCustomHob),
                 ),
               ],
             ),

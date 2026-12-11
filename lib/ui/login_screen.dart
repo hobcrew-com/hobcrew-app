@@ -8,6 +8,7 @@ import '../state/credentials_store.dart';
 import '../state/pairing.dart';
 import 'accounts_ui.dart';
 import 'desktop_pairing.dart';
+import 'flow_layout.dart';
 import 'lock_screen.dart';
 import 'pair_scan_screen.dart';
 import 'pairing_confirmation.dart';
@@ -238,10 +239,7 @@ class _LoginScreenState extends State<LoginScreen> {
       for (final a in app.accounts)
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
-          child: Material(
-            color: cs.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(16),
-            clipBehavior: Clip.antiAlias,
+          child: FlowCard(
             child: ListTile(
               contentPadding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
               enabled: _opening == null,
@@ -326,8 +324,6 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
       ),
       if (error != null) ...[const SizedBox(height: 12), FormErrorBox(error)],
-      const SizedBox(height: 24),
-      _demoButton(s),
     ];
   }
 
@@ -369,175 +365,196 @@ class _LoginScreenState extends State<LoginScreen> {
             borderSide: BorderSide(color: cs.error, width: 1.5),
           ),
         );
-    return Scaffold(
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 400),
-            child: Form(
-              key: _form,
-              child: AutofillGroup(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // The app's mark as on the home screen: the hob on moss.
-                    Center(
-                      child: Container(
-                        width: 96,
-                        height: 96,
-                        decoration: BoxDecoration(
-                          color: SplashScreen.moss,
-                          borderRadius: BorderRadius.circular(26),
-                          boxShadow: [
-                            BoxShadow(
-                              color: SplashScreen.moss.withValues(alpha: 0.25),
-                              blurRadius: 24,
-                              offset: const Offset(0, 10),
+    return Theme(
+      data: flowTheme(context),
+      child: Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: Form(
+                  key: _form,
+                  child: AutofillGroup(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // The app's mark as on the home screen: the hob on moss.
+                        Center(
+                          child: Container(
+                            width: 72,
+                            height: 72,
+                            decoration: BoxDecoration(
+                              color: SplashScreen.moss,
+                              borderRadius: BorderRadius.circular(26),
                             ),
-                          ],
-                        ),
-                        padding: const EdgeInsets.all(12),
-                        child: const HobGlyph(),
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    Text(
-                      'HobCrew',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.5,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      s.loginSubtitle,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 32),
-                    if (_picking)
-                      ..._picker(context, app)
-                    else if (_choosing)
-                      ..._chooser(context, app)
-                    else ...[
-                      // Back to the choice of scanning, or to the saved
-                      // accounts where there is no scanner.
-                      if (_canChoose || app.accounts.isNotEmpty)
-                        Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: TextButton.icon(
-                            onPressed: _busy
-                                ? null
-                                : () => setState(() {
-                                    if (_canChoose) {
-                                      _choosing = true;
-                                    } else {
-                                      _picking = true;
-                                    }
-                                    _error = null;
-                                  }),
-                            icon: const Icon(Icons.arrow_back),
-                            label: Text(_canChoose ? s.back : s.savedAccounts),
+                            padding: const EdgeInsets.all(12),
+                            child: const HobGlyph(),
                           ),
                         ),
-                      TextFormField(
-                        controller: _server,
-                        decoration: field(s.serverLabel, Icons.dns_outlined),
-                        keyboardType: TextInputType.url,
-                        autocorrect: false,
-                        validator: (v) => validateServerUrl(v, s),
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _user,
-                        decoration: field(
-                          s.usernameLabel,
-                          Icons.person_outline,
+                        const SizedBox(height: 20),
+                        Text(
+                          'HobCrew',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.titleSmall,
                         ),
-                        autocorrect: false,
-                        autofillHints: const [AutofillHints.username],
-                        validator: (v) =>
-                            (v ?? '').trim().isEmpty ? s.fieldRequired : null,
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _pass,
-                        decoration: field(
-                          s.passwordLabel,
-                          Icons.lock_outline,
-                          suffix: IconButton(
-                            icon: Icon(
-                              _showPassword
-                                  ? Icons.visibility_off_outlined
-                                  : Icons.visibility_outlined,
+                        const SizedBox(height: 8),
+                        Semantics(
+                          header: true,
+                          child: Text(
+                            s.loginSubtitle,
+                            textAlign: TextAlign.center,
+                            style: flowHeadingStyle(theme, page: true),
+                          ),
+                        ),
+                        const SizedBox(height: 28),
+                        if (_picking)
+                          ..._picker(context, app)
+                        else
+                          FlowCard(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (_choosing)
+                                  ..._chooser(context, app)
+                                else ...[
+                                  // Back to the choice of scanning, or to the saved
+                                  // accounts where there is no scanner.
+                                  if (_canChoose || app.accounts.isNotEmpty)
+                                    Align(
+                                      alignment:
+                                          AlignmentDirectional.centerStart,
+                                      child: TextButton.icon(
+                                        onPressed: _busy
+                                            ? null
+                                            : () => setState(() {
+                                                if (_canChoose) {
+                                                  _choosing = true;
+                                                } else {
+                                                  _picking = true;
+                                                }
+                                                _error = null;
+                                              }),
+                                        icon: const Icon(Icons.arrow_back),
+                                        label: Text(
+                                          _canChoose ? s.back : s.savedAccounts,
+                                        ),
+                                      ),
+                                    ),
+                                  TextFormField(
+                                    controller: _server,
+                                    decoration: field(
+                                      s.serverLabel,
+                                      Icons.dns_outlined,
+                                    ),
+                                    keyboardType: TextInputType.url,
+                                    autocorrect: false,
+                                    validator: (v) => validateServerUrl(v, s),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  TextFormField(
+                                    controller: _user,
+                                    decoration: field(
+                                      s.usernameLabel,
+                                      Icons.person_outline,
+                                    ),
+                                    autocorrect: false,
+                                    autofillHints: const [
+                                      AutofillHints.username,
+                                    ],
+                                    validator: (v) => (v ?? '').trim().isEmpty
+                                        ? s.fieldRequired
+                                        : null,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  TextFormField(
+                                    controller: _pass,
+                                    decoration: field(
+                                      s.passwordLabel,
+                                      Icons.lock_outline,
+                                      suffix: IconButton(
+                                        icon: Icon(
+                                          _showPassword
+                                              ? Icons.visibility_off_outlined
+                                              : Icons.visibility_outlined,
+                                        ),
+                                        tooltip: _showPassword
+                                            ? s.hidePassword
+                                            : s.showPassword,
+                                        onPressed: () => setState(
+                                          () => _showPassword = !_showPassword,
+                                        ),
+                                      ),
+                                    ),
+                                    obscureText: !_showPassword,
+                                    autofillHints: const [
+                                      AutofillHints.password,
+                                    ],
+                                    onFieldSubmitted: (_) => _submit(),
+                                    validator: (v) => (v ?? '').isEmpty
+                                        ? s.fieldRequired
+                                        : null,
+                                  ),
+                                  const SizedBox(height: 4),
+                                  CheckboxListTile(
+                                    value: _remember,
+                                    onChanged: _busy
+                                        ? null
+                                        : (v) => setState(
+                                            () => _remember = v ?? true,
+                                          ),
+                                    title: Text(s.rememberPassword),
+                                    controlAffinity:
+                                        ListTileControlAffinity.leading,
+                                    contentPadding: EdgeInsets.zero,
+                                    dense: true,
+                                  ),
+                                  if (error != null) ...[
+                                    const SizedBox(height: 12),
+                                    FormErrorBox(error),
+                                  ],
+                                  const SizedBox(height: 16),
+                                  FilledButton(
+                                    style: FilledButton.styleFrom(
+                                      minimumSize: const Size.fromHeight(52),
+                                    ),
+                                    onPressed: _busy ? null : _submit,
+                                    child: _busy
+                                        ? const SizedBox(
+                                            height: 20,
+                                            width: 20,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : Text(s.signIn),
+                                  ),
+                                  if (biometric != null) ...[
+                                    const SizedBox(height: 12),
+                                    OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        minimumSize: const Size.fromHeight(52),
+                                      ),
+                                      onPressed: _busy
+                                          ? null
+                                          : _biometricSignIn,
+                                      icon: Icon(biometricIcon(biometric)),
+                                      label: Text(s.signInWith(biometric)),
+                                    ),
+                                  ],
+                                ],
+                              ],
                             ),
-                            tooltip: _showPassword
-                                ? s.hidePassword
-                                : s.showPassword,
-                            onPressed: () =>
-                                setState(() => _showPassword = !_showPassword),
                           ),
-                        ),
-                        obscureText: !_showPassword,
-                        autofillHints: const [AutofillHints.password],
-                        onFieldSubmitted: (_) => _submit(),
-                        validator: (v) =>
-                            (v ?? '').isEmpty ? s.fieldRequired : null,
-                      ),
-                      const SizedBox(height: 4),
-                      CheckboxListTile(
-                        value: _remember,
-                        onChanged: _busy
-                            ? null
-                            : (v) => setState(() => _remember = v ?? true),
-                        title: Text(s.rememberPassword),
-                        controlAffinity: ListTileControlAffinity.leading,
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                      ),
-                      if (error != null) ...[
-                        const SizedBox(height: 12),
-                        FormErrorBox(error),
+                        if (_choosing || (!_picking && !_canChoose)) ...[
+                          const SizedBox(height: 16),
+                          _demoButton(s),
+                        ],
                       ],
-                      const SizedBox(height: 16),
-                      FilledButton(
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size.fromHeight(52),
-                        ),
-                        onPressed: _busy ? null : _submit,
-                        child: _busy
-                            ? const SizedBox(
-                                height: 20,
-                                width: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : Text(s.signIn),
-                      ),
-                      if (biometric != null) ...[
-                        const SizedBox(height: 12),
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size.fromHeight(52),
-                          ),
-                          onPressed: _busy ? null : _biometricSignIn,
-                          icon: Icon(biometricIcon(biometric)),
-                          label: Text(s.signInWith(biometric)),
-                        ),
-                      ],
-                      // With a scanner the demo is offered on the choice
-                      // before the form.
-                      if (!_canChoose) ...[
-                        const SizedBox(height: 24),
-                        _demoButton(s),
-                      ],
-                    ],
-                  ],
+                    ),
+                  ),
                 ),
               ),
             ),
