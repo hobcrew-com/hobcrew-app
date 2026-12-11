@@ -5,6 +5,7 @@ import '../api/group_models.dart';
 import '../api/models.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
+import 'flow_layout.dart';
 import 'group_chat_screen.dart' show GroupAvatars;
 import 'hob_avatar.dart';
 import 'sheets.dart';
@@ -121,124 +122,128 @@ class _NewGroupDialogState extends State<_NewGroupDialog> {
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     final s = Strings.of(context);
-    final theme = Theme.of(context);
+    final theme = flowTheme(context);
     final cs = theme.colorScheme;
     final hobs = _candidates(app);
     final members = _members(app);
     final canCreate = !_creating && members.length >= _min;
     final full = _picked.length >= _max;
-    return Scaffold(
-      appBar: AppBar(
-        leading: const CloseButton(),
-        title: Text(s.groupPickTitle),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: FilledButton(
-              onPressed: canCreate ? () => _create(app) : null,
-              child: _creating
-                  ? const SizedBox.square(
-                      dimension: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Text(s.create),
+    return Theme(
+      data: theme,
+      child: Scaffold(
+        appBar: flowAppBar(
+          context,
+          s.groupPickTitle,
+          leading: const CloseButton(),
+        ),
+        bottomNavigationBar: FlowFooter(
+          child: FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
             ),
+            onPressed: canCreate ? () => _create(app) : null,
+            child: _creating
+                ? const SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Text(s.create),
           ),
-        ],
-      ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: CustomScrollView(
-            slivers: [
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                sliver: SliverList.list(
-                  children: [
-                    if (widget.fromExistingChat)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: Text(s.newGroupFromChatHint),
-                      ),
-                    // The table so far: who sits at it, and its name.
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: cs.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          SizedBox(
-                            height: 56,
-                            child: Center(
-                              child: members.isEmpty
-                                  ? Text(
-                                      s.groupPickHint,
-                                      textAlign: TextAlign.center,
-                                      style: theme.textTheme.bodyMedium
-                                          ?.copyWith(
-                                            color: cs.onSurfaceVariant,
-                                          ),
-                                    )
-                                  : GroupAvatars(hobs: members, size: 56),
+        ),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: CustomScrollView(
+              slivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  sliver: SliverList.list(
+                    children: [
+                      if (widget.fromExistingChat)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Text(s.newGroupFromChatHint),
+                        ),
+                      // The table so far: who sits at it, and its name.
+                      FlowCard(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 56),
+                              child: Center(
+                                child: members.isEmpty
+                                    ? Text(
+                                        s.groupPickHint,
+                                        textAlign: TextAlign.center,
+                                        style: theme.textTheme.bodyMedium
+                                            ?.copyWith(
+                                              color: cs.onSurfaceVariant,
+                                            ),
+                                      )
+                                    : GroupAvatars(hobs: members, size: 56),
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 12),
-                          TextField(
-                            controller: _name,
-                            enabled: !_creating,
-                            maxLength: 80,
-                            onChanged: (_) => _nameEdited = true,
-                            decoration: InputDecoration(
-                              labelText: s.groupNameLabel,
-                              counterText: '',
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: _name,
+                              enabled: !_creating,
+                              maxLength: 80,
+                              onChanged: (_) => _nameEdited = true,
+                              decoration: InputDecoration(
+                                labelText: s.groupNameLabel,
+                                counterText: '',
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            s.groupPickCount(_picked.length, _max),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: cs.onSurfaceVariant,
+                            const SizedBox(height: 8),
+                            Text(
+                              s.groupPickCount(_picked.length, _max),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
                             ),
+                          ],
+                        ),
+                      ),
+                      if (_error != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: Text(
+                            _error!,
+                            style: TextStyle(color: cs.error),
                           ),
-                        ],
-                      ),
-                    ),
-                    if (_error != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: Text(_error!, style: TextStyle(color: cs.error)),
-                      ),
-                    const SizedBox(height: 16),
-                  ],
-                ),
-              ),
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
-                sliver: SliverGrid.builder(
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 112,
-                    mainAxisExtent: 112,
-                    mainAxisSpacing: 4,
-                    crossAxisSpacing: 4,
+                        ),
+                      const SizedBox(height: 16),
+                    ],
                   ),
-                  itemCount: hobs.length,
-                  itemBuilder: (context, i) {
-                    final b = hobs[i];
-                    final on = _picked.contains(b.name);
-                    return _FaceTile(
-                      key: ValueKey('pick-${b.name}'),
-                      hob: b,
-                      selected: on,
-                      enabled: !_creating && (on || !full),
-                      onTap: () => _toggle(app, b),
-                    );
-                  },
                 ),
-              ),
-            ],
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                  sliver: SliverGrid.builder(
+                    gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                      maxCrossAxisExtent: 136,
+                      mainAxisExtent:
+                          88 + MediaQuery.textScalerOf(context).scale(36),
+                      mainAxisSpacing: 8,
+                      crossAxisSpacing: 8,
+                    ),
+                    itemCount: hobs.length,
+                    itemBuilder: (context, i) {
+                      final b = hobs[i];
+                      final on = _picked.contains(b.name);
+                      return _FaceTile(
+                        key: ValueKey('pick-${b.name}'),
+                        hob: b,
+                        selected: on,
+                        enabled: !_creating && (on || !full),
+                        onTap: () => _toggle(app, b),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -270,64 +275,79 @@ class _FaceTile extends StatelessWidget {
       button: true,
       selected: selected,
       enabled: enabled,
+      onTap: enabled ? onTap : null,
       label: hob.displayName,
       excludeSemantics: true,
       child: Opacity(
         opacity: enabled ? 1 : 0.4,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: enabled ? onTap : null,
-          child: Padding(
-            padding: const EdgeInsets.all(6),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 160),
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: selected ? cs.primary : Colors.transparent,
-                          width: 2.5,
-                        ),
-                      ),
-                      child: HobAvatar(hob: hob, size: 48),
-                    ),
-                    if (selected)
-                      Positioned(
-                        right: -2,
-                        bottom: -2,
-                        child: Container(
-                          padding: const EdgeInsets.all(2),
-                          decoration: BoxDecoration(
-                            color: cs.primary,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: cs.surface, width: 2),
-                          ),
-                          child: Icon(
-                            Icons.check,
-                            size: 14,
-                            color: cs.onPrimary,
+        child: Material(
+          color: selected
+              ? Color.alphaBlend(
+                  cs.primary.withValues(alpha: .09),
+                  flowSurface(cs),
+                )
+              : flowSurface(cs),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: selected ? cs.primary : cs.outlineVariant),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: enabled ? onTap : null,
+            child: Padding(
+              padding: const EdgeInsets.all(6),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      AnimatedContainer(
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 160),
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: selected ? cs.primary : Colors.transparent,
+                            width: 2.5,
                           ),
                         ),
+                        child: HobAvatar(hob: hob, size: 48),
                       ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  hob.displayName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                      if (selected)
+                        Positioned(
+                          right: -2,
+                          bottom: -2,
+                          child: Container(
+                            padding: const EdgeInsets.all(2),
+                            decoration: BoxDecoration(
+                              color: cs.primary,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: cs.surface, width: 2),
+                            ),
+                            child: Icon(
+                              Icons.check,
+                              size: 14,
+                              color: cs.onPrimary,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-                ),
-              ],
+                  const SizedBox(height: 6),
+                  Text(
+                    hob.displayName,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

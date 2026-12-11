@@ -714,6 +714,21 @@ void main() {
       await tester.pumpAndSettle();
       final overview = find.byType(AttentionScreen);
       expect(overview, findsOneWidget);
+      final overviewStrings = Strings.of(tester.element(overview));
+      final pending = find.descendant(
+        of: overview,
+        matching: find.text(overviewStrings.attentionPending),
+      );
+      final replies = find.descendant(
+        of: overview,
+        matching: find.text(overviewStrings.attentionReplies),
+      );
+      expect(pending, findsOneWidget);
+      expect(replies, findsOneWidget);
+      expect(
+        tester.getTopLeft(pending).dy,
+        lessThan(tester.getTopLeft(replies).dy),
+      );
       final question = find.descendant(
         of: overview,
         matching: find.text('Který termín?'),

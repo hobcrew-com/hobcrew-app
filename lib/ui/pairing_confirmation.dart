@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import '../state/pairing.dart';
+import 'flow_layout.dart';
 
 /// Keeps consent tied to the account that was active when pairing started.
 class PairingConfirmation {
@@ -53,31 +54,39 @@ class PairingConfirmation {
         context: context,
         builder: (context) {
           final s = Strings.of(context);
-          return AlertDialog(
-            scrollable: true,
-            title: Text(s.mobilePairingTitle),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (crewName.isNotEmpty) ...[
-                  Text(crewName, maxLines: 2, overflow: TextOverflow.ellipsis),
-                  const SizedBox(height: 12),
-                ],
-                Text(s.serverLabel),
-                Text(address, textDirection: TextDirection.ltr),
+          final theme = flowTheme(context);
+          return Theme(
+            data: theme,
+            child: AlertDialog(
+              scrollable: true,
+              title: Text(s.mobilePairingTitle, style: flowHeadingStyle(theme)),
+              content: FlowCard(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (crewName.isNotEmpty) ...[
+                      Text(crewName, style: theme.textTheme.titleMedium),
+                      const SizedBox(height: 12),
+                    ],
+                    Text(s.serverLabel, style: theme.textTheme.labelLarge),
+                    const SizedBox(height: 4),
+                    Text(address, textDirection: TextDirection.ltr),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: Text(s.cancel),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: Text(s.signIn),
+                ),
               ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: Text(s.cancel),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: Text(s.signIn),
-              ),
-            ],
           );
         },
       );
