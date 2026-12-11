@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +8,7 @@ import 'package:hobs/main.dart';
 import 'package:hobs/state/app_state.dart';
 import 'package:hobs/ui/login_screen.dart';
 import 'package:hobs/ui/settings_screen.dart';
+import 'package:hobs/ui/theme.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -19,6 +22,51 @@ void main() {
     addTearDown(() => Strings.current = previousStrings);
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
+  });
+
+  test('Stitch text and control colors meet contrast in both palettes', () {
+    for (final (scheme, statuses) in [
+      (HobsTheme.light, HobsColors.light),
+      (HobsTheme.dark, HobsColors.dark),
+    ]) {
+      final pairs = [
+        (scheme.onPrimary, scheme.primary, 4.5),
+        (scheme.onPrimaryContainer, scheme.primaryContainer, 4.5),
+        (scheme.onSecondary, scheme.secondary, 4.5),
+        (scheme.onSecondaryContainer, scheme.secondaryContainer, 4.5),
+        (scheme.onTertiaryContainer, scheme.tertiaryContainer, 4.5),
+        (scheme.onError, scheme.error, 4.5),
+        (scheme.onErrorContainer, scheme.errorContainer, 4.5),
+        (scheme.onInverseSurface, scheme.inverseSurface, 4.5),
+      ];
+      for (final surface in [
+        scheme.surface,
+        scheme.surfaceContainerLowest,
+        scheme.surfaceContainerLow,
+        scheme.surfaceContainer,
+        scheme.surfaceContainerHigh,
+        scheme.surfaceContainerHighest,
+      ]) {
+        pairs.addAll([
+          (scheme.onSurface, surface, 4.5),
+          (scheme.onSurfaceVariant, surface, 4.5),
+          (statuses.working, surface, 4.5),
+          (statuses.attention, surface, 4.5),
+          (scheme.outline, surface, 3.0),
+        ]);
+      }
+
+      for (final (foreground, background, minimum) in pairs) {
+        final fg = foreground.computeLuminance();
+        final bg = background.computeLuminance();
+        final ratio = (math.max(fg, bg) + 0.05) / (math.min(fg, bg) + 0.05);
+        expect(
+          ratio,
+          greaterThanOrEqualTo(minimum),
+          reason: '${scheme.brightness}: $foreground on $background',
+        );
+      }
+    }
   });
 
   test(
@@ -69,7 +117,13 @@ void main() {
       of: settings,
       matching: find.byType(Scrollable),
     );
-    Brightness brightness() => Theme.of(tester.element(settings)).brightness;
+    ThemeData theme() => Theme.of(tester.element(settings));
+
+    void expectPalette(Brightness brightness, Color surface, Color primary) {
+      expect(theme().brightness, brightness);
+      expect(theme().scaffoldBackgroundColor, surface);
+      expect(theme().colorScheme.primary, primary);
+    }
 
     Future<void> tapMode(String title) async {
       final tile = find.widgetWithText(ListTile, title);
@@ -89,19 +143,29 @@ void main() {
       tester.getTopLeft(appearance).dy,
       greaterThan(tester.getTopLeft(find.text('Jazyk')).dy),
     );
-    expect(brightness(), Brightness.light);
+    void expectLightPalette() => expectPalette(
+      Brightness.light,
+      const Color(0xFFFEF9F0),
+      const Color(0xFF3A6945),
+    );
+    void expectDarkPalette() => expectPalette(
+      Brightness.dark,
+      const Color(0xFF0F0E0A),
+      const Color(0xFFA9D0AD),
+    );
+    expectLightPalette();
 
     await tapMode('Tmavý');
-    expect(brightness(), Brightness.dark);
+    expectDarkPalette();
 
     platform.platformBrightnessTestValue = Brightness.dark;
     await tapMode('Světlý');
-    expect(brightness(), Brightness.light);
+    expectLightPalette();
 
     await tapMode('Podle systému');
-    expect(brightness(), Brightness.dark);
+    expectDarkPalette();
     platform.platformBrightnessTestValue = Brightness.light;
     await tester.pumpAndSettle();
-    expect(brightness(), Brightness.light);
+    expectLightPalette();
   });
 }

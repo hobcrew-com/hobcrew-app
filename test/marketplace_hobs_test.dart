@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:hobs/api/models.dart';
 import 'package:hobs/api/team_catalog.dart';
 import 'package:hobs/l10n/strings_cs.dart';
 import 'package:hobs/state/app_state.dart';
@@ -89,6 +90,53 @@ void main() {
       fetch: (_) async => '{"schema":2,"hobs":[]}',
     );
     await expectLater(client.fetchHobs(), throwsA(isA<TeamCatalogException>()));
+  });
+
+  testWidgets('Discover and the Hob detail use the original catalog avatar', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final app = AppState()
+      ..teamCatalog = marketplaceTestClient(listed: const ['chef']);
+    addTearDown(app.dispose);
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: app,
+        child: MaterialApp(home: TeamCatalogScreen(onAdded: (_) {})),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final tile = find.byType(MarketplaceHobTile);
+    Hob iconProfile(Finder parent) => tester
+        .widget<HobAvatar>(
+          find.descendant(of: parent, matching: find.byType(HobAvatar)),
+        )
+        .hob;
+
+    final listProfile = iconProfile(tile);
+    expect(listProfile.name, 'marketplace-chef');
+    expect(
+      find.descendant(of: tile, matching: find.byType(Image)),
+      findsNothing,
+    );
+    final heading = tester.widget<Text>(find.text(s.marketplaceTaskHeading));
+    expect(heading.style?.fontFamily, 'Fraunces');
+
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    final detail = find.byType(MarketplaceHobView);
+    expect(
+      find.descendant(of: detail, matching: find.byType(Image)),
+      findsNothing,
+    );
+    final detailProfile = iconProfile(detail);
+    expect(detailProfile.name, listProfile.name);
+    expect(detailProfile.shape, listProfile.shape);
+    expect(detailProfile.color, listProfile.color);
+    expect(tester.takeException(), isNull);
   });
 
   test(

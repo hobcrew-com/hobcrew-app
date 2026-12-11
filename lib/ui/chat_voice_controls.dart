@@ -338,8 +338,11 @@ class MessageActionBar extends StatelessWidget {
                 bottom: 8,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: colors.surfaceContainer,
-                    borderRadius: BorderRadius.circular(12),
+                    color: colors.brightness == Brightness.dark
+                        ? colors.surfaceContainerHigh
+                        : colors.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: colors.outlineVariant),
                   ),
                 ),
               ),
@@ -360,11 +363,7 @@ class MessageActionBar extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.labelSmall?.copyWith(
-                color: Color.lerp(
-                  colors.outline,
-                  colors.surface,
-                  colors.brightness == Brightness.dark ? 0.10 : 0.03,
-                ),
+                color: colors.onSurfaceVariant,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),

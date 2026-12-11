@@ -88,7 +88,7 @@ class PromptCard extends StatelessWidget {
     final cs = theme.colorScheme;
     final strings = Strings.of(context);
     final (badgeBg, badgeFg) = switch (tone) {
-      PromptTone.approval => (cs.tertiaryContainer, cs.onTertiaryContainer),
+      PromptTone.approval => (cs.secondaryContainer, cs.onSecondaryContainer),
       PromptTone.question => (cs.primaryContainer, cs.onPrimaryContainer),
       PromptTone.problem => (cs.errorContainer, cs.onErrorContainer),
     };

@@ -58,10 +58,10 @@ void main() {
       final colors = theme.colorScheme;
       final surface = colors.surface.computeLuminance();
       final timeLuminance = timeColor.computeLuminance();
-      final outline = colors.outline.computeLuminance();
+      final bodyText = colors.onSurface.computeLuminance();
       expect(
         (timeLuminance - surface).abs(),
-        lessThan((outline - surface).abs()),
+        lessThan((bodyText - surface).abs()),
       );
       final contrast = surface > timeLuminance
           ? (surface + 0.05) / (timeLuminance + 0.05)
@@ -1095,12 +1095,12 @@ void main() {
         await openChat();
         expectAlignedComposer(Icons.call_outlined);
         final composer = tester.getRect(find.byType(ChatComposerFrame));
-        expect(composer.width, 648);
+        expect(composer.width, 640);
         expect(composer.center.dx, 450);
         final log = tester.getRect(find.byType(ListView));
         expect(log.width, 680);
-        expect(log.left + 16, composer.left);
-        expect(log.right - 16, composer.right);
+        expect(log.left + 20, composer.left);
+        expect(log.right - 20, composer.right);
         expect(find.byIcon(Icons.mic_none_rounded), findsNothing);
         final hint = find.text(s.messageHint);
         expect(
@@ -1216,12 +1216,13 @@ void main() {
                 widget is DecoratedBox &&
                 widget.decoration ==
                     BoxDecoration(
-                      color: actionColors.surfaceContainer,
-                      borderRadius: BorderRadius.circular(12),
+                      color: actionColors.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: actionColors.outlineVariant),
                     ),
           ),
         );
-        expect(actionColors.surfaceContainer, isNot(actionColors.surface));
+        expect(actionColors.surfaceContainerLow, isNot(actionColors.surface));
         expect(
           tester.getRect(background),
           Rect.fromLTRB(

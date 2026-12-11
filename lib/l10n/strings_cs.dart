@@ -1382,9 +1382,7 @@ class StringsCs extends Strings {
   @override
   String get addTeam => 'Přidat tým';
   @override
-  String teamFolder(String name) => 'Složka $name';
-  @override
-  String teamGroup(String name) => 'Skupinový chat $name';
+  String teamFolder(String name) => 'Hobíky najdeš ve složce $name';
   @override
   String get teamMembersHeading => 'Kdo v týmu bude';
   @override
@@ -1394,10 +1392,6 @@ class StringsCs extends Strings {
   @override
   String get teamJobsOff =>
       'Úlohy se založí vypnuté. Zapneš je v profilu Hobíka.';
-  @override
-  String get teamReviewNote =>
-      'Hobíci se budou řídit těmito pokyny a mohou používat nástroje na tvém '
-      'serveru. Než tým přidáš, projdi si je.';
   @override
   String teamModel(String model) => 'Model $model';
   @override

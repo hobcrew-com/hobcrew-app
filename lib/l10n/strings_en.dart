@@ -1350,9 +1350,7 @@ class StringsEn extends Strings {
   @override
   String get addTeam => 'Add team';
   @override
-  String teamFolder(String name) => 'Folder $name';
-  @override
-  String teamGroup(String name) => 'Group chat $name';
+  String teamFolder(String name) => 'Find your Hobs in the $name folder';
   @override
   String get teamMembersHeading => 'Who joins';
   @override
@@ -1362,10 +1360,6 @@ class StringsEn extends Strings {
   @override
   String get teamJobsOff =>
       'Jobs are created switched off. Turn them on in the Hob\'s profile.';
-  @override
-  String get teamReviewNote =>
-      'The Hobs will follow these instructions and can use tools on your '
-      'server. Read them before you add the team.';
   @override
   String teamModel(String model) => 'Model $model';
   @override

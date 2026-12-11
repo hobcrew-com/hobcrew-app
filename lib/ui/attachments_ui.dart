@@ -549,10 +549,10 @@ class _FileCard extends StatelessWidget {
                     width: 36,
                     height: 36,
                     decoration: BoxDecoration(
-                      color: cs.secondaryContainer,
+                      color: cs.surfaceContainerHighest,
                       borderRadius: BorderRadius.circular(9),
                     ),
-                    child: Icon(icon, size: 20, color: cs.onSecondaryContainer),
+                    child: Icon(icon, size: 20, color: cs.onSurfaceVariant),
                   ),
                   const SizedBox(width: 10),
                   Flexible(

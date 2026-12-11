@@ -99,6 +99,8 @@ flutter:
     - assets/audio/connected.wav
     - assets/audio/hangup.wav
     - assets/fonts/OFL.txt # Shown under Settings > About > Licenses.
+    - assets/fonts/Fraunces-OFL.txt
+    - assets/fonts/InstrumentSans-OFL.txt
     - assets/logo/hobs-glyph.png
 
   # Geist and Geist Mono (SIL Open Font License, assets/fonts/OFL.txt),
@@ -118,6 +120,20 @@ flutter:
     - family: GeistMono
       fonts:
         - asset: assets/fonts/GeistMono-Variable.ttf
+    - family: Fraunces
+      fonts:
+        - asset: assets/fonts/Fraunces-Variable.ttf
+          weight: 500
+    - family: Instrument Sans
+      fonts:
+        - asset: assets/fonts/InstrumentSans-Variable.ttf
+          weight: 400
+        - asset: assets/fonts/InstrumentSans-Variable.ttf
+          weight: 500
+        - asset: assets/fonts/InstrumentSans-Variable.ttf
+          weight: 600
+        - asset: assets/fonts/InstrumentSans-Variable.ttf
+          weight: 700
 
   # To add custom fonts to your application, add a fonts section here,
   # in this "flutter" section. Each entry in this list should have a

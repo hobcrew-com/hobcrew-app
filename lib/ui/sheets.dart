@@ -264,12 +264,12 @@ class InlineBanner extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
           decoration: BoxDecoration(
-            color: cs.tertiaryContainer,
+            color: cs.secondaryContainer,
             borderRadius: BorderRadius.circular(14),
           ),
           child: Row(
             children: [
-              Icon(icon, size: 20, color: cs.onTertiaryContainer),
+              Icon(icon, size: 20, color: cs.onSecondaryContainer),
               const SizedBox(width: 12),
               Expanded(
                 child: Padding(
@@ -277,7 +277,7 @@ class InlineBanner extends StatelessWidget {
                   child: Text(
                     message,
                     style: theme.textTheme.bodyMedium?.copyWith(
-                      color: cs.onTertiaryContainer,
+                      color: cs.onSecondaryContainer,
                     ),
                   ),
                 ),
@@ -285,7 +285,7 @@ class InlineBanner extends StatelessWidget {
               if (actionLabel != null && onAction != null)
                 TextButton(
                   style: TextButton.styleFrom(
-                    foregroundColor: cs.onTertiaryContainer,
+                    foregroundColor: cs.onSecondaryContainer,
                   ),
                   onPressed: onAction,
                   child: Text(actionLabel!),

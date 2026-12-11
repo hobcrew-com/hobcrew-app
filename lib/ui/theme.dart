@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:wolt_modal_sheet/wolt_modal_sheet.dart';
 
-/// "Moss and lantern": soft moss-tinted neutrals, a moss-green accent for
-/// actions and your own messages, and warm lantern yellow kept for the happy
-/// moments (unread, approvals). Neutrals stay quiet so the hobs' own avatar
-/// colors carry the color on the list.
+/// The Hobíci design system from Google Stitch uses warm neutrals, sage for
+/// primary actions and terracotta for states that need attention.
 ///
 /// Shape rule: buttons and chips are pills, text fields 14, cards and list
 /// rows 16, sheets and dialogs 24 (full-screen sheets on phones are square).
@@ -14,87 +12,78 @@ abstract final class HobsTheme {
   static const fontFamily = 'Geist';
   static const monoFamily = 'GeistMono';
 
-  static const _moss = Color(0xFF2F6B4A);
+  static const light = ColorScheme(
+    brightness: Brightness.light,
+    primary: Color(0xFF3A6945),
+    onPrimary: Color(0xFFE8FFE8),
+    primaryContainer: Color(0xFFBAEFC2),
+    onPrimaryContainer: Color(0xFF2C5B39),
+    secondary: Color(0xFF954A2C),
+    onSecondary: Color(0xFFFFF7F5),
+    secondaryContainer: Color(0xFFFFDBCF),
+    onSecondaryContainer: Color(0xFF843D20),
+    tertiary: Color(0xFF596432),
+    onTertiary: Color(0xFFF3FFC1),
+    tertiaryContainer: Color(0xFFEBF7B7),
+    onTertiaryContainer: Color(0xFF545F2D),
+    error: Color(0xFFA83836),
+    onError: Color(0xFFFFF7F6),
+    errorContainer: Color(0xFFFA746F),
+    onErrorContainer: Color(0xFF6E0A12),
+    surface: Color(0xFFFEF9F0),
+    surfaceDim: Color(0xFFDFDACB),
+    surfaceBright: Color(0xFFFEF9F0),
+    surfaceContainerLowest: Color(0xFFFFFFFF),
+    surfaceContainerLow: Color(0xFFF9F3E8),
+    surfaceContainer: Color(0xFFF3EDE1),
+    surfaceContainerHigh: Color(0xFFEDE8DB),
+    surfaceContainerHighest: Color(0xFFE8E2D3),
+    onSurface: Color(0xFF353228),
+    onSurfaceVariant: Color(0xFF625F53),
+    outline: Color(0xFF7E7B6E),
+    outlineVariant: Color(0xFFB7B2A4),
+    inverseSurface: Color(0xFF0F0E0A),
+    onInverseSurface: Color(0xFFA09C95),
+    inversePrimary: Color(0xFFC8FED0),
+    surfaceTint: Colors.transparent,
+  );
 
-  static final ColorScheme light =
-      ColorScheme.fromSeed(
-        seedColor: _moss,
-        brightness: Brightness.light,
-      ).copyWith(
-        primary: _moss,
-        onPrimary: const Color(0xFFFBFDF9),
-        primaryContainer: const Color(0xFFCDEBD6),
-        onPrimaryContainer: const Color(0xFF0F3A24),
-        secondary: const Color(0xFF56685C),
-        onSecondary: const Color(0xFFFBFDF9),
-        secondaryContainer: const Color(0xFFDCE8DE),
-        onSecondaryContainer: const Color(0xFF15261B),
-        // The amber of the HobCrew mark (the hat in the logo).
-        tertiary: const Color(0xFFFFAC02),
-        onTertiary: const Color(0xFF2B1E00),
-        tertiaryContainer: const Color(0xFFFFE7B3),
-        onTertiaryContainer: const Color(0xFF4A3300),
-        error: const Color(0xFFB3382B),
-        onError: const Color(0xFFFFFBFA),
-        errorContainer: const Color(0xFFFBDAD4),
-        onErrorContainer: const Color(0xFF5C150D),
-        surface: const Color(0xFFF5F8F3),
-        onSurface: const Color(0xFF1C2620),
-        onSurfaceVariant: const Color(0xFF4E5C52),
-        surfaceDim: const Color(0xFFD9E0D6),
-        surfaceBright: const Color(0xFFFCFDFB),
-        surfaceContainerLowest: const Color(0xFFFCFDFB),
-        surfaceContainerLow: const Color(0xFFF0F4EE),
-        surfaceContainer: const Color(0xFFEBF0E8),
-        surfaceContainerHigh: const Color(0xFFE5ECE2),
-        surfaceContainerHighest: const Color(0xFFDFE7DC),
-        // Dark enough for small text (times, hints): 4.5:1 on the surfaces.
-        outline: const Color(0xFF5F6E63),
-        outlineVariant: const Color(0xFFD3DDD0),
-        inverseSurface: const Color(0xFF2B352E),
-        onInverseSurface: const Color(0xFFEDF2EA),
-        inversePrimary: const Color(0xFF8FD3A8),
-        surfaceTint: Colors.transparent,
-      );
-
-  static final ColorScheme dark =
-      ColorScheme.fromSeed(
-        seedColor: _moss,
-        brightness: Brightness.dark,
-      ).copyWith(
-        primary: const Color(0xFF8FD3A8),
-        onPrimary: const Color(0xFF06371E),
-        primaryContainer: const Color(0xFF1F4F35),
-        onPrimaryContainer: const Color(0xFFCDEBD6),
-        secondary: const Color(0xFFB7CCBC),
-        onSecondary: const Color(0xFF223529),
-        secondaryContainer: const Color(0xFF2E3F33),
-        onSecondaryContainer: const Color(0xFFD3E4D6),
-        tertiary: const Color(0xFFFFAC02),
-        onTertiary: const Color(0xFF3A2A00),
-        tertiaryContainer: const Color(0xFF5A4100),
-        onTertiaryContainer: const Color(0xFFFFE7B3),
-        error: const Color(0xFFF2A093),
-        onError: const Color(0xFF5C150D),
-        errorContainer: const Color(0xFF7A2318),
-        onErrorContainer: const Color(0xFFFBDAD4),
-        surface: const Color(0xFF121813),
-        onSurface: const Color(0xFFE3EBE4),
-        onSurfaceVariant: const Color(0xFFB5C2B8),
-        surfaceDim: const Color(0xFF121813),
-        surfaceBright: const Color(0xFF323C35),
-        surfaceContainerLowest: const Color(0xFF0D120E),
-        surfaceContainerLow: const Color(0xFF161D18),
-        surfaceContainer: const Color(0xFF1A221C),
-        surfaceContainerHigh: const Color(0xFF222C25),
-        surfaceContainerHighest: const Color(0xFF2B362E),
-        outline: const Color(0xFF879489),
-        outlineVariant: const Color(0xFF344038),
-        inverseSurface: const Color(0xFFE3EBE4),
-        onInverseSurface: const Color(0xFF1C2620),
-        inversePrimary: _moss,
-        surfaceTint: Colors.transparent,
-      );
+  static const dark = ColorScheme(
+    brightness: Brightness.dark,
+    primary: Color(0xFFA9D0AD),
+    onPrimary: Color(0xFF25472D),
+    primaryContainer: Color(0xFF375A3F),
+    onPrimaryContainer: Color(0xFFC5EDC9),
+    secondary: Color(0xFFFFB59A),
+    onSecondary: Color(0xFF6E2C11),
+    secondaryContainer: Color(0xFF67280C),
+    onSecondaryContainer: Color(0xFFFFAB8C),
+    tertiary: Color(0xFFF5FFC6),
+    onTertiary: Color(0xFF596432),
+    tertiaryContainer: Color(0xFFE5F1B2),
+    onTertiaryContainer: Color(0xFF515B2A),
+    error: Color(0xFFFA746F),
+    onError: Color(0xFF490006),
+    errorContainer: Color(0xFF871F21),
+    onErrorContainer: Color(0xFFFF9993),
+    surface: Color(0xFF0F0E0A),
+    surfaceDim: Color(0xFF0F0E0A),
+    surfaceBright: Color(0xFF2E2C22),
+    // Keep text-bearing panels off pure black, as specified by Stitch.
+    surfaceContainerLowest: Color(0xFF0F0E0A),
+    surfaceContainerLow: Color(0xFF15130D),
+    surfaceContainer: Color(0xFF1B1A12),
+    surfaceContainerHigh: Color(0xFF212018),
+    surfaceContainerHighest: Color(0xFF28261C),
+    onSurface: Color(0xFFEBE5D6),
+    onSurfaceVariant: Color(0xFFB0AB9D),
+    outline: Color(0xFF797569),
+    outlineVariant: Color(0xFF4B483D),
+    inverseSurface: Color(0xFFFEF9F0),
+    onInverseSurface: Color(0xFF57554E),
+    inversePrimary: Color(0xFF43674B),
+    surfaceTint: Colors.transparent,
+  );
 
   static ThemeData lightTheme() => _build(light, HobsColors.light);
   static ThemeData darkTheme() => _build(dark, HobsColors.dark);
@@ -103,7 +92,7 @@ abstract final class HobsTheme {
     const pill = StadiumBorder();
     final field = OutlineInputBorder(
       borderRadius: BorderRadius.circular(14),
-      borderSide: BorderSide(color: cs.outlineVariant),
+      borderSide: BorderSide(color: cs.outline),
     );
     return ThemeData(
       colorScheme: cs,
@@ -156,7 +145,7 @@ abstract final class HobsTheme {
         style: TextButton.styleFrom(shape: pill),
       ),
       // Choice chips (filters, reasoning level): flat, the picked one in
-      // moss. Plain chips keep a hairline.
+      // sage. Plain chips keep a hairline.
       chipTheme: ChipThemeData(
         shape: pill,
         side: BorderSide(color: cs.outlineVariant),
@@ -213,35 +202,34 @@ abstract final class HobsTheme {
   }
 }
 
-/// Status colors outside the Material roles, tuned for contrast on the
-/// moss surfaces (text 4.5:1, dots 3:1).
+/// Shared status colors for icon and text treatments.
 @immutable
 class HobsColors extends ThemeExtension<HobsColors> {
-  const HobsColors({required this.working, required this.lantern});
+  const HobsColors({required this.working, required this.attention});
 
   /// A hob that is online or busy; also used as text ("pracuje").
   final Color working;
 
-  /// Lantern glow for small marks on the surface: unread, connecting.
-  final Color lantern;
+  /// Unread, connecting, and waiting for input.
+  final Color attention;
 
-  static const light = HobsColors(
-    working: Color(0xFF1A7449),
-    lantern: Color(0xFFA86F08),
+  static final light = HobsColors(
+    working: HobsTheme.light.primary,
+    attention: HobsTheme.light.secondary,
   );
 
-  static const dark = HobsColors(
-    working: Color(0xFF6FD49B),
-    lantern: Color(0xFFFFAC02),
+  static final dark = HobsColors(
+    working: HobsTheme.dark.primary,
+    attention: HobsTheme.dark.secondary,
   );
 
   static HobsColors of(BuildContext context) =>
       Theme.of(context).extension<HobsColors>() ?? light;
 
   @override
-  HobsColors copyWith({Color? working, Color? lantern}) => HobsColors(
+  HobsColors copyWith({Color? working, Color? attention}) => HobsColors(
     working: working ?? this.working,
-    lantern: lantern ?? this.lantern,
+    attention: attention ?? this.attention,
   );
 
   @override
@@ -249,7 +237,7 @@ class HobsColors extends ThemeExtension<HobsColors> {
     if (other == null) return this;
     return HobsColors(
       working: Color.lerp(working, other.working, t)!,
-      lantern: Color.lerp(lantern, other.lantern, t)!,
+      attention: Color.lerp(attention, other.attention, t)!,
     );
   }
 }
