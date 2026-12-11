@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hobs/api/models.dart';
 import 'package:hobs/api/team_catalog.dart';
 import 'package:hobs/l10n/strings.dart';
+import 'package:hobs/main.dart' show HobsApp;
 import 'package:hobs/ui/chat_voice_controls.dart';
 import 'package:hobs/ui/chat_screen.dart';
 import 'package:hobs/state/composer_draft.dart';
@@ -407,57 +408,127 @@ void main() {
     );
   });
 
-  testWidgets('the connected account menu shows the paired crew name', (
+  testWidgets(
+    'the Account page identifies the paired crew and exposes account actions',
+    (tester) async {
+      HttpOverrides.global = null;
+      SharedPreferences.setMockInitialValues({'welcomeSeen': true});
+      FlutterSecureStorage.setMockInitialValues({});
+      final server = FakeHermesServer();
+      final app = AppState();
+      await tester.runAsync(() async {
+        await server.start();
+        await app.login(
+          serverUrl: server.baseUrl.toString(),
+          username: 'u',
+          password: 'p',
+          crewName: 'Žlutá ponorka',
+        );
+        for (var i = 0; i < 40 && app.connection.name != 'connected'; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+      });
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: app,
+          child: MaterialApp(
+            theme: HobsTheme.lightTheme(),
+            home: const HobsScreen(),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Připojeno · Žlutá ponorka'), findsOneWidget);
+      expect(find.byTooltip('Vytvořit'), findsNothing);
+      expect(find.byType(AccountBadge), findsNothing);
+      await selectTab(tester, 'Účet');
+      expect(dotColor(tester), HobsColors.light.working);
+      final settings = find.byType(SettingsScreen);
+      expect(
+        find.descendant(of: settings, matching: find.text('Žlutá ponorka')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: settings,
+          matching: find.text('u · ${server.baseUrl.host}'),
+        ),
+        findsOneWidget,
+      );
+      final accountButton = find.byTooltip('Účet: Žlutá ponorka, Připojeno');
+      expect(accountButton, findsOneWidget);
+      await tester.tap(accountButton);
+      await tester.pumpAndSettle();
+      expect(
+        find.widgetWithText(PopupMenuItem<String>, Strings.current.addServer),
+        findsOneWidget,
+      );
+      expect(
+        find.widgetWithText(PopupMenuItem<String>, Strings.current.signOut),
+        findsOneWidget,
+      );
+      await tester.runAsync(() async {
+        app.dispose();
+        await server.stop();
+      });
+    },
+  );
+
+  testWidgets('Account choices update appearance, notifications and language', (
     tester,
   ) async {
-    HttpOverrides.global = null;
+    final previousStrings = Strings.current;
+    addTearDown(() => Strings.current = previousStrings);
     SharedPreferences.setMockInitialValues({'welcomeSeen': true});
-    FlutterSecureStorage.setMockInitialValues({});
-    final server = FakeHermesServer();
-    final app = AppState();
-    await tester.runAsync(() async {
-      await server.start();
-      await app.login(
-        serverUrl: server.baseUrl.toString(),
-        username: 'u',
-        password: 'p',
-        crewName: 'Žlutá ponorka',
-      );
-      for (var i = 0; i < 40 && app.connection.name != 'connected'; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      }
-    });
+    tester.view.physicalSize = const Size(393, 852);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.localesTestValue = const [Locale('cs', 'CZ')];
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    final app = signedIn();
+    addTearDown(app.dispose);
     await tester.pumpWidget(
-      ChangeNotifierProvider.value(
-        value: app,
-        child: MaterialApp(
-          theme: HobsTheme.lightTheme(),
-          home: const HobsScreen(),
-        ),
-      ),
+      ChangeNotifierProvider.value(value: app, child: const HobsApp()),
     );
-    await tester.pump();
-    expect(find.text('Připojeno · Žlutá ponorka'), findsOneWidget);
-    expect(find.byTooltip('Vytvořit'), findsNothing);
-    expect(find.byType(AccountBadge), findsNothing);
-    await selectTab(tester, 'Účet');
-    expect(dotColor(tester), HobsColors.light.working);
-    final accountButton = find.byTooltip('Účet: Žlutá ponorka, Připojeno');
-    expect(accountButton, findsOneWidget);
-    await tester.tap(accountButton);
     await tester.pumpAndSettle();
+    await selectTab(tester, 'Účet');
+
+    final settings = find.byType(SettingsScreen);
+    final title = find.descendant(of: settings, matching: find.text('Účet'));
+    expect(tester.widget<Text>(title).style?.fontFamily, 'Fraunces');
+    final theme = find.widgetWithText(ListTile, 'Vzhled');
+    final language = find.widgetWithText(ListTile, 'Jazyk');
+    final notifications = find.widgetWithText(
+      SwitchListTile,
+      'Upozorňovat na Hobíky',
+    );
+    expect(find.text('Tmavý'), findsNothing);
+    await tester.tap(theme);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tmavý'));
+    await tester.pumpAndSettle();
+    expect(app.themeMode, ThemeMode.dark);
+    expect(Theme.of(tester.element(theme)).brightness, Brightness.dark);
     expect(
-      find.widgetWithText(PopupMenuItem<String>, 'Žlutá ponorka'),
+      find.descendant(of: theme, matching: find.text('Tmavý')),
       findsOneWidget,
     );
-    expect(
-      find.widgetWithText(PopupMenuItem<String>, 'u · ${server.baseUrl.host}'),
-      findsOneWidget,
-    );
-    await tester.runAsync(() async {
-      app.dispose();
-      await server.stop();
-    });
+
+    await tester.tap(notifications);
+    await tester.pumpAndSettle();
+    expect(app.notificationsEnabled, isFalse);
+    await tester.tap(language);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('English'));
+    await tester.pumpAndSettle();
+    expect(app.languageCode, 'en');
+    expect(find.widgetWithText(ListTile, 'Language'), findsOneWidget);
+    final manage = find.widgetWithText(ListTile, 'Manage accounts');
+    await tester.tap(manage);
+    await tester.pumpAndSettle();
+    expect(find.byType(AccountsScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
   });
 
   test('days between messages are named like people say them', () {

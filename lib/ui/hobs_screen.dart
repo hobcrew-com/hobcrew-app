@@ -2277,16 +2277,7 @@ class _ConnectionLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final hobs = HobsColors.of(context);
-    final s = Strings.of(context);
-    final (color, label) = switch (status) {
-      ConnectionStatus.connected => (hobs.working, s.connected),
-      ConnectionStatus.connecting => (hobs.attention, s.connecting),
-      ConnectionStatus.disconnected => (
-        theme.colorScheme.error,
-        s.disconnected,
-      ),
-    };
+    final (color, label) = accountConnection(context, status);
     final connected = status == ConnectionStatus.connected;
     final server = this.server;
     final text = server == null ? label : '$label · $server';
@@ -2355,8 +2346,7 @@ class _ScrollEdge extends StatelessWidget {
   }
 }
 
-/// The active account's mark. Opens the account menu: who is signed in
-/// where, the other saved servers to switch to, and the account actions.
+/// Switch to another saved server or perform an account action.
 class _AccountButton extends StatelessWidget {
   const _AccountButton({required this.app});
 
@@ -2378,27 +2368,12 @@ class _AccountButton extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final s = Strings.of(context);
-    final active =
-        app.activeAccount ??
-        ServerAccount(
-          id: app.activeId,
-          name: '',
-          color: accountColors.first,
-          serverUrl: app.serverUrl,
-          username: app.username,
-        );
+    final active = displayedAccount(app);
     final others = [
       for (final a in app.accounts)
         if (a.id != active.id) a,
     ];
-    // The connection's state as a dot on the avatar, always there: green
-    // when connected, lantern while connecting, red when cut off.
-    final hobs = HobsColors.of(context);
-    final (dot, state) = switch (app.connection) {
-      ConnectionStatus.connected => (hobs.working, s.connected),
-      ConnectionStatus.connecting => (hobs.attention, s.connecting),
-      ConnectionStatus.disconnected => (cs.error, s.disconnected),
-    };
+    final (_, state) = accountConnection(context, app.connection);
     return PopupMenuButton<String>(
       tooltip: '${s.account}: ${active.label}, $state',
       position: PopupMenuPosition.under,
@@ -2414,58 +2389,6 @@ class _AccountButton extends StatelessWidget {
         }
       },
       itemBuilder: (_) => [
-        PopupMenuItem(
-          enabled: false,
-          child: Row(
-            children: [
-              AccountBadge(account: active, size: 40),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      active.label,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        color: cs.onSurface,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    Text(
-                      accountLine(active),
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        Container(
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: dot,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          state,
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: cs.onSurface,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        if (others.isNotEmpty) const PopupMenuDivider(),
         for (final a in others)
           PopupMenuItem(
             value: 'switch:${a.id}',
@@ -2492,7 +2415,7 @@ class _AccountButton extends StatelessWidget {
               ],
             ),
           ),
-        const PopupMenuDivider(),
+        if (others.isNotEmpty) const PopupMenuDivider(),
         PopupMenuItem(
           value: 'add',
           child: _MenuRow(icon: Icons.add, label: s.addServer),
@@ -2513,33 +2436,11 @@ class _AccountButton extends StatelessWidget {
           ),
         ),
       ],
-      padding: EdgeInsets.zero,
-      icon: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          AccountBadge(account: active),
-          Positioned(
-            right: -1,
-            bottom: -1,
-            child: AnimatedContainer(
-              key: const ValueKey('connection-dot'),
-              duration: MediaQuery.disableAnimationsOf(context)
-                  ? Duration.zero
-                  : const Duration(milliseconds: 240),
-              width: 12,
-              height: 12,
-              decoration: BoxDecoration(
-                color: dot,
-                shape: BoxShape.circle,
-                // A ring in the bar's color keeps it apart from the avatar.
-                border: Border.all(
-                  color: theme.scaffoldBackgroundColor,
-                  width: 2,
-                ),
-              ),
-            ),
-          ),
-        ],
+      icon: const Icon(Icons.more_horiz),
+      style: IconButton.styleFrom(
+        minimumSize: const Size.square(48),
+        foregroundColor: cs.onSurface,
+        side: BorderSide(color: cs.outlineVariant),
       ),
     );
   }
