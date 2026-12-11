@@ -1352,9 +1352,6 @@ class StringsCs extends Strings {
   String get marketplaceAccessNote =>
       'K odpovědi potřebuje Hobík připojenou AI.';
   @override
-  String get marketplaceWebAccessNote =>
-      'K ověření aktuálních informací potřebuje Hobík přístup k webu.';
-  @override
   String get marketplaceAddFailed =>
       'Hobíka se nepodařilo přidat. Zkus to znovu za chvíli.';
   @override

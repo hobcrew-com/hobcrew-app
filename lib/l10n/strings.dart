@@ -672,7 +672,6 @@ abstract class Strings {
   String get marketplaceAddHob;
   String get marketplaceOpenChat;
   String get marketplaceAccessNote;
-  String get marketplaceWebAccessNote;
   String get marketplaceAddFailed;
   String get marketplaceInsertSample;
   String get teamsSection;

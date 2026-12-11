@@ -1324,9 +1324,6 @@ class StringsEn extends Strings {
   String get marketplaceAccessNote =>
       'Your Hob needs a connected AI model to reply.';
   @override
-  String get marketplaceWebAccessNote =>
-      'Your Hob needs web access to check current information.';
-  @override
   String get marketplaceAddFailed =>
       'Couldn’t add the Hob. Try again in a moment.';
   @override
