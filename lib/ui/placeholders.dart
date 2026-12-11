@@ -132,13 +132,13 @@ class ChatHistory extends StatelessWidget {
     explicitChildNodes: true,
     liveRegion: child == null,
     label: child == null ? Strings.of(context).loadingMessages : null,
-    child: child ?? const _ChatSkeleton(),
+    child: child ?? const ChatSkeleton(),
   );
 }
 
 /// A chat while its history loads: a question and two replies.
-class _ChatSkeleton extends StatelessWidget {
-  const _ChatSkeleton();
+class ChatSkeleton extends StatelessWidget {
+  const ChatSkeleton({super.key});
 
   @override
   Widget build(BuildContext context) {
