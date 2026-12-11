@@ -168,6 +168,14 @@ class _TeamCatalogScreenState extends State<TeamCatalogScreen> {
     if (result != null && mounted && app.activeId == account) _finish(result);
   }
 
+  void _createCustomHob() {
+    if (widget.onAdded != null) {
+      _openAddSheet(startWithCustom: true);
+    } else {
+      setState(() => _mode = _AddMode.custom);
+    }
+  }
+
   Future<void> _openCard(TeamCard card) async {
     final app = context.read<AppState>();
     setState(() {
@@ -303,6 +311,7 @@ class _TeamCatalogScreenState extends State<TeamCatalogScreen> {
       hobs: _hobs,
       hobsFailed: _hobsFailed,
       onRetryHobs: _loadHobs,
+      onCreateCustomHob: _createCustomHob,
       cards: _cards,
       error: _cardsError,
       coverOf: catalog.coverOf,
@@ -317,7 +326,7 @@ class _TeamCatalogScreenState extends State<TeamCatalogScreen> {
           actions: [
             IconButton(
               tooltip: s.createCustomHob,
-              onPressed: () => _openAddSheet(startWithCustom: true),
+              onPressed: _createCustomHob,
               icon: const Icon(Icons.person_add_alt_outlined),
             ),
           ],
@@ -541,6 +550,7 @@ class _CatalogView extends StatelessWidget {
     required this.hobs,
     required this.hobsFailed,
     required this.onRetryHobs,
+    required this.onCreateCustomHob,
     required this.cards,
     required this.error,
     required this.coverOf,
@@ -555,6 +565,7 @@ class _CatalogView extends StatelessWidget {
   final List<MarketplaceHob>? hobs;
   final bool hobsFailed;
   final VoidCallback onRetryHobs;
+  final VoidCallback onCreateCustomHob;
   final List<TeamCard>? cards;
   final String? error;
   final Uri? Function(TeamCard card) coverOf;
@@ -589,9 +600,10 @@ class _CatalogView extends StatelessWidget {
           else if (hobs == null)
             const _CatalogSkeleton()
           else if (hobs!.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(32),
-              child: Text(s.teamsEmpty, textAlign: TextAlign.center),
+            _EmptyCatalog(
+              message: s.marketplaceHobsEmpty,
+              actionLabel: s.marketplaceCreateCustomHob,
+              onAction: onCreateCustomHob,
             )
           else
             for (final (index, template) in hobs!.indexed) ...[
@@ -614,9 +626,10 @@ class _CatalogView extends StatelessWidget {
           else if (list == null)
             const _CatalogSkeleton()
           else if (list.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(32),
-              child: Text(s.teamsEmpty, textAlign: TextAlign.center),
+            _EmptyCatalog(
+              message: s.teamsEmpty,
+              actionLabel: s.marketplaceBrowseHobs,
+              onAction: () => onTab(_CatalogTab.hobs),
             )
           else
             _RowGrid(
@@ -633,6 +646,33 @@ class _CatalogView extends StatelessWidget {
       ],
     );
   }
+}
+
+class _EmptyCatalog extends StatelessWidget {
+  const _EmptyCatalog({
+    required this.message,
+    required this.actionLabel,
+    required this.onAction,
+  });
+
+  final String message;
+  final String actionLabel;
+  final VoidCallback onAction;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 32),
+    child: Column(
+      children: [
+        Text(message, textAlign: TextAlign.center),
+        const SizedBox(height: 8),
+        FilledButton.tonal(
+          onPressed: onAction,
+          child: Text(actionLabel, textAlign: TextAlign.center),
+        ),
+      ],
+    ),
+  );
 }
 
 class _CatalogTabs extends StatelessWidget {

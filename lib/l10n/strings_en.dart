@@ -444,6 +444,8 @@ class StringsEn extends Strings {
       'Lost the connection to the server. Reconnecting…';
   @override
   String get reconnectNow => 'Now';
+  @override
+  String get loadingMessages => 'Loading messages';
 
   // --- offline -------------------------------------------------------------
   @override
@@ -1333,7 +1335,13 @@ class StringsEn extends Strings {
       'A whole team of Hobs in one tap: each with its own role and '
       'instructions, all in one folder and together in a group chat.';
   @override
-  String get teamsEmpty => 'The catalog is empty for now.';
+  String get marketplaceHobsEmpty => 'There are no Hobs in the catalog yet.';
+  @override
+  String get marketplaceCreateCustomHob => 'Create your own Hob';
+  @override
+  String get teamsEmpty => 'There are no teams in the catalog yet.';
+  @override
+  String get marketplaceBrowseHobs => 'Browse Hobs';
   @override
   String teamsLoadFailed(String reason) =>
       'Could not load the team catalog: $reason';

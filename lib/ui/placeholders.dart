@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/strings.dart';
+
 /// Grey shapes where content is about to appear, in the content's own
 /// layout, so the screen does not jump when it arrives. They breathe slowly;
 /// with animations turned off they hold still.
@@ -115,6 +117,23 @@ class HobListSkeleton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Keeps the chat's loading announcement in a single, stable semantics node.
+class ChatHistory extends StatelessWidget {
+  const ChatHistory({super.key, required this.child});
+
+  /// Null while waiting for the first messages.
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    explicitChildNodes: true,
+    liveRegion: child == null,
+    label: child == null ? Strings.of(context).loadingMessages : null,
+    child: child ?? const ChatSkeleton(),
+  );
 }
 
 /// A chat while its history loads: a question and two replies.

@@ -287,15 +287,19 @@ class _CatalogAvatar extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-    child: HobAvatar(
-      hob: Hob(
-        name: template.profileName,
-        displayName: template.nameFor(Strings.of(context).code),
-        shape: template.shape,
-        color: template.color,
+  Widget build(BuildContext context) {
+    final avatar = ExcludeSemantics(
+      child: HobAvatar(
+        hob: Hob(
+          name: template.profileName,
+          displayName: template.nameFor(Strings.of(context).code),
+          shape: template.shape,
+          color: template.color,
+        ),
+        size: size,
       ),
-      size: size,
-    ),
-  );
+    );
+    if (MediaQuery.disableAnimationsOf(context)) return avatar;
+    return Hero(tag: (_CatalogAvatar, template), child: avatar);
+  }
 }

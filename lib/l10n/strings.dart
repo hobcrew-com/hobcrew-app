@@ -259,6 +259,7 @@ abstract class Strings {
   String get scheduledJobs;
   String get connectionLost;
   String get reconnectNow;
+  String get loadingMessages;
 
   // --- offline -------------------------------------------------------------
   String get offlineTitle;
@@ -675,7 +676,10 @@ abstract class Strings {
   String get teamsSection;
   String get teamsTitle;
   String get teamsIntro;
+  String get marketplaceHobsEmpty;
+  String get marketplaceCreateCustomHob;
   String get teamsEmpty;
+  String get marketplaceBrowseHobs;
   String teamsLoadFailed(String reason);
   String teamMemberCount(int n);
   String get addTeam;
