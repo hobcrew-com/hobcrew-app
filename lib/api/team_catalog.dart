@@ -397,6 +397,16 @@ class TeamCatalogClient {
     return cover == null ? null : root.resolve(cover);
   }
 
+  Uri? hobCoverOf(MarketplaceHob hob, {bool thumbnail = false}) {
+    final cover = hob.cover;
+    if (cover == null ||
+        cover != 'hobs/${hob.id}/cover.webp' ||
+        !MarketplaceHob.supportsId(hob.id)) {
+      return null;
+    }
+    return root.resolve(thumbnail ? 'hobs/${hob.id}/cover-480.webp' : cover);
+  }
+
   /// The teams the catalog lists, in its order.
   Future<List<TeamCard>> fetchIndex() async {
     final json = await _json(root.resolve('index.json'));

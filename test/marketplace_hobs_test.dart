@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:hobs/api/marketplace_hobs.dart';
 import 'package:hobs/api/models.dart';
 import 'package:hobs/api/team_catalog.dart';
 import 'package:hobs/l10n/strings_cs.dart';
@@ -138,6 +139,77 @@ void main() {
     expect(detailProfile.color, listProfile.color);
     expect(tester.takeException(), isNull);
   });
+
+  test('only accepts the cover belonging to the Hob in this catalog', () {
+    final catalog = marketplaceTestClient();
+    for (final path in [
+      'hobs/chef/cover.webp',
+      'hobs/weather/cover.webp',
+      'https://other.example/cover.webp',
+      '../chef/cover.webp',
+    ]) {
+      final hob = MarketplaceHob.fromJson(
+        marketplaceFixtureJson('chef', cover: path),
+      );
+      final valid = path == 'hobs/chef/cover.webp';
+      expect(
+        catalog.hobCoverOf(hob),
+        valid ? catalog.root.resolve(path) : isNull,
+      );
+    }
+  });
+
+  testWidgets(
+    'Discover shows a Hob thumbnail and a full-width cover on its detail',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = const FakeViewPadding(top: 48);
+      addTearDown(tester.view.reset);
+      final app = AppState()
+        ..teamCatalog = marketplaceTestClient(
+          listed: const ['chef'],
+          illustrated: const ['chef'],
+        );
+      addTearDown(app.dispose);
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: app,
+          child: MaterialApp(home: TeamCatalogScreen(onAdded: (_) {})),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final tile = find.byType(MarketplaceHobTile);
+      final thumbnail = find.descendant(of: tile, matching: find.byType(Image));
+      expect(tester.getSize(thumbnail), const Size(96, 72));
+      final thumbImage = tester.widget<Image>(thumbnail).image as NetworkImage;
+      expect(
+        thumbImage.url,
+        app.teamCatalog.root.resolve('hobs/chef/cover-480.webp').toString(),
+      );
+
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      final detail = find.byType(MarketplaceHobView);
+      final cover = find.descendant(of: detail, matching: find.byType(Image));
+      final coverImage = tester.widget<Image>(cover).image as NetworkImage;
+      expect(
+        coverImage.url,
+        app.teamCatalog.root.resolve('hobs/chef/cover.webp').toString(),
+      );
+      final coverBounds = tester.getRect(cover);
+      expect(coverBounds.topLeft, Offset.zero);
+      expect(coverBounds.width, 390);
+      final back = tester.getRect(find.byType(BackButton));
+      expect(back.top, greaterThanOrEqualTo(48));
+      expect(coverBounds.contains(back.center), isTrue);
+      expect(find.text(s.marketplaceAddHob), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(tile, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   test(
     'provisions localized web template instructions without a schedule',

@@ -6,12 +6,14 @@ import 'package:hobs/api/team_catalog.dart';
 Map<String, Object> marketplaceFixtureJson(
   String id, {
   bool needsWeb = false,
+  String? cover,
 }) => {
   'id': id,
   'name': {'cs': 'Česky $id', 'en': 'English $id'},
   'needsWeb': needsWeb,
   'shape': 'circle',
   'color': '#DDAABB',
+  'cover': ?cover,
   'copy': {
     for (final (lang, prefix) in [('cs', 'Česky'), ('en', 'English')])
       lang: {
@@ -33,6 +35,7 @@ MarketplaceHob marketplaceFixture(String id, {bool needsWeb = false}) =>
 TeamCatalogClient marketplaceTestClient({
   Iterable<String> listed = const ['sample-template'],
   Iterable<String> archived = const [],
+  Iterable<String> illustrated = const [],
   void Function(Uri)? onFetch,
 }) => TeamCatalogClient(
   fetch: (uri) async {
@@ -40,12 +43,24 @@ TeamCatalogClient marketplaceTestClient({
     if (uri.path.endsWith('/hobs.json')) {
       return jsonEncode({
         'schema': 1,
-        'hobs': [for (final id in listed) marketplaceFixtureJson(id)],
+        'hobs': [
+          for (final id in listed)
+            marketplaceFixtureJson(
+              id,
+              cover: illustrated.contains(id) ? 'hobs/$id/cover.webp' : null,
+            ),
+        ],
       });
     }
     final id = uri.pathSegments.last.replaceFirst('.json', '');
     if (listed.contains(id) || archived.contains(id)) {
-      return jsonEncode({'schema': 1, 'hob': marketplaceFixtureJson(id)});
+      return jsonEncode({
+        'schema': 1,
+        'hob': marketplaceFixtureJson(
+          id,
+          cover: illustrated.contains(id) ? 'hobs/$id/cover.webp' : null,
+        ),
+      });
     }
     throw const TeamCatalogException('Not found');
   },
