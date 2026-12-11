@@ -12,12 +12,14 @@ import 'package:hobs/state/hob_voice.dart';
 import 'package:hobs/ui/hob_avatar.dart';
 import 'package:hobs/ui/hob_detail_screen.dart';
 import 'package:hobs/ui/hobs_screen.dart';
+import 'package:hobs/ui/marketplace_display.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'credentials_test.dart' show settle;
 import 'fake_hermes_server.dart';
 import 'fake_voice_engine.dart';
+import 'marketplace_fixture.dart';
 
 class _VoiceProfileApp extends AppState {
   @override
@@ -101,6 +103,39 @@ void main() {
       expect(find.textContaining('SOUL.md se nepodařilo'), findsOneWidget);
     });
 
+    testWidgets('an installed Hob uses the catalog cover of its template', (
+      tester,
+    ) async {
+      final requests = <Uri>[];
+      final catalog = marketplaceTestClient(
+        archived: const ['chef'],
+        illustrated: const ['chef'],
+        onFetch: requests.add,
+      );
+      final chef = Hob(
+        name: 'renamed-chef',
+        displayName: 'Kuchařka',
+        meta: const {'marketplaceHob': 'chef'},
+      );
+      final app = _VoiceProfileApp()..teamCatalog = catalog;
+      addTearDown(app.dispose);
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AppState>.value(
+          value: app,
+          child: MaterialApp(home: HobDetailScreen(hob: chef)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(requests.single, catalog.root.resolve('hobs/chef.json'));
+      final cover = tester.widget<MarketplaceCover>(
+        find.byType(MarketplaceCover),
+      );
+      expect(cover.uri, catalog.root.resolve('hobs/chef/cover.webp'));
+      expect(find.text('Kuchařka'), findsOneWidget);
+      expect(find.text('@renamed-chef'), findsOneWidget);
+    });
+
     testWidgets(
       'profile voice settings preview and save an optional language',
       (tester) async {
@@ -160,11 +195,6 @@ void main() {
         }
 
         await openVoiceSection();
-        final model = find.text(s.modelSection).first;
-        expect(
-          tester.getTopLeft(model).dy,
-          lessThan(tester.getTopLeft(heading).dy),
-        );
         final voiceTitle = tester.widget<Text>(heading);
         final theme = Theme.of(tester.element(heading));
         expect(voiceTitle.style?.color, theme.colorScheme.primary);
@@ -252,9 +282,15 @@ void main() {
       }
 
       final sun = optionFace('Obličej: sun');
-      await tester.tap(find.byTooltip('Obličej: sun'));
+      final sunOption = find.byTooltip('Obličej: sun');
+      await tester.ensureVisible(sunOption);
+      await tester.pumpAndSettle();
+      await tester.tap(sunOption);
       await tester.pump();
-      expect(headerFace(), sun);
+      final preview = find.byKey(
+        const ValueKey('hob-profile-appearance-preview'),
+      );
+      expect(tester.widget<HobAvatar>(preview).face, sun);
     });
 
     testWidgets('save wakes up on an edit, closing asks first', (tester) async {
@@ -263,16 +299,24 @@ void main() {
           tester.widget(find.widgetWithText(FilledButton, 'Uložit'));
       expect(save().onPressed, isNull);
 
-      await tester.tap(find.byTooltip('hexagon'));
+      final hexagon = find.byTooltip('hexagon');
+      await tester.ensureVisible(hexagon);
+      await tester.pumpAndSettle();
+      await tester.tap(hexagon);
       await tester.pump();
       expect(save().onPressed, isNotNull);
-      final preview = tester.widget<HobAvatar>(find.byType(HobAvatar).first);
-      expect(preview.face!.shape, 'hexagon');
+      final preview = find.byKey(
+        const ValueKey('hob-profile-appearance-preview'),
+      );
+      expect(tester.widget<HobAvatar>(preview).face!.shape, 'hexagon');
 
       // A generated face keeps its seed when the silhouette changes.
-      await tester.tap(find.byTooltip('Obličej: sun'));
+      final sun = find.byTooltip('Obličej: sun');
+      await tester.ensureVisible(sun);
+      await tester.pumpAndSettle();
+      await tester.tap(sun);
       await tester.pump();
-      final blob = tester.widget<HobAvatar>(find.byType(HobAvatar).first);
+      final blob = tester.widget<HobAvatar>(preview);
       expect((blob.face!.blobSeed, blob.face!.blobKind), ('dev-cto', 'sun'));
       expect(find.text('Barva'), findsNothing);
 

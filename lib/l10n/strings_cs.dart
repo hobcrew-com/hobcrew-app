@@ -1107,6 +1107,11 @@ class StringsCs extends Strings {
   @override
   String get jobDeleted => 'Úloha je smazaná';
   @override
+  String get jobCustomSchedule => 'Vlastní plán';
+  @override
+  String jobRelativeSchedule(String duration, bool repeats) =>
+      repeats ? 'Interval: $duration' : 'Jednou za $duration';
+  @override
   String get scheduleLabel => 'Plán';
   @override
   String get resultLabel => 'Výsledek';

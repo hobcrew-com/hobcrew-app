@@ -25,7 +25,11 @@ class VoiceCallPanel extends StatelessWidget {
   final Widget Function(double size) hobAvatar;
   final bool awaitingInput;
 
-  static final _theme = HobsTheme.darkTheme();
+  static final _theme = HobsTheme.darkTheme().copyWith(
+    textTheme: HobsTheme.darkTheme().textTheme.apply(
+      fontFamily: 'Instrument Sans',
+    ),
+  );
   static const _hangUpColor = Color(0xFFA63E34);
 
   @override
@@ -37,15 +41,6 @@ class VoiceCallPanel extends StatelessWidget {
   Widget _panel(BuildContext context) {
     final s = Strings.of(context);
     final cs = Theme.of(context).colorScheme;
-    final status = awaitingInput
-        ? s.voiceCallAwaitingInput
-        : switch (call.stage) {
-            VoiceCallStage.listening => s.voiceCallListening,
-            VoiceCallStage.waiting => s.voiceCallWaiting,
-            VoiceCallStage.speaking => s.voiceCallSpeaking,
-            VoiceCallStage.paused => s.voiceCallPaused,
-            VoiceCallStage.dialing || null => null,
-          };
     final muted = call.microphoneMuted;
 
     return Material(
@@ -64,8 +59,6 @@ class VoiceCallPanel extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (status != null)
-                    Semantics(container: true, liveRegion: true, label: status),
                   _speakerStage(context),
                   const SizedBox(height: 10),
                   Row(
@@ -75,12 +68,15 @@ class VoiceCallPanel extends StatelessWidget {
                           onPressed: call.stage == VoiceCallStage.dialing
                               ? null
                               : call.toggleMicrophone,
-                          icon: Icon(
-                            muted
-                                ? Icons.mic_off_outlined
-                                : Icons.mic_none_rounded,
-                            size: 20,
-                          ),
+                          icon: muted
+                              ? Tooltip(
+                                  message: s.voiceCallMicOff,
+                                  child: const Icon(
+                                    Icons.mic_off_outlined,
+                                    size: 20,
+                                  ),
+                                )
+                              : const Icon(Icons.mic_none_rounded, size: 20),
                           label: FittedBox(
                             fit: BoxFit.scaleDown,
                             child: Text(
@@ -91,6 +87,12 @@ class VoiceCallPanel extends StatelessWidget {
                             ),
                           ),
                           style: FilledButton.styleFrom(
+                            backgroundColor: muted
+                                ? cs.tertiaryContainer
+                                : null,
+                            foregroundColor: muted
+                                ? cs.onTertiaryContainer
+                                : null,
                             minimumSize: const Size(0, 48),
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
@@ -128,7 +130,9 @@ class VoiceCallPanel extends StatelessWidget {
   }
 
   Widget _speakerStage(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final s = Strings.of(context);
     final listening =
         call.stage == VoiceCallStage.listening &&
         !call.microphoneMuted &&
@@ -138,8 +142,43 @@ class VoiceCallPanel extends StatelessWidget {
     final speaking = call.stage == VoiceCallStage.speaking;
     final dialing = call.stage == VoiceCallStage.dialing;
     final waiting = call.stage == VoiceCallStage.waiting && !awaitingInput;
+    final micOff = call.microphoneMuted;
+    final (status, statusIcon, statusColor) = awaitingInput
+        ? (s.voiceCallAwaitingInput, Icons.task_alt, cs.tertiary)
+        : switch (call.stage) {
+            VoiceCallStage.dialing || null => (
+              s.voiceCallDialing,
+              Icons.call_outlined,
+              cs.onSurfaceVariant,
+            ),
+            VoiceCallStage.listening when micOff => (
+              s.voiceCallMicOff,
+              Icons.mic_off_outlined,
+              cs.onSurfaceVariant,
+            ),
+            VoiceCallStage.listening => (
+              s.voiceCallListening,
+              Icons.hearing,
+              cs.primary,
+            ),
+            VoiceCallStage.waiting => (
+              s.voiceCallWaiting,
+              Icons.more_horiz,
+              cs.onSurfaceVariant,
+            ),
+            VoiceCallStage.speaking => (
+              s.voiceCallSpeaking,
+              Icons.graphic_eq,
+              cs.tertiary,
+            ),
+            VoiceCallStage.paused => (
+              s.voiceCallPaused,
+              Icons.mic_off_outlined,
+              cs.onSurfaceVariant,
+            ),
+          };
     final showHob = !call.userSpeaking;
-    final name = showHob ? hobName : Strings.of(context).you;
+    final name = showHob ? hobName : s.you;
     final ring = showHob
         ? (speaking ? cs.tertiary : null)
         : (listening ? cs.primary : null);
@@ -220,27 +259,45 @@ class VoiceCallPanel extends StatelessWidget {
         const SizedBox(width: 12),
         Expanded(
           flex: 5,
-          child: SizedBox(
-            height: 32,
-            child: dialing
-                ? Align(
-                    alignment: AlignmentDirectional.centerStart,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(statusIcon, color: statusColor, size: 16),
+                  const SizedBox(width: 6),
+                  Expanded(
                     child: Semantics(
+                      container: true,
                       liveRegion: true,
+                      label: status,
+                      excludeSemantics: true,
                       child: Text(
-                        Strings.of(context).voiceCallDialing,
+                        status,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: cs.onSurfaceVariant),
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: statusColor,
+                        ),
                       ),
                     ),
-                  )
-                : _CallWave(
-                    key: const ValueKey('voice-call-wave'),
-                    level: speaking ? call.playbackLevel : call.microphoneLevel,
-                    listening: listening && call.userSpeaking,
-                    speaking: speaking,
                   ),
+                ],
+              ),
+              SizedBox(
+                height: 24,
+                child: dialing
+                    ? null
+                    : _CallWave(
+                        key: const ValueKey('voice-call-wave'),
+                        level: speaking
+                            ? call.playbackLevel
+                            : call.microphoneLevel,
+                        listening: listening && call.userSpeaking,
+                        speaking: speaking,
+                      ),
+              ),
+            ],
           ),
         ),
       ],

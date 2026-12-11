@@ -10,8 +10,10 @@ import '../state/app_state.dart';
 import '../state/hob_voice.dart';
 import '../state/mentions.dart';
 import 'chat_voice_controls.dart';
+import 'flow_layout.dart';
 import 'hob_avatar.dart';
 import 'hob_voice_settings.dart';
+import 'marketplace_display.dart';
 import 'model_picker.dart';
 import 'sheets.dart';
 import 'theme.dart';
@@ -58,6 +60,7 @@ class _HobDetailScreenState extends State<HobDetailScreen> {
   List<ModelProvider> _providers = const [];
 
   bool _saving = false;
+  Future<Uri?>? _cover;
   ({HobVoiceScope hob, HobVoiceSettings settings})? _voiceDraft;
 
   @override
@@ -67,6 +70,11 @@ class _HobDetailScreenState extends State<HobDetailScreen> {
       c.addListener(_changed);
     }
     _loadSetup();
+    final templateId = _hob.meta['marketplaceHob'];
+    if (templateId is String) {
+      final catalog = context.read<AppState>().teamCatalog;
+      _cover = catalog.fetchHob(templateId).then(catalog.hobCoverOf);
+    }
   }
 
   @override
@@ -259,7 +267,7 @@ class _HobDetailScreenState extends State<HobDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final theme = flowTheme(context);
     final s = Strings.of(context);
     HobFace face(String? shape, {bool pickerOption = false}) =>
         HobAvatar.resolve(
@@ -284,225 +292,281 @@ class _HobDetailScreenState extends State<HobDetailScreen> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && !_saving) _askDiscard();
       },
-      child: Scaffold(
-        appBar: AppBar(
-          leading: inSheet(context) ? const CloseButton() : null,
-          title: Text(s.hobProfile),
-          actions: [
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: FilledButton(
-                onPressed: _dirty && !_saving ? _save : null,
-                child: _saving
-                    ? const SizedBox.square(
-                        dimension: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : Text(s.save),
+      child: Theme(
+        data: theme,
+        child: Scaffold(
+          appBar: flowAppBar(
+            context,
+            s.hobProfile,
+            leading: inSheet(context) ? const CloseButton() : null,
+          ),
+          bottomNavigationBar: FlowFooter(
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
               ),
+              onPressed: _dirty && !_saving ? _save : null,
+              child: _saving
+                  ? const SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(s.save),
             ),
-          ],
-        ),
-        body: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-              children: [
-                Center(
-                  child: HobAvatar(hob: _hob, size: 88, face: face(_shape)),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  title.isEmpty ? _hob.name : title,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.titleLarge,
-                ),
-                Text(
-                  '@$tag',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                _Section(
-                  title: s.appearance,
-                  children: [
-                    _FieldLabel(s.blobFaceLabel),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
+          ),
+          body: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+                children: [
+                  FlowCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        for (final kind in [null, ...HobAvatar.blobKinds.keys])
-                          _ShapeTile(
-                            label: kind == null
-                                ? s.blobFaceLabel
-                                : '${s.blobFaceLabel}: $kind',
-                            selected:
-                                HobAvatar.isBlob(_shape) &&
-                                HobAvatar.blobKindOf(_shape) == kind,
-                            onTap: () => setState(
-                              () => _shape = HobAvatar.blobShape(
-                                HobAvatar.blobSeedOf(_shape),
-                                kind,
+                        if (_cover != null)
+                          FutureBuilder<Uri?>(
+                            future: _cover,
+                            builder: (context, snapshot) {
+                              final cover = snapshot.data;
+                              if (cover == null) return const SizedBox.shrink();
+                              return MarketplaceCover(
+                                uri: cover,
+                                placeholder: ColoredBox(
+                                  color: theme.colorScheme.primaryContainer,
+                                  child: Center(
+                                    child: HobAvatar(
+                                      hob: _hob,
+                                      size: 72,
+                                      face: face(_shape),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            children: [
+                              HobAvatar(
+                                hob: _hob,
+                                size: 68,
+                                face: face(_shape),
                               ),
-                            ),
-                            child: HobAvatar(
-                              hob: _hob,
-                              size: 34,
-                              face: face(
-                                HobAvatar.blobShape(
+                              const SizedBox(height: 8),
+                              Semantics(
+                                header: true,
+                                child: Text(
+                                  title.isEmpty ? _hob.displayName : title,
+                                  textAlign: TextAlign.center,
+                                  style: flowHeadingStyle(theme, page: true),
+                                ),
+                              ),
+                              Text(
+                                '@$tag',
+                                textAlign: TextAlign.center,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  _Section(
+                    title: s.profileSection,
+                    children: [
+                      TextField(
+                        controller: _title,
+                        textCapitalization: TextCapitalization.sentences,
+                        textInputAction: TextInputAction.next,
+                        decoration: InputDecoration(
+                          labelText: s.hobTitleLabel,
+                          hintText: _hob.name,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _description,
+                        minLines: 3,
+                        maxLines: 8,
+                        textCapitalization: TextCapitalization.sentences,
+                        decoration: InputDecoration(
+                          labelText: s.hobDescriptionLabel,
+                          hintText: s.hobDescriptionHint,
+                          alignLabelWithHint: true,
+                        ),
+                      ),
+                    ],
+                  ),
+                  _Section(
+                    title: s.appearance,
+                    children: [
+                      Center(
+                        child: HobAvatar(
+                          key: const ValueKey('hob-profile-appearance-preview'),
+                          hob: _hob,
+                          size: 52,
+                          face: face(_shape),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      _FieldLabel(s.blobFaceLabel),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final kind in [
+                            null,
+                            ...HobAvatar.blobKinds.keys,
+                          ])
+                            _ShapeTile(
+                              label: kind == null
+                                  ? s.blobFaceLabel
+                                  : '${s.blobFaceLabel}: $kind',
+                              selected:
+                                  HobAvatar.isBlob(_shape) &&
+                                  HobAvatar.blobKindOf(_shape) == kind,
+                              onTap: () => setState(
+                                () => _shape = HobAvatar.blobShape(
                                   HobAvatar.blobSeedOf(_shape),
                                   kind,
                                 ),
-                                pickerOption: true,
                               ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    if (HobAvatar.isBlob(_shape))
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton.icon(
-                          onPressed: _randomizeFace,
-                          icon: const Icon(Icons.refresh, size: 18),
-                          label: Text(s.randomizeFace),
-                        ),
-                      ),
-                    const SizedBox(height: 16),
-                    _FieldLabel(s.shapeLabel),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        _ShapeTile(
-                          label: s.byName,
-                          selected: _shape == null,
-                          onTap: () => setState(() => _shape = null),
-                          child: Text(
-                            s.autoLabel,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                        for (final shape in HobAvatar.pickableShapes)
-                          _ShapeTile(
-                            label: shape,
-                            selected: HobAvatar.pickedShape(_shape) == shape,
-                            onTap: () => setState(() => _shape = shape),
-                            child: HobAvatar(
-                              hob: _hob,
-                              size: 30,
-                              face: face(shape, pickerOption: true),
-                            ),
-                          ),
-                      ],
-                    ),
-                    // A blobatar brings its own colors.
-                    if (!HobAvatar.isBlob(_shape)) ...[
-                      const SizedBox(height: 16),
-                      _FieldLabel(s.colorLabel),
-                      Wrap(
-                        spacing: 10,
-                        runSpacing: 10,
-                        children: [
-                          _Swatch(
-                            label: s.byName,
-                            color: null,
-                            selected: HobAvatar.parseColor(_color) == null,
-                            onTap: () => setState(() => _color = null),
-                          ),
-                          for (final c in _swatches())
-                            _Swatch(
-                              label: c,
-                              color: HobAvatar.parseColor(c),
-                              selected:
-                                  HobAvatar.parseColor(_color) ==
-                                  HobAvatar.parseColor(c),
-                              onTap: () => setState(() => _color = c),
+                              child: HobAvatar(
+                                hob: _hob,
+                                size: 34,
+                                face: face(
+                                  HobAvatar.blobShape(
+                                    HobAvatar.blobSeedOf(_shape),
+                                    kind,
+                                  ),
+                                  pickerOption: true,
+                                ),
+                              ),
                             ),
                         ],
                       ),
-                    ],
-                  ],
-                ),
-                _Section(
-                  title: s.profileSection,
-                  children: [
-                    TextField(
-                      controller: _title,
-                      textCapitalization: TextCapitalization.sentences,
-                      textInputAction: TextInputAction.next,
-                      decoration: InputDecoration(
-                        labelText: s.hobTitleLabel,
-                        hintText: _hob.name,
+                      if (HobAvatar.isBlob(_shape))
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: _randomizeFace,
+                            icon: const Icon(Icons.refresh, size: 18),
+                            label: Text(s.randomizeFace),
+                          ),
+                        ),
+                      const SizedBox(height: 16),
+                      _FieldLabel(s.shapeLabel),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          _ShapeTile(
+                            label: s.byName,
+                            selected: _shape == null,
+                            onTap: () => setState(() => _shape = null),
+                            child: Text(
+                              s.autoLabel,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                          for (final shape in HobAvatar.pickableShapes)
+                            _ShapeTile(
+                              label: shape,
+                              selected: HobAvatar.pickedShape(_shape) == shape,
+                              onTap: () => setState(() => _shape = shape),
+                              child: HobAvatar(
+                                hob: _hob,
+                                size: 30,
+                                face: face(shape, pickerOption: true),
+                              ),
+                            ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _description,
-                      minLines: 3,
-                      maxLines: 8,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: InputDecoration(
-                        labelText: s.hobDescriptionLabel,
-                        hintText: s.hobDescriptionHint,
-                        alignLabelWithHint: true,
-                      ),
-                    ),
-                  ],
-                ),
-                if (_setupFailed)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 24),
-                    child: Text(
-                      s.setupLoadFailed,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  )
-                else if (_saved == null)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 32),
-                    child: Center(child: CircularProgressIndicator()),
-                  )
-                else
-                  _Section(title: s.modelSection, children: _modelFields(s)),
-                if (voiceCallsSupported && voiceScope != null)
-                  _Section(
-                    title: s.hobSpeechSettings,
-                    children: [
-                      HobVoiceSettingsFields(
-                        key: ValueKey(voiceScope),
-                        hob: voiceScope,
-                        draft: voiceDraft?.hob == voiceScope
-                            ? voiceDraft?.settings
-                            : null,
-                        enabled: !_saving,
-                        onChanged: (settings) => setState(() {
-                          _voiceDraft = settings == null
-                              ? null
-                              : (hob: voiceScope, settings: settings);
-                        }),
-                      ),
-                    ],
-                  ),
-                if (_saved != null)
-                  _Section(
-                    title: s.soulSection,
-                    trailing: TextButton.icon(
-                      onPressed: _editSoul,
-                      icon: const Icon(Icons.open_in_full, size: 18),
-                      label: Text(s.editSoul),
-                    ),
-                    children: [
-                      _SoulPreview(text: _soul.text, onTap: _editSoul),
+                      // A blobatar brings its own colors.
+                      if (!HobAvatar.isBlob(_shape)) ...[
+                        const SizedBox(height: 16),
+                        _FieldLabel(s.colorLabel),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          children: [
+                            _Swatch(
+                              label: s.byName,
+                              color: null,
+                              selected: HobAvatar.parseColor(_color) == null,
+                              onTap: () => setState(() => _color = null),
+                            ),
+                            for (final c in _swatches())
+                              _Swatch(
+                                label: c,
+                                color: HobAvatar.parseColor(c),
+                                selected:
+                                    HobAvatar.parseColor(_color) ==
+                                    HobAvatar.parseColor(c),
+                                onTap: () => setState(() => _color = c),
+                              ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
-              ],
+                  if (_setupFailed)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 24),
+                      child: Text(
+                        s.setupLoadFailed,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    )
+                  else if (_saved == null)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 32),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else
+                    _Section(title: s.modelSection, children: _modelFields(s)),
+                  if (voiceCallsSupported && voiceScope != null)
+                    _Section(
+                      title: s.hobSpeechSettings,
+                      children: [
+                        HobVoiceSettingsFields(
+                          key: ValueKey(voiceScope),
+                          hob: voiceScope,
+                          draft: voiceDraft?.hob == voiceScope
+                              ? voiceDraft?.settings
+                              : null,
+                          enabled: !_saving,
+                          onChanged: (settings) => setState(() {
+                            _voiceDraft = settings == null
+                                ? null
+                                : (hob: voiceScope, settings: settings);
+                          }),
+                        ),
+                      ],
+                    ),
+                  if (_saved != null)
+                    _Section(
+                      title: s.soulSection,
+                      trailing: TextButton.icon(
+                        onPressed: _editSoul,
+                        icon: const Icon(Icons.open_in_full, size: 18),
+                        label: Text(s.editSoul),
+                      ),
+                      children: [
+                        _SoulPreview(text: _soul.text, onTap: _editSoul),
+                      ],
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -664,11 +728,12 @@ class _Section extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(
-                  child: Text(
-                    title,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: theme.colorScheme.primary,
-                      fontWeight: FontWeight.w600,
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      title,
+                      style: flowHeadingStyle(theme)
+                          ?.copyWith(color: theme.colorScheme.primary),
                     ),
                   ),
                 ),
@@ -676,12 +741,8 @@ class _Section extends StatelessWidget {
               ],
             ),
           ),
-          Container(
+          FlowCard(
             padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(16),
-            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: children,

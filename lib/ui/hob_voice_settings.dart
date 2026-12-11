@@ -132,6 +132,7 @@ class _HobVoiceSettingsFieldsState extends State<HobVoiceSettingsFields>
       children: [
         _picker(
           label: s.hobSpeechLanguage,
+          icon: Icons.language_outlined,
           value: locale ?? '',
           entries: {
             '': s.hobSpeechAppLanguage,
@@ -145,6 +146,7 @@ class _HobVoiceSettingsFieldsState extends State<HobVoiceSettingsFields>
         const SizedBox(height: 12),
         _picker(
           label: s.hobSpeechVoice,
+          icon: Icons.record_voice_over_outlined,
           value: selectedVoice ?? '',
           entries: {
             '': s.hobSpeechDefaultVoice,
@@ -169,18 +171,18 @@ class _HobVoiceSettingsFieldsState extends State<HobVoiceSettingsFields>
         else if (selection.voiceId != null && selectedVoice == null)
           _feedback(s.hobSpeechMissingVoice),
         const SizedBox(height: 12),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: TextButton.icon(
-            onPressed:
-                !widget.enabled ||
-                    voice.activity(this) == VoiceActivity.stopping ||
-                    (voice.busy && !active)
-                ? null
-                : () => _preview(s.code, selection),
-            icon: Icon(active ? Icons.stop_rounded : Icons.play_arrow_rounded),
-            label: Text(active ? s.voiceStopReading : s.hobSpeechPreview),
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size.fromHeight(48),
           ),
+          onPressed:
+              !widget.enabled ||
+                  voice.activity(this) == VoiceActivity.stopping ||
+                  (voice.busy && !active)
+              ? null
+              : () => _preview(s.code, selection),
+          icon: Icon(active ? Icons.stop_rounded : Icons.play_arrow_rounded),
+          label: Text(active ? s.voiceStopReading : s.hobSpeechPreview),
         ),
         if (_previewFailed) _feedback(s.voiceReadingUnavailable),
       ],
@@ -201,13 +203,14 @@ class _HobVoiceSettingsFieldsState extends State<HobVoiceSettingsFields>
 
   Widget _picker({
     required String label,
+    required IconData icon,
     required String value,
     required Map<String, String> entries,
     required ValueChanged<String> onChanged,
   }) => Semantics(
     label: label,
     child: InputDecorator(
-      decoration: InputDecoration(labelText: label),
+      decoration: InputDecoration(labelText: label, prefixIcon: Icon(icon)),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
           value: value,
