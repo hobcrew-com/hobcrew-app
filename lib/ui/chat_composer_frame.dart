@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/strings.dart';
 import 'chat_detail_style.dart';
 
 class ChatColumn extends StatelessWidget {
@@ -86,3 +87,40 @@ InputDecoration chatMessageDecoration(ThemeData theme, String hint) =>
       isDense: true,
       contentPadding: const EdgeInsets.symmetric(vertical: 12),
     );
+
+/// Keep space for typing next to attachments, voice and queue options.
+class QueueSendButton extends StatelessWidget {
+  const QueueSendButton({
+    super.key,
+    required this.onPressed,
+    this.split = false,
+  });
+
+  final VoidCallback? onPressed;
+  final bool split;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    final cs = Theme.of(context).colorScheme;
+    if (MediaQuery.sizeOf(context).width < 380 ||
+        MediaQuery.textScalerOf(context).scale(14) > 18) {
+      return IconButton.filled(
+        tooltip: s.queueSendFull,
+        onPressed: onPressed,
+        icon: const Icon(Icons.playlist_add_rounded),
+      );
+    }
+    if (!split) {
+      return FilledButton(onPressed: onPressed, child: Text(s.queueSend));
+    }
+    return TextButton(
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        foregroundColor: cs.onPrimary,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+      ),
+      child: Text(s.queueSend),
+    );
+  }
+}

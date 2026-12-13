@@ -24,34 +24,29 @@ class AttentionScreen extends StatelessWidget {
     final app = context.watch<AppState>();
     final s = Strings.of(context);
     final connected = app.connection == ConnectionStatus.connected;
-    final pending = <Widget>[];
+    final pending = [
+      for (final request in app.attentionRequests)
+        if (request.hob case final hob?)
+          _hobTile(
+            hob,
+            request.detail,
+            request.isQuestion ? s.attentionQuestion : s.attentionApproval,
+          )
+        else
+          _roomTile(
+            request.room!,
+            s.attentionApproval,
+            detail: request.detail.trim(),
+          ),
+    ];
     final replies = <Widget>[];
     if (app.phase == AuthPhase.signedIn && !app.locked) {
       for (final hob in app.hobs) {
-        final attention = app.attentionFor(hob);
-        final approval = attention.approval;
-        if (approval != null) {
-          pending.add(_hobTile(hob, approval.description, s.attentionApproval));
-        }
-        for (final question in attention.questions) {
-          pending.add(_hobTile(hob, question.question, s.attentionQuestion));
-        }
         if ((app.unreadMessageCount(hob) ?? 0) > 0) {
           replies.add(_hobTile(hob, '', s.attentionReplies));
         }
       }
       for (final room in app.groups) {
-        for (final action in app.attentionForGroup(room)) {
-          pending.add(
-            _roomTile(
-              room,
-              action.kind == 'approval'
-                  ? s.attentionApproval
-                  : s.attentionPending,
-              detail: action.description.trim(),
-            ),
-          );
-        }
         if ((app.groupUnreadMessageCount(room) ?? 0) > 0) {
           replies.add(_roomTile(room, s.attentionReplies));
         }

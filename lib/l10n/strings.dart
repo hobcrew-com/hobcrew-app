@@ -628,13 +628,6 @@ abstract class Strings {
   /// Body of the notification for a clarify question.
   String notifyClarify(String question);
 
-  /// Body when the finished reply has no text to preview.
-  String get attentionMoveHint;
-  String get attentionMoveKeyboardHint;
-  String get attentionMoveUp;
-  String get attentionMoveDown;
-  String get attentionMoveLeft;
-  String get attentionMoveRight;
   String get attentionTitle;
   String get attentionPending;
   String get attentionReplies;

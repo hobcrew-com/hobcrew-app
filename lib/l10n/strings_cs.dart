@@ -1257,24 +1257,6 @@ class StringsCs extends Strings {
   @override
   String notifyClarify(String question) => 'Ptá se: $question';
   @override
-  String get attentionMoveHint => 'Podrž a přetáhni.';
-
-  @override
-  String get attentionMoveKeyboardHint => 'Podrž a přetáhni nebo použij šipky.';
-
-  @override
-  String get attentionMoveUp => 'Posunout nahoru';
-
-  @override
-  String get attentionMoveDown => 'Posunout dolů';
-
-  @override
-  String get attentionMoveLeft => 'Posunout doleva';
-
-  @override
-  String get attentionMoveRight => 'Posunout doprava';
-
-  @override
   String get attentionTitle => 'Čeká na vás';
 
   @override

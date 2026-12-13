@@ -15,7 +15,8 @@ import 'package:hobs/state/app_state.dart';
 import 'package:hobs/state/chat_controller.dart';
 import 'package:hobs/state/notifications.dart';
 import 'package:hobs/ui/attention_screen.dart';
-import 'package:hobs/ui/floating_attention.dart';
+import 'package:hobs/ui/chat_screen.dart';
+import 'package:hobs/ui/group_chat_screen.dart';
 import 'package:hobs/ui/hobs_screen.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -688,8 +689,87 @@ void main() {
     app.dispose();
   });
 
+  test('pending requests belong to the unlocked signed-in session', () async {
+    server
+      ..canonical = true
+      ..pendingPrompts = [
+        {'prompt_id': 'q', 'kind': 'clarify', 'question': 'Kdy?'},
+        {
+          'prompt_id': 'a',
+          'kind': 'approval',
+          'command': 'ls',
+          'choices': ['once', 'deny'],
+        },
+      ];
+    final app = await signedIn();
+    addTearDown(app.dispose);
+    await waitFor(() => app.attentionCount == 2);
+    expect(app.attentionRequests.map((item) => item.isQuestion), [false, true]);
+    app.locked = true;
+    expect(app.attentionRequests, isEmpty);
+    app.locked = false;
+    app.phase = AuthPhase.signedOut;
+    expect(app.attentionRequests, isEmpty);
+  });
+
+  const attentionKey = ValueKey('dashboard-attention');
+
+  Future<AppState> pumpAttention(
+    WidgetTester tester, {
+    required int count,
+    double width = 320,
+  }) async {
+    final app = (await tester.runAsync(() async {
+      final app = await signedIn(
+        prefs: {'welcomeSeen': true, 'language': 'cs'},
+      );
+      await waitFor(() => app.attentionCount == count);
+      return app;
+    }))!;
+    tester.view.physicalSize = Size(width, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: app,
+        child: const MaterialApp(home: HobsScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    return app;
+  }
+
+  Future<void> closeDashboard(WidgetTester tester, AppState app) async {
+    await tester.pumpWidget(const SizedBox());
+    app.dispose();
+    // Drain timeouts for the refresh started on leaving a chat.
+    await tester.pump(const Duration(minutes: 2));
+  }
+
+  Future<void> openHobRequest(
+    WidgetTester tester,
+    Finder target,
+    AppState app,
+  ) async {
+    await tester.tap(target);
+    await tester.pump();
+    expect(app.openHob, 'cto');
+    // Let the real test socket return session.resume before advancing
+    // animated loading frames on the widget test clock.
+    final chat = app.chatFor(app.hobNamed('cto')!);
+    for (var i = 0; i < 50 && chat.loadingHistory; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(chat.loadingHistory, isFalse);
+    expect(chat.error, isNull);
+    await tester.pumpAndSettle();
+  }
+
   testWidgets(
-    'the floating bell opens the overview and disappears once settled',
+    'a single question opens the chat even during a search and clears on resolution',
     (tester) async {
       server
         ..canonical = true
@@ -701,39 +781,103 @@ void main() {
             'choices': ['Středa', 'Čtvrtek'],
           },
         ];
-      final app = (await tester.runAsync(() async {
-        final app = await signedIn(prefs: {'welcomeSeen': true});
-        await waitFor(() => app.attentionCount == 1);
-        return app;
-      }))!;
-      addTearDown(app.dispose);
-      tester.view.physicalSize = const Size(320, 740);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(
-        ChangeNotifierProvider.value(
-          value: app,
-          child: const MaterialApp(home: HobsScreen()),
-        ),
-      );
-      await tester.pumpAndSettle();
+      final app = await pumpAttention(tester, count: 1);
       tester.platformDispatcher.textScaleFactorTestValue = 2;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await tester.pumpAndSettle();
-      final bell = find.descendant(
-        of: find.byType(FloatingAttention),
-        matching: find.byType(FloatingActionButton),
-      );
-      expect(bell, findsOneWidget);
-      final label = '${Strings.of(tester.element(bell)).attentionTitle} (1)';
-      expect(find.bySemanticsLabel(label), findsOneWidget);
+      final question = find.text('Který termín?');
+      expect(question, findsOneWidget);
       expect(
-        find.descendant(of: bell, matching: find.text('1')),
+        tester.widget<Text>(question).style?.color,
+        Theme.of(tester.element(question)).colorScheme.secondary,
+      );
+      expect(find.byIcon(Icons.reply), findsOneWidget);
+      expect(find.byType(FloatingActionButton), findsNothing);
+      await tester.enterText(find.byType(TextField), 'unmatched');
+      await tester.pumpAndSettle();
+      final bell = find.byKey(attentionKey);
+      expect(find.byTooltip('Čeká na vás (1)'), findsOneWidget);
+      expect(tester.getSize(bell).height, greaterThanOrEqualTo(48));
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getBottomLeft(bell).dy,
+        lessThan(tester.getTopLeft(find.byType(TextField)).dy),
+      );
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+      await tester.pumpAndSettle();
+      await openHobRequest(tester, bell, app);
+      expect(find.byType(AttentionScreen), findsNothing);
+      expect(app.openHob, 'cto');
+      expect(find.byType(ChatScreen), findsOneWidget);
+      expect(find.text('Který termín?'), findsOneWidget);
+      expect(app.chatFor(app.hobNamed('cto')!).error, isNull);
+      expect(tester.takeException(), isNull);
+      await tester.runAsync(() async {
+        server.pendingPrompts = [];
+        await app.chatFor(app.hobNamed('cto')!).reload();
+        await waitFor(() => app.attentionCount == 0);
+      });
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(bell, findsNothing);
+      expect(app.query, 'unmatched');
+      expect(app.openHob, isNull);
+      expect(find.byType(HobsScreen), findsOneWidget);
+      await closeDashboard(tester, app);
+    },
+  );
+
+  testWidgets('one approval opens the desktop pane without approving', (
+    tester,
+  ) async {
+    server
+      ..canonical = true
+      ..pendingPrompts = [
+        {
+          'prompt_id': 'a',
+          'kind': 'approval',
+          'command': 'ls',
+          'choices': ['once', 'deny'],
+        },
+      ];
+    final app = await pumpAttention(tester, count: 1, width: 1100);
+    expect(find.byTooltip('Čeká na vás (1)'), findsOneWidget);
+    await openHobRequest(tester, find.byKey(attentionKey), app);
+    expect(tester.widget<ChatScreen>(find.byType(ChatScreen)).embedded, isTrue);
+    expect(app.openHob, 'cto');
+    expect(
+      server.calls.where((c) => c['method'] == 'approval.respond'),
+      isEmpty,
+    );
+    await closeDashboard(tester, app);
+  });
+
+  testWidgets(
+    'several requests in one chat open the overview and clear once settled',
+    (tester) async {
+      server
+        ..canonical = true
+        ..pendingPrompts = [
+          {
+            'prompt_id': 'question',
+            'kind': 'clarify',
+            'question': 'Který termín?',
+            'choices': ['Středa', 'Čtvrtek'],
+          },
+          {
+            'prompt_id': 'second',
+            'kind': 'clarify',
+            'question': 'Které místo?',
+          },
+        ];
+      final app = await pumpAttention(tester, count: 2);
+      final bell = find.byKey(attentionKey);
+      expect(find.byTooltip('Čeká na vás (2)'), findsOneWidget);
+      expect(
+        find.descendant(of: bell, matching: find.text('2')),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);
-      tester.platformDispatcher.clearTextScaleFactorTestValue();
-      await tester.pumpAndSettle();
       await tester.tap(bell);
       await tester.pumpAndSettle();
       final overview = find.byType(AttentionScreen);
@@ -758,8 +902,7 @@ void main() {
         matching: find.text('Který termín?'),
       );
       expect(question, findsOneWidget);
-      await tester.runAsync(() => tester.tap(question));
-      await tester.pumpAndSettle();
+      await openHobRequest(tester, question, app);
       expect(app.openHob, 'cto');
       expect(tester.takeException(), isNull);
       await tester.runAsync(() async {
@@ -774,7 +917,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(HobsScreen), findsOneWidget);
       expect(bell, findsNothing);
-      await tester.pumpWidget(const SizedBox());
+      await closeDashboard(tester, app);
     },
   );
 
@@ -889,6 +1032,34 @@ void main() {
       await waitFor(() => again.groups.isNotEmpty);
       expect(again.isGroupUnread(again.groupById('r1')!), isFalse);
       again.dispose();
+    });
+
+    testWidgets('one group approval opens its room without resolving it', (
+      tester,
+    ) async {
+      addRoom('r1');
+      server.groupPendingActions = [
+        {
+          'kind': 'approval',
+          'member_id': 'cto',
+          'task_id': 't1',
+          'execution_generation': 1,
+          'request_id': 'q1',
+          'approval': {
+            'command': 'ls',
+            'choices': ['once', 'deny'],
+          },
+        },
+      ];
+      final app = await pumpAttention(tester, count: 1, width: 390);
+      expect(find.text('Čeká na schválení'), findsOneWidget);
+      await tester.runAsync(() => tester.tap(find.byKey(attentionKey)));
+      await tester.pumpAndSettle();
+      expect(app.openGroup, 'r1');
+      expect(find.byType(GroupChatScreen), findsOneWidget);
+      expect(find.byType(AttentionScreen), findsNothing);
+      expect(app.attentionCount, 1);
+      await closeDashboard(tester, app);
     });
 
     test('a pending approval in a group notifies once', () async {

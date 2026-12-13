@@ -39,6 +39,24 @@ typedef _UnreadVersion = ({
   int seen,
 });
 
+/// One decision, not one conversation. Several questions from the same
+/// Hob must still take the user to the overview.
+class AttentionRequest {
+  AttentionRequest.forHob(Hob source, this.detail, {this.isQuestion = false})
+    : hob = source,
+      room = null;
+
+  AttentionRequest.forGroup(GroupRoom source, this.detail)
+    : hob = null,
+      room = source,
+      isQuestion = false;
+
+  final Hob? hob;
+  final GroupRoom? room;
+  final String detail;
+  final bool isQuestion;
+}
+
 /// One collapsible folder of the hob list.
 class HobSection {
   HobSection({required this.key, required this.title, required this.hobs});
@@ -1032,14 +1050,31 @@ class AppState extends ChangeNotifier {
         : const [];
   }
 
-  int get attentionCount =>
-      hobs.fold(0, (count, hob) {
-        final attention = attentionFor(hob);
-        return count +
-            (attention.approval == null ? 0 : 1) +
-            attention.questions.length;
-      }) +
-      groups.fold(0, (count, room) => count + attentionForGroup(room).length);
+  /// Use the same live decisions for the bell, conversation and overview.
+  Iterable<AttentionRequest> requestsFor(Hob hob) sync* {
+    if (phase != AuthPhase.signedIn) return;
+    final current = attentionFor(hob);
+    if (current.approval case final approval?) {
+      yield AttentionRequest.forHob(hob, approval.description);
+    }
+    for (final question in current.questions) {
+      yield AttentionRequest.forHob(hob, question.question, isQuestion: true);
+    }
+  }
+
+  Iterable<AttentionRequest> requestsForGroup(GroupRoom room) sync* {
+    if (phase != AuthPhase.signedIn) return;
+    for (final approval in attentionForGroup(room)) {
+      yield AttentionRequest.forGroup(room, approval.description);
+    }
+  }
+
+  List<AttentionRequest> get attentionRequests => [
+    for (final hob in hobs) ...requestsFor(hob),
+    for (final room in groups) ...requestsForGroup(room),
+  ];
+
+  int get attentionCount => attentionRequests.length;
 
   Future<void> _refreshUnreadCounts() async {
     final http = _http;

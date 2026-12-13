@@ -1223,25 +1223,6 @@ class StringsEn extends Strings {
   @override
   String notifyClarify(String question) => 'Asks: $question';
   @override
-  String get attentionMoveHint => 'Press and hold to drag.';
-
-  @override
-  String get attentionMoveKeyboardHint =>
-      'Press and hold to drag, or use the arrow keys.';
-
-  @override
-  String get attentionMoveUp => 'Move up';
-
-  @override
-  String get attentionMoveDown => 'Move down';
-
-  @override
-  String get attentionMoveLeft => 'Move left';
-
-  @override
-  String get attentionMoveRight => 'Move right';
-
-  @override
   String get attentionTitle => 'Needs you';
 
   @override

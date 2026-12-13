@@ -1932,7 +1932,7 @@ class _BusySendButton extends StatelessWidget {
     final s = Strings.of(context);
     final cs = Theme.of(context).colorScheme;
     if (!showOptions || onSend == null) {
-      return FilledButton(onPressed: onSend, child: Text(s.queueSend));
+      return QueueSendButton(onPressed: onSend);
     }
     return Material(
       color: cs.primary,
@@ -1941,14 +1941,7 @@ class _BusySendButton extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          TextButton(
-            onPressed: onSend,
-            style: TextButton.styleFrom(
-              foregroundColor: cs.onPrimary,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-            ),
-            child: Text(s.queueSend),
-          ),
+          QueueSendButton(onPressed: onSend, split: true),
           SizedBox(
             height: 20,
             width: 1,

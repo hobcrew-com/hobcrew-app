@@ -17,7 +17,6 @@ import '../state/credentials_store.dart';
 import '../state/share_inbox.dart';
 import 'accounts_ui.dart';
 import 'attention_screen.dart';
-import 'floating_attention.dart';
 import 'hob_avatar.dart';
 import 'chat_screen.dart';
 import 'format.dart';
@@ -322,7 +321,13 @@ class _HobsScreenState extends State<HobsScreen> {
         final group = _selectedGroup == null
             ? null
             : app.groupById(_selectedGroup!);
+        final pane = _paneWidth.clamp(
+          _paneMin,
+          (c.maxWidth - 360).clamp(_paneMin, _paneMax),
+        );
         final list = _HobList(
+          width: wide ? pane : c.maxWidth,
+          onAttention: () => _openAttention(app),
           key: _rosterKey,
           searchFocus: _searchFocus,
           onDiscover: () => _selectTab(_HomeTab.discover),
@@ -353,10 +358,6 @@ class _HobsScreenState extends State<HobsScreen> {
           child: Focus(autofocus: true, child: child),
         );
         if (!wide) return keys(_home(context, app, list));
-        final pane = _paneWidth.clamp(
-          _paneMin,
-          (c.maxWidth - 360).clamp(_paneMin, _paneMax),
-        );
         return keys(
           _home(
             context,
@@ -389,20 +390,26 @@ class _HobsScreenState extends State<HobsScreen> {
                 ),
               ],
             ),
-            rosterWidth: pane,
           ),
         );
       },
     );
   }
 
-  Widget _home(
-    BuildContext context,
-    AppState app,
-    Widget roster, {
-    double? rosterWidth,
-  }) {
-    void openAttention() => Navigator.of(context).push(
+  void _openAttention(AppState app) {
+    // Re-read on tap: a request can be settled from a different device.
+    final requests = app.attentionRequests;
+    if (requests.isEmpty) return;
+    if (requests.length == 1) {
+      final request = requests.single;
+      if (request.hob case final hob?) {
+        _open(hob, _wide);
+      } else {
+        _openGroup(request.room!, _wide);
+      }
+      return;
+    }
+    Navigator.of(context).push(
       MaterialPageRoute(
         builder: (context) => AttentionScreen(
           onOpenHob: (hob) {
@@ -420,7 +427,9 @@ class _HobsScreenState extends State<HobsScreen> {
         ),
       ),
     );
+  }
 
+  Widget _home(BuildContext context, AppState app, Widget roster) {
     Widget destination(_HomeTab tab, Widget child) => TickerMode(
       enabled: _tab == tab,
       child: ExcludeFocus(
@@ -444,18 +453,7 @@ class _HobsScreenState extends State<HobsScreen> {
           index: _tab.index,
           sizing: StackFit.expand,
           children: [
-            destination(
-              _HomeTab.hobs,
-              FloatingAttention(
-                count: app.attentionCount,
-                onOpen: openAttention,
-                topInset:
-                    MediaQuery.paddingOf(context).top +
-                    _HobListState._toolbarHeight(context),
-                rosterWidth: rosterWidth,
-                child: roster,
-              ),
-            ),
+            destination(_HomeTab.hobs, roster),
             destination(
               _HomeTab.discover,
               _visitedDiscover
@@ -663,6 +661,8 @@ class _HobList extends StatefulWidget {
     super.key,
     required this.onOpen,
     required this.onOpenGroup,
+    required this.width,
+    required this.onAttention,
     required this.onDiscover,
     required this.onNewHob,
     this.onDeleted,
@@ -684,6 +684,8 @@ class _HobList extends StatefulWidget {
   /// After [hob] was deleted on the server.
   final void Function(Hob hob)? onDeleted;
   final void Function(GroupRoom room) onOpenGroup;
+  final double width;
+  final VoidCallback onAttention;
   final VoidCallback onDiscover;
   final VoidCallback onNewHob;
   final String? selected;
@@ -721,14 +723,48 @@ class _HobListState extends State<_HobList> {
     final s = Strings.of(context);
     final sections = app.sections;
     final shortcuts = app.query.trim().isEmpty ? app.hobShortcuts : <Hob>[];
+    final count = app.attentionCount;
+    final scaler = MediaQuery.textScalerOf(context);
+    final inline = widget.width >= 40 + 4 * (68 + scaler.scale(104));
     final shortcutsHeight = shortcuts.isEmpty
         ? 0.0
-        : textBarHeight(context, text: 16, rest: 90);
+        : inline
+        ? 54.0
+        : textBarHeight(context, text: 16, rest: 56);
     final cs = theme.colorScheme;
     final fieldBorder = OutlineInputBorder(
       borderRadius: BorderRadius.circular(28),
-      borderSide: BorderSide(color: cs.outline),
+      borderSide: BorderSide(color: cs.outlineVariant),
     );
+    final actions = [
+      if (count > 0)
+        _DashboardAction(
+          key: const ValueKey('dashboard-attention'),
+          tooltip: '${s.attentionTitle} ($count)',
+          onPressed: widget.onAttention,
+          icon: Icons.notifications_none_outlined,
+          count: count,
+        ),
+      if (app.hasUnread)
+        _DashboardAction(
+          tooltip: s.markAllRead,
+          onPressed: app.markAllRead,
+          icon: Icons.done_all,
+        ),
+      if (app.groupsSupported == true && app.visibleGroups.isEmpty)
+        _DashboardAction(
+          tooltip: s.newGroupChat,
+          onPressed: _newGroup,
+          icon: Icons.group_add_outlined,
+        ),
+      _DashboardAction(
+        tooltip: s.addHobTitle,
+        onPressed: widget.onNewHob,
+        icon: Icons.person_add_alt_1_outlined,
+      ),
+    ];
+    final secondLine =
+        widget.width - 36 - actions.length * 48 < scaler.scale(96);
     return Theme(
       data: theme,
       child: Scaffold(
@@ -757,32 +793,24 @@ class _HobListState extends State<_HobList> {
               ),
             ],
           ),
-          actions: [
-            if (app.hasUnread)
-              _DashboardAction(
-                tooltip: s.markAllRead,
-                onPressed: app.markAllRead,
-                icon: Icons.done_all,
-              ),
-            if (app.groupsSupported == true && app.visibleGroups.isEmpty)
-              _DashboardAction(
-                tooltip: s.newGroupChat,
-                onPressed: _newGroup,
-                icon: Icons.group_add_outlined,
-              ),
-            _DashboardAction(
-              tooltip: s.addHobTitle,
-              onPressed: widget.onNewHob,
-              icon: Icons.person_add_alt_1_outlined,
-            ),
-            const SizedBox(width: 16),
-          ],
+          actions: [if (!secondLine) ...actions, const SizedBox(width: 16)],
           bottom: PreferredSize(
             preferredSize: Size.fromHeight(
-              _searchHeight(context) + shortcutsHeight + 1,
+              _searchHeight(context) +
+                  shortcutsHeight +
+                  1 +
+                  (secondLine ? 52 : 0),
             ),
             child: Column(
               children: [
+                if (secondLine)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 16, bottom: 4),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: actions,
+                    ),
+                  ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
                   child: TextField(
@@ -826,17 +854,18 @@ class _HobListState extends State<_HobList> {
                 ),
                 if (shortcuts.isNotEmpty)
                   Padding(
-                    padding: _rosterInsets,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: SizedBox(
                       key: const ValueKey('hob-shortcuts'),
                       height: shortcutsHeight,
                       child: Row(
                         children: [
                           for (final (index, hob) in shortcuts.indexed) ...[
-                            if (index > 0) const SizedBox(width: 8),
+                            if (index > 0) const SizedBox(width: 4),
                             Expanded(
                               key: ValueKey(hob.name),
                               child: _HobShortcut(
+                                inline: inline,
                                 hob: hob,
                                 unreadCount: app.unreadMessageCount(hob),
                                 selected: widget.selected == hob.name,
@@ -967,7 +996,7 @@ class _HobListState extends State<_HobList> {
                   DecoratedSliver(
                     decoration: ShapeDecoration(
                       color: _dashboardPanelColor(theme.colorScheme),
-                      shape: _conversationShape(theme.colorScheme),
+                      shape: _conversationShape,
                     ),
                     sliver: SliverPadding(
                       padding: const EdgeInsets.all(1),
@@ -977,13 +1006,14 @@ class _HobListState extends State<_HobList> {
                           app,
                           hobs[index],
                           radius: BorderRadius.vertical(
-                            top: Radius.circular(index == 0 ? 19 : 0),
+                            top: Radius.circular(index == 0 ? 14 : 0),
                             bottom: Radius.circular(
-                              index == hobs.length - 1 ? 19 : 0,
+                              index == hobs.length - 1 ? 14 : 0,
                             ),
                           ),
                         ),
-                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        separatorBuilder: (_, _) =>
+                            const Divider(height: 1, indent: 62, endIndent: 12),
                       ),
                     ),
                   ),
@@ -1070,6 +1100,7 @@ class _HobListState extends State<_HobList> {
                   key: ValueKey(r.roomId),
                   room: r,
                   hobs: [for (final m in r.members) app.memberHob(m)],
+                  request: app.requestsForGroup(r).firstOrNull,
                   preview: app.groupPreview(r),
                   lastActive: app.groupLastActive(r),
                   selected: r.roomId == widget.selectedGroup,
@@ -1086,6 +1117,7 @@ class _HobListState extends State<_HobList> {
   Widget _hobRow(AppState app, Hob b, {BorderRadius? radius}) => _HobRow(
     key: ValueKey(b.name),
     hob: b,
+    request: app.requestsFor(b).firstOrNull,
     hero: widget.heroes,
     radius: radius,
     selected: b.name == widget.selected,
@@ -1485,11 +1517,14 @@ class _FolderChoice {
 
 class _DashboardAction extends StatelessWidget {
   const _DashboardAction({
+    super.key,
+    this.count,
     required this.tooltip,
     required this.onPressed,
     required this.icon,
   });
 
+  final int? count;
   final String tooltip;
   final VoidCallback onPressed;
   final IconData icon;
@@ -1497,30 +1532,69 @@ class _DashboardAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final number = count;
+    final button = SizedBox.square(
+      dimension: 40,
+      child: DecoratedBox(
+        decoration: ShapeDecoration(
+          color: number == null
+              ? _dashboardPanelColor(colors)
+              : Color.alphaBlend(
+                  colors.secondary.withValues(alpha: .13),
+                  colors.surface,
+                ),
+          shape: CircleBorder(
+            side: BorderSide(
+              color: number == null
+                  ? colors.outlineVariant
+                  : colors.secondary.withValues(alpha: .45),
+            ),
+          ),
+        ),
+        child: Icon(
+          icon,
+          size: number == null ? 20 : 22,
+          color: number == null ? colors.onSurface : colors.secondary,
+        ),
+      ),
+    );
     return IconButton(
       tooltip: tooltip,
       onPressed: onPressed,
       padding: EdgeInsets.zero,
       constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-      icon: SizedBox.square(
-        dimension: 40,
-        child: DecoratedBox(
-          decoration: ShapeDecoration(
-            color: _dashboardPanelColor(colors),
-            shape: CircleBorder(side: BorderSide(color: colors.outlineVariant)),
-          ),
-          child: Icon(icon, size: 20, color: colors.onSurface),
-        ),
-      ),
+      icon: number == null
+          ? button
+          : Stack(
+              clipBehavior: Clip.none,
+              children: [
+                button,
+                PositionedDirectional(
+                  top: -5,
+                  end: -5,
+                  child: ExcludeSemantics(
+                    child: _CountBadge(number, pending: true),
+                  ),
+                ),
+              ],
+            ),
     );
   }
 }
 
-RoundedRectangleBorder _conversationShape(ColorScheme colors) =>
-    RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(20),
-      side: BorderSide(color: colors.outlineVariant),
-    );
+bool get _pointerPlatform => switch (defaultTargetPlatform) {
+  TargetPlatform.macOS ||
+  TargetPlatform.windows ||
+  TargetPlatform.linux => true,
+  _ => false,
+};
+
+EdgeInsets get _rowPadding =>
+    EdgeInsets.symmetric(horizontal: 12, vertical: _pointerPlatform ? 10 : 13);
+
+const _conversationShape = RoundedRectangleBorder(
+  borderRadius: BorderRadius.all(Radius.circular(15)),
+);
 
 class _ConversationCard extends StatelessWidget {
   const _ConversationCard({required this.children});
@@ -1531,16 +1605,17 @@ class _ConversationCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: EdgeInsets.only(bottom: _pointerPlatform ? 2 : 6),
       child: Material(
         color: _dashboardPanelColor(colors),
-        shape: _conversationShape(colors),
+        shape: _conversationShape,
         clipBehavior: Clip.antiAlias,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             for (final (index, child) in children.indexed) ...[
-              if (index > 0) const Divider(height: 1),
+              if (index > 0)
+                const Divider(height: 1, indent: 62, endIndent: 12),
               child,
             ],
           ],
@@ -1600,21 +1675,31 @@ class _SectionHeaderState extends State<_SectionHeader> {
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Row(
             children: [
+              if (w.onTap != null) ...[
+                AnimatedRotation(
+                  turns: w.collapsed ? -0.25 : 0,
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 160),
+                  child: Icon(Icons.expand_more, size: 18, color: muted),
+                ),
+                const SizedBox(width: 8),
+              ],
               Expanded(
                 child: Text(
                   w.title,
                   style: theme.textTheme.titleSmall?.copyWith(
                     color: cs.onSurface,
                     fontFamily: 'Fraunces',
-                    fontSize: 20,
-                    height: 26 / 20,
+                    fontSize: 17,
+                    height: 22 / 17,
                     fontWeight: FontWeight.w500,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
               if (w.collapsed && w.unread > 0) ...[
-                _UnreadMark(color: HobsColors.of(context).attention),
+                _UnreadMark(color: cs.primary),
                 const SizedBox(width: 8),
               ],
               Text(
@@ -1625,14 +1710,6 @@ class _SectionHeaderState extends State<_SectionHeader> {
                 ),
               ),
               const SizedBox(width: 4),
-              if (w.onTap != null)
-                AnimatedRotation(
-                  turns: w.collapsed ? -0.25 : 0,
-                  duration: MediaQuery.disableAnimationsOf(context)
-                      ? Duration.zero
-                      : const Duration(milliseconds: 160),
-                  child: Icon(Icons.expand_more, size: 18, color: muted),
-                ),
             ],
           ),
         ),
@@ -1707,8 +1784,10 @@ class _UnreadMark extends StatelessWidget {
   );
 }
 
-class _UnreadCountBadge extends StatelessWidget {
-  const _UnreadCountBadge(this.count);
+class _CountBadge extends StatelessWidget {
+  const _CountBadge(this.count, {this.pending = false});
+
+  final bool pending;
 
   final int? count;
 
@@ -1726,15 +1805,17 @@ class _UnreadCountBadge extends StatelessWidget {
       ),
       padding: const EdgeInsets.symmetric(horizontal: 5),
       decoration: ShapeDecoration(
-        color: cs.secondaryContainer,
+        color: pending ? cs.secondary : cs.primaryContainer,
         shape: StadiumBorder(side: BorderSide(color: cs.surface)),
       ),
       child: FittedBox(
         fit: BoxFit.scaleDown,
         child: Text(
           count == null ? '…' : (count > 99 ? '99+' : '$count'),
+          textScaler: MediaQuery.textScalerOf(context)
+              .clamp(maxScaleFactor: 1.25),
           style: theme.textTheme.labelSmall?.copyWith(
-            color: cs.onSecondaryContainer,
+            color: pending ? cs.onSecondary : cs.onPrimaryContainer,
             fontWeight: FontWeight.w600,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
@@ -1746,12 +1827,14 @@ class _UnreadCountBadge extends StatelessWidget {
 
 class _HobShortcut extends StatelessWidget {
   const _HobShortcut({
+    required this.inline,
     required this.hob,
     required this.unreadCount,
     required this.selected,
     required this.onTap,
   });
 
+  final bool inline;
   final Hob hob;
   final int? unreadCount;
   final bool selected;
@@ -1764,6 +1847,26 @@ class _HobShortcut extends StatelessWidget {
     final s = Strings.of(context);
     final count = unreadCount;
     final unread = count != 0;
+    final avatar = Stack(
+      clipBehavior: Clip.none,
+      children: [
+        HobAvatar(hob: hob, size: inline ? 40 : 44),
+        if (unread)
+          PositionedDirectional(top: -3, end: -4, child: _CountBadge(count)),
+      ],
+    );
+    final name = Text(
+      hob.displayName,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: theme.textTheme.labelSmall?.copyWith(
+        letterSpacing: 0,
+        fontSize: inline ? 14 : 12,
+        height: inline ? 20 / 14 : 16 / 12,
+        fontWeight: FontWeight.w600,
+        color: selected ? colors.primary : colors.onSurface,
+      ),
+    );
     return Semantics(
       button: true,
       selected: selected,
@@ -1775,59 +1878,82 @@ class _HobShortcut extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(14),
         child: ExcludeSemantics(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final size = constraints.maxWidth.clamp(0, 64).toDouble();
-                    return Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Container(
-                          width: size,
-                          height: size,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: _dashboardPanelColor(colors),
-                            border: Border.all(
-                              color: selected
-                                  ? colors.primary
-                                  : colors.outlineVariant,
-                            ),
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: HobAvatar(hob: hob, size: size * 0.78),
-                        ),
-                        if (unread)
-                          PositionedDirectional(
-                            top: -4,
-                            end: -4,
-                            child: _UnreadCountBadge(count),
-                          ),
-                      ],
-                    );
-                  },
+          child: inline
+              ? Row(
+                  children: [
+                    avatar,
+                    const SizedBox(width: 12),
+                    Expanded(child: name),
+                  ],
+                )
+              : Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [avatar, const SizedBox(height: 5), name],
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  hob.displayName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    fontSize: 12,
-                    height: 16 / 12,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
+        ),
+      ),
+    );
+  }
+}
+
+// Keep commands and approval details in the chat. The list only needs the
+// decision type, or the actual question when a Hob needs an answer.
+String? _requestText(Strings s, AttentionRequest? request) {
+  if (request == null) return null;
+  if (!request.isQuestion) return s.attentionApproval;
+  final question = plainPreview(request.detail);
+  return question.isEmpty ? s.attentionQuestion : question;
+}
+
+class _ChatPreview extends StatelessWidget {
+  const _ChatPreview({
+    required this.text,
+    required this.count,
+    required this.request,
+  });
+
+  final String text;
+  final int? count;
+  final AttentionRequest? request;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final unread = count != 0;
+    final pending = request;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (pending != null) ...[
+          Icon(
+            pending.isQuestion
+                ? Icons.reply
+                : Icons.notifications_none_outlined,
+            size: 17,
+            color: cs.secondary,
+          ),
+          const SizedBox(width: 4),
+        ],
+        Expanded(
+          child: Text(
+            text.isEmpty ? Strings.of(context).noMessagesYet : text,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: pending != null
+                  ? cs.secondary
+                  : text.isNotEmpty && unread
+                  ? cs.onSurface
+                  : cs.onSurfaceVariant,
+              fontSize: 14,
+              height: 18 / 14,
+              fontStyle: text.isEmpty ? FontStyle.italic : null,
             ),
           ),
         ),
-      ),
+        if (unread) ...[const SizedBox(width: 8), _CountBadge(count)],
+      ],
     );
   }
 }
@@ -1841,6 +1967,7 @@ class _HobRow extends StatefulWidget {
     required this.selected,
     required this.unreadCount,
     required this.working,
+    required this.request,
     required this.onTap,
     required this.onMenu,
     this.onSwipePin,
@@ -1853,6 +1980,7 @@ class _HobRow extends StatefulWidget {
   final bool selected;
   final int? unreadCount;
   final bool working;
+  final AttentionRequest? request;
   final VoidCallback onTap;
 
   /// Opens the hob's menu at [at] (global). [mouse] for a right-click.
@@ -1882,11 +2010,15 @@ class _HobRowState extends State<_HobRow> {
     final s = Strings.of(context);
     final job = ScheduledOutput.jobOf(hob.preview);
     final fromHob = SystemTurn.ofPreview(hob.preview);
-    final preview = job != null
-        ? s.scheduledRunPrompt(job)
-        : fromHob != null
-        ? '${s.messageFromHob(fromHob.sender)}: ${plainPreview(fromHob.text)}'
-        : plainPreview(hob.preview.isNotEmpty ? hob.preview : hob.description);
+    final preview =
+        _requestText(s, widget.request) ??
+        (job != null
+            ? s.scheduledRunPrompt(job)
+            : fromHob != null
+            ? '${s.messageFromHob(fromHob.sender)}: ${plainPreview(fromHob.text)}'
+            : plainPreview(
+                hob.preview.isNotEmpty ? hob.preview : hob.description,
+              ));
     final row = Material(
       borderRadius: widget.radius,
       clipBehavior: widget.radius == null ? Clip.none : Clip.antiAlias,
@@ -1909,27 +2041,16 @@ class _HobRowState extends State<_HobRow> {
           },
           onSecondaryTapUp: (d) => widget.onMenu(d.globalPosition, true),
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: _rowPadding,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 HobHero(
                   name: hob.name,
                   enabled: widget.hero,
-                  child: Container(
-                    width: 44,
-                    height: 44,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: cs.brightness == Brightness.dark
-                          ? cs.surfaceContainerHigh
-                          : cs.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: HobAvatar(hob: hob, size: 36, working: working),
-                  ),
+                  child: HobAvatar(hob: hob, size: 40, working: working),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1978,31 +2099,10 @@ class _HobRowState extends State<_HobRow> {
                         ],
                       ),
                       const SizedBox(height: 2),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              preview.isEmpty ? s.noMessagesYet : preview,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: preview.isNotEmpty && unread
-                                    ? cs.onSurface
-                                    : cs.onSurfaceVariant,
-                                fontSize: 13,
-                                height: 18 / 13,
-                                fontStyle: preview.isEmpty
-                                    ? FontStyle.italic
-                                    : null,
-                              ),
-                            ),
-                          ),
-                          if (unread) ...[
-                            const SizedBox(width: 8),
-                            _UnreadCountBadge(count),
-                          ],
-                        ],
+                      _ChatPreview(
+                        text: preview,
+                        count: count,
+                        request: widget.request,
                       ),
                     ],
                   ),
@@ -2027,6 +2127,7 @@ class _HobRowState extends State<_HobRow> {
         if (hob.pinned) s.a11yPinned,
         if (unread) count == null ? s.a11yUnread : s.a11yUnreadMessages(count),
         if (working) s.working else relativeAge(hob.lastActive),
+        if (widget.request?.isQuestion == true) s.attentionQuestion,
         preview.isEmpty ? s.noMessagesYet : preview,
       ].where((p) => p.isNotEmpty).join(', '),
       onTap: widget.onTap,
@@ -2070,13 +2171,6 @@ class _HobRowState extends State<_HobRow> {
       child: spoken,
     );
   }
-
-  static bool get _pointerPlatform => switch (defaultTargetPlatform) {
-    TargetPlatform.macOS ||
-    TargetPlatform.windows ||
-    TargetPlatform.linux => true,
-    _ => false,
-  };
 }
 
 /// What a swipe on a Hob row will do, shown under the row as it slides.
@@ -2136,6 +2230,7 @@ class _GroupRow extends StatelessWidget {
     required this.selected,
     required this.unreadCount,
     required this.working,
+    required this.request,
     required this.onTap,
   });
 
@@ -2146,6 +2241,7 @@ class _GroupRow extends StatelessWidget {
   final bool selected;
   final int? unreadCount;
   final bool working;
+  final AttentionRequest? request;
   final VoidCallback onTap;
 
   @override
@@ -2157,10 +2253,12 @@ class _GroupRow extends StatelessWidget {
     final unread = count != 0;
     final name = room.name.isEmpty ? s.groupChats : room.name;
     final status = working ? s.working : relativeAge(lastActive);
-    final line = preview == null
-        ? '${s.groupMembers(room.members.length)} · '
-              '${hobs.map((b) => b.displayName).join(', ')}'
-        : plainPreview(preview!);
+    final line =
+        _requestText(s, request) ??
+        (preview == null
+            ? '${s.groupMembers(room.members.length)} · '
+                  '${hobs.map((b) => b.displayName).join(', ')}'
+            : plainPreview(preview!));
     final row = Material(
       color: selected
           ? cs.primaryContainer.withValues(alpha: 0.6)
@@ -2168,13 +2266,13 @@ class _GroupRow extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: _rowPadding,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                width: 44,
-                height: 44,
+                width: 40,
+                height: 40,
                 decoration: BoxDecoration(
                   color: cs.tertiaryContainer,
                   borderRadius: BorderRadius.circular(16),
@@ -2185,7 +2283,7 @@ class _GroupRow extends StatelessWidget {
                   color: cs.onTertiaryContainer,
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -2218,29 +2316,7 @@ class _GroupRow extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 2),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            line,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: unread
-                                  ? cs.onSurface
-                                  : cs.onSurfaceVariant,
-                              fontSize: 13,
-                              height: 18 / 13,
-                            ),
-                          ),
-                        ),
-                        if (unread) ...[
-                          const SizedBox(width: 8),
-                          _UnreadCountBadge(count),
-                        ],
-                      ],
-                    ),
+                    _ChatPreview(text: line, count: count, request: request),
                   ],
                 ),
               ),
