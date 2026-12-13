@@ -1119,6 +1119,8 @@ class StringsEn extends Strings {
   @override
   String toolCallCount(int n) => n == 1 ? '1 tool' : '$n tools';
   @override
+  String get originalJobOutput => 'Original job output';
+  @override
   String get scheduledRun => 'Scheduled job';
   @override
   String scheduledRunPrompt(String job) => 'Scheduled job: $job';

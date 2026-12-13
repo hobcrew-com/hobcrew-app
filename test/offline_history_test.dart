@@ -65,6 +65,29 @@ void main() {
     },
   );
 
+  test(
+    'saved run retains both texts and does not absorb a later answer',
+    () async {
+      final history = open();
+      await history.saveChat('', 'cto', [
+        ChatMessage(role: ChatRole.user, text: 'Raw')
+          ..scheduledJob = 'Daily'
+          ..reply = 'Result',
+        ChatMessage(role: ChatRole.user, text: 'Second')
+          ..scheduledJob = 'Daily',
+        ChatMessage(role: ChatRole.assistant, text: 'Separate'),
+      ]);
+      final rows = await history.chat('', 'cto');
+      expect(rows.map((m) => m.displayedText), [
+        'Result',
+        'Second',
+        'Separate',
+      ]);
+      expect(rows.first.text, 'Raw');
+      expect(rows.first.hasOriginal, isTrue);
+    },
+  );
+
   test('missing secure key never falls back to plaintext', () async {
     final history = open();
     await history.saveChat('', 'cto', [

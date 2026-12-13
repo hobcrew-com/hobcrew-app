@@ -140,33 +140,42 @@ void main() {
       expect(rows.last.text, 'Monitoring je nastavený.');
     });
 
-    test("a scheduled job's output is a job card, its answer a bubble", () {
-      const header =
-          '[Cronjob "[bot:posta] Hodinová kontrola e-mailů" output — '
-          'scheduled job, not the user. Review it, act on anything that '
-          'needs action, and summarize for the chat.]';
-      expect(
-        SystemTurn.parse(
-          '$header\n\nNic nového',
-          kind: 'internal_notification',
-        ),
-        isNull,
-      );
-      final rows = ChatController.historyToMessages([
-        {
-          'role': 'user',
-          'display_kind': 'internal_notification',
-          'text': '$header\n\nZásilkovna převzala zásilku.',
-        },
-        {'role': 'assistant', 'text': 'Balík je na cestě.'},
-      ]);
-      expect(rows.first.system, isNull);
-      expect(rows.first.scheduledJob, '[bot:posta] Hodinová kontrola e-mailů');
-      expect(rows.first.text, 'Zásilkovna převzala zásilku.');
-      expect(rows.first.reply, isNull);
-      expect(rows.last.role, ChatRole.assistant);
-      expect(rows.last.text, 'Balík je na cestě.');
-    });
+    test(
+      "a scheduled job keeps its original and the Hob reply on one card",
+      () {
+        const header =
+            '[Cronjob "[bot:posta] Hodinová kontrola e-mailů" output — '
+            'scheduled job, not the user. Review it, act on anything that '
+            'needs action, and summarize for the chat.]';
+        expect(
+          SystemTurn.parse(
+            '$header\n\nNic nového',
+            kind: 'internal_notification',
+          ),
+          isNull,
+        );
+        final rows = ChatController.historyToMessages([
+          {
+            'role': 'user',
+            'display_kind': 'internal_notification',
+            'text': '$header\n\nZásilkovna převzala zásilku.',
+          },
+          {'role': 'tool', 'name': 'search'},
+          {'role': 'assistant', 'text': 'Balík je na cestě.'},
+          {'role': 'assistant', 'text': 'Dorazí zítra.'},
+          {'role': 'user', 'text': 'Díky'},
+          {'role': 'assistant', 'text': 'Není zač.'},
+        ]);
+        expect(rows.first.system, isNull);
+        expect(rows.first.scheduledJob, 'Hodinová kontrola e-mailů');
+        expect(rows.first.text, 'Zásilkovna převzala zásilku.');
+        expect(rows.first.displayedText, 'Balík je na cestě.\n\nDorazí zítra.');
+        expect(rows.first.replyTools.single.name, 'search');
+        expect(rows, hasLength(3));
+        expect(rows[1].text, 'Díky');
+        expect(rows.last.text, 'Není zač.');
+      },
+    );
 
     test('hidden scaffolding stays out', () {
       final rows = ChatController.historyToMessages([

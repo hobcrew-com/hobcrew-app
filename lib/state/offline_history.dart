@@ -191,12 +191,27 @@ class OfflineHistory {
   Future<void> saveRooms(String account, List<GroupRoom> rooms) =>
       _write(account, 'rooms', '', jsonEncode(rooms.map(_room).toList()));
 
-  Future<List<ChatMessage>> chat(String account, String name) async =>
-      (await _read(
-        account,
-        'chat',
-        name,
-      )).whereType<Map<String, dynamic>>().map(_message).toList();
+  Future<List<ChatMessage>> chat(String account, String name) async {
+    final rows = await _read(account, 'chat', name);
+    final messages = <ChatMessage>[];
+    // Older snapshots stored job and reply separately. New snapshots already
+    // have an explicit boundary, including for jobs without a reply.
+    ChatMessage? legacyJob;
+    for (final row in rows.whereType<Map<String, dynamic>>()) {
+      final message = _message(row);
+      if (legacyJob != null &&
+          message.role == ChatRole.assistant &&
+          !message.interrupted) {
+        legacyJob.appendReply(message.text);
+        continue;
+      }
+      legacyJob = message.scheduledJob != null && !row.containsKey('reply')
+          ? message
+          : null;
+      messages.add(message);
+    }
+    return messages;
+  }
 
   Future<void> saveChat(
     String account,
@@ -218,7 +233,7 @@ class OfflineHistory {
               'time': m.time.millisecondsSinceEpoch,
               'interrupted': m.interrupted,
               'job': ?m.scheduledJob,
-              'reply': ?m.reply,
+              if (m.scheduledJob != null || m.reply != null) 'reply': m.reply,
               if (m.system case final system?)
                 'system': {
                   'kind': system.kind.name,
@@ -289,7 +304,9 @@ class OfflineHistory {
             time: DateTime.fromMillisecondsSinceEpoch(row['time'] as int),
           )
           ..interrupted = row['interrupted'] == true
-          ..scheduledJob = row['job'] as String?
+          ..scheduledJob = row['job'] is String
+              ? CronJob.displayName(row['job'] as String)
+              : null
           ..reply = row['reply'] as String?;
     if (row['system'] case final Map<String, dynamic> system) {
       message.system = SystemTurn(

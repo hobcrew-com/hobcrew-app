@@ -369,6 +369,38 @@ void main() {
     setUp(() => server.canonical = true);
 
     test(
+      'a replayed scheduled start yields just one result with its original',
+      () async {
+        final http = await signedIn();
+        final rpc = HermesRpc(http);
+        final chat = ChatController(rpc: rpc, hob: (await roster(rpc)).first);
+        addTearDown(() async {
+          chat.dispose();
+          await rpc.dispose();
+          http.close();
+        });
+        await chat.start();
+        final before = chat.messages.length;
+        await server.externalTurn(
+          'botchat-tip',
+          generation: 4,
+          replayStart: true,
+          startPayload: {
+            'display_kind': 'internal_notification',
+            'text': '[Cronjob "[bot:cto] Daily" output — scheduled job, not the user.]\n\nReport',
+          },
+          text: 'Summary',
+        );
+        await waitFor(
+          () => !chat.busy && chat.messages.last.displayedText == 'Summary',
+        );
+        expect(chat.messages, hasLength(before + 1));
+        expect(chat.messages.last.scheduledJob, 'Daily');
+        expect(chat.messages.last.text, 'Report');
+      },
+    );
+
+    test(
       'a live process card appears once and survives a history reload',
       () async {
         const notice =

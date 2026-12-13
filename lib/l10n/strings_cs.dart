@@ -1144,6 +1144,8 @@ class StringsCs extends Strings {
     _ => '$n nástrojů',
   };
   @override
+  String get originalJobOutput => 'Původní výstup úlohy';
+  @override
   String get scheduledRun => 'Naplánovaná úloha';
   @override
   String scheduledRunPrompt(String job) => 'Naplánovaná úloha: $job';

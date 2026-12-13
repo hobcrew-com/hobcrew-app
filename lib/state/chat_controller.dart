@@ -9,6 +9,8 @@ import '../l10n/strings.dart';
 import 'mentions.dart';
 import 'notifications.dart';
 
+enum ExternalTurn { other, hob, scheduled }
+
 enum ChatPhase { starting, idle, running, failed }
 
 /// The hob's forever-chat ("Bot Chat"), as the Hermes dashboard uses it.
@@ -31,7 +33,7 @@ class ChatController extends ChangeNotifier {
     this.onTurnSettled,
     this.onAlert,
     this.onPromptSent,
-    this.answersHob,
+    this.externalTurn,
     this.roster,
     this._watchOnly = false,
     this.queue,
@@ -67,6 +69,9 @@ class ChatController extends ChangeNotifier {
   bool _readSavedHistory = false;
   final _failedMessages = <ChatMessage>{};
   int? _turnStart;
+  // A typed delivery supplies its source before the response streams. Only
+  // expose it when the turn ends, so two versions never flash in the chat.
+  ChatMessage? _scheduledSource;
 
   bool _watchOnly;
 
@@ -124,11 +129,8 @@ class ChatController extends ChangeNotifier {
   /// The user sent a prompt (a good moment to ask for notifications).
   final void Function()? onPromptSent;
 
-  /// Whether the turn that just ended answered another Hob's message: the
-  /// newest user turn of the stored session [storedId]. Such a reply is
-  /// for the other Hob, not the user, so it does not notify. Null alerts
-  /// on every reply.
-  final Future<bool> Function(Hob hob, String storedId)? answersHob;
+  /// An external turn's origin may only be available in the stored transcript.
+  final Future<ExternalTurn> Function(Hob hob, String storedId)? externalTurn;
 
   /// This chat sent the running turn's prompt itself.
   bool _ownTurn = false;
@@ -170,7 +172,7 @@ class ChatController extends ChangeNotifier {
   _FollowUpSubmission? _followUp;
   String? _lastStartedAdmission;
   // The gateway can resend a typed start for the same automation turn.
-  (String?, Object)? _lastProcessNotice;
+  (String?, Object)? _lastAutomationNotice;
   String? _directSubmissionId;
   int _queueRevision = 0;
 
@@ -365,6 +367,7 @@ class ChatController extends ChangeNotifier {
     _current = null;
     final running = res['running'] == true || res['inflight'] == true;
     phase = running ? ChatPhase.running : ChatPhase.idle;
+    _scheduledSource = null;
     _startedGeneration = running ? _generation : null;
     _clearPrompts();
     final prompts = res['prompts'];
@@ -464,6 +467,7 @@ class ChatController extends ChangeNotifier {
     }
     if (_disposed) return;
     messages.clear();
+    _scheduledSource = null;
     showingSavedHistory = false;
     _failedMessages.clear();
     _turnStart = null;
@@ -511,13 +515,12 @@ class ChatController extends ChangeNotifier {
   }
 
   /// Maps `session.resume` / `session.history` rows to transcript rows.
-  /// Consecutive tool rows fold into one activity line. A message from
-  /// another Hob takes the Hob's answer to it (until the next user turn)
-  /// into its own row, the way the dashboard folds it.
+  /// Tool calls share an activity line. Scheduled output and messages from
+  /// other Hobs keep the response up to the next user turn in the same row.
   static List<ChatMessage> historyToMessages(Object? rows) {
     final out = <ChatMessage>[];
     if (rows is! List) return out;
-    // The message from another Hob that the rows now answer.
+    // The turn being answered. Even a hidden user message ends the turn.
     ChatMessage? answering;
     for (final r in rows.whereType<Map>()) {
       final role = r['role']?.toString();
@@ -527,13 +530,12 @@ class ChatController extends ChangeNotifier {
       // Model scaffolding the dashboard keeps out of sight (a compaction
       // summary).
       if (r['display_kind'] == 'hidden') continue;
+      if (r['display_kind'] == 'failed_turn' || role == 'error') {
+        answering = null;
+      }
       switch (role) {
         case 'assistant' when answering != null:
-          if (text.trim().isEmpty) continue;
-          final before = answering.reply;
-          answering.reply = before == null || before.isEmpty
-              ? text
-              : '$before\n\n$text';
+          answering.appendReply(text);
         case 'tool' when answering != null:
           answering.replyTools.add(
             ToolActivity(
@@ -565,13 +567,12 @@ class ChatController extends ChangeNotifier {
           }
           final scheduled = ScheduledOutput.parse(text);
           if (scheduled != null) {
-            out.add(
-              ChatMessage(
-                role: ChatRole.user,
-                text: scheduled.output,
-                time: time,
-              )..scheduledJob = scheduled.job,
-            );
+            answering = ChatMessage(
+              role: ChatRole.user,
+              text: scheduled.output,
+              time: time,
+            )..scheduledJob = scheduled.job;
+            out.add(answering);
             continue;
           }
           // Images are appended after the text, the mention note sits at
@@ -1418,13 +1419,17 @@ class ChatController extends ChangeNotifier {
         if (id != null) _onPromptSettled(id);
       case 'message.start':
         final processNotice = SystemTurn.processNotice(p);
+        final scheduled =
+            p['display_kind'] == 'internal_notification' && p['text'] is String
+            ? ScheduledOutput.parse(p['text'] as String)
+            : null;
         final turnId = p['turn_id'];
         final Object? noticeId =
             ev.admissionId ?? (turnId is String ? turnId : null) ?? gen;
-        if (processNotice != null && noticeId != null) {
+        if ((scheduled != null || processNotice != null) && noticeId != null) {
           final key = (_storedId, noticeId);
-          if (key == _lastProcessNotice) return;
-          _lastProcessNotice = key;
+          if (key == _lastAutomationNotice) return;
+          _lastAutomationNotice = key;
         }
         _startedGeneration = gen;
         _turnStart ??= messages.length;
@@ -1437,7 +1442,12 @@ class ChatController extends ChangeNotifier {
             _ownTurn = true;
           }
         }
-        if (processNotice != null) {
+        if (scheduled != null) {
+          _scheduledSource = ChatMessage(
+            role: ChatRole.user,
+            text: scheduled.output,
+          )..scheduledJob = scheduled.job;
+        } else if (processNotice != null) {
           messages.add(
             ChatMessage(role: ChatRole.user, text: processNotice.body)
               ..system = processNotice.turn,
@@ -1515,12 +1525,12 @@ class ChatController extends ChangeNotifier {
         if (live && p['status'] != 'interrupted') {
           final reply = _lastAssistantText();
           final key = gen != null ? 'turn:$gen' : null;
-          final check = answersHob;
+          final check = externalTurn;
           final stored = _storedId;
           if (own || check == null || stored == null) {
             _alertReply(reply, key: key);
           } else {
-            unawaited(_alertUnlessForHob(check, stored, reply, key));
+            unawaited(_checkExternalTurn(check, stored, reply, key));
           }
         }
         _drainLegacyQueue();
@@ -1600,6 +1610,7 @@ class ChatController extends ChangeNotifier {
           : (err ?? Strings.current.replyFailed);
       messages.add(ChatMessage(role: ChatRole.error, text: msg.toString()));
     }
+    _finishScheduledOutput(success: status == 'complete');
     final w = p['warning'];
     if (w is String && w.trim().isNotEmpty) {
       messages.add(ChatMessage(role: ChatRole.notice, text: w.trim()));
@@ -1615,6 +1626,29 @@ class ChatController extends ChangeNotifier {
     }
   }
 
+  void _finishScheduledOutput({required bool success}) {
+    final job = _scheduledSource;
+    _scheduledSource = null;
+    final start = _turnStart;
+    if (job == null || start == null || start > messages.length) return;
+    // Leave failures, interruptions and unexpected turn boundaries intact.
+    final parts = messages.skip(start);
+    if (success &&
+        parts.every(
+          (m) => m.role == ChatRole.assistant || m.role == ChatRole.activity,
+        )) {
+      for (final m in parts) {
+        job.appendReply(m.text);
+        for (final tool in m.tools) {
+          if (tool.state == ToolState.running) tool.state = ToolState.done;
+          job.replyTools.add(tool);
+        }
+      }
+      messages.removeRange(start, messages.length);
+    }
+    messages.insert(start, job);
+  }
+
   // --- alerts --------------------------------------------------------------
 
   static String _approvalText(Map p) {
@@ -1625,6 +1659,7 @@ class ChatController extends ChangeNotifier {
 
   String _lastAssistantText() {
     for (final m in messages.reversed) {
+      if (m.scheduledJob != null) return m.displayedText;
       if (m.role == ChatRole.user) break;
       if (m.role == ChatRole.assistant && m.text.trim().isNotEmpty) {
         return m.text;
@@ -1635,14 +1670,33 @@ class ChatController extends ChangeNotifier {
 
   /// Alerts a reply that nobody in this chat asked for, unless it answers
   /// another Hob. When the check fails, the alert goes out as usual.
-  Future<void> _alertUnlessForHob(
-    Future<bool> Function(Hob hob, String storedId) check,
+  Future<void> _checkExternalTurn(
+    Future<ExternalTurn> Function(Hob hob, String storedId) check,
     String stored,
     String reply,
     String? key,
   ) async {
+    final tail = messages.lastOrNull;
+    final generation = _generation;
     try {
-      if (await check(_hob, stored)) return;
+      final origin = await check(_hob, stored);
+      if (origin == ExternalTurn.hob) return;
+      // Some gateways stream only the assistant text for a Bot Chat delivery.
+      // Let the server restore the turn boundary instead of guessing by time
+      // or text. Never replace a newer turn or a pending local submission.
+      if (origin == ExternalTurn.scheduled &&
+          !_disposed &&
+          !_watchOnly &&
+          _storedId == stored &&
+          _generation == generation &&
+          phase == ChatPhase.idle &&
+          identical(tail, messages.lastOrNull) &&
+          tail?.scheduledJob == null &&
+          tail?.role != ChatRole.error &&
+          !queueMode &&
+          _submittingTurn == null) {
+        await reload();
+      }
     } catch (_) {}
     if (!_disposed) _alertReply(reply, key: key);
   }
@@ -1716,6 +1770,7 @@ class ChatController extends ChangeNotifier {
   }
 
   void _discardUnconfirmedTurn() {
+    _finishScheduledOutput(success: false);
     final start = _turnStart;
     if (start != null) _failedMessages.addAll(messages.skip(start));
     _turnStart = null;

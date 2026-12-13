@@ -1978,7 +1978,7 @@ class AppState extends ChangeNotifier {
       },
       onAlert: _onAlert,
       onPromptSent: () => unawaited(_askNotificationPermissionOnce()),
-      answersHob: _answersHob,
+      externalTurn: _externalTurn,
       watchOnly: watchOnly,
       queue: _watchQueue.run,
       loadHistory: account == null || history == null
@@ -2719,29 +2719,34 @@ class AppState extends ChangeNotifier {
   /// when they are looking at that chat right now.
   bool _chatVisible(String hob) => appActive && !locked && openHob == hob;
 
-  /// Whether the newest user turn of [hob]'s stored session [storedId] is
-  /// another Hob's message: the reply that just ended answers that Hob, not
-  /// the user. Reads the latest rows over REST, since the gateway does not
-  /// stream turns that other Hobs start.
-  Future<bool> _answersHob(Hob hob, String storedId) async {
+  /// A stream can omit the inbound prompt. The stored turn distinguishes
+  /// a private reply to another Hob from a scheduled result for the user.
+  Future<ExternalTurn> _externalTurn(Hob hob, String storedId) async {
     final http = _http;
-    if (http == null) return false;
+    if (http == null) return ExternalTurn.other;
     final res = await http.getJson(
       '/api/sessions/${Uri.encodeComponent(storedId)}/messages',
       query: {'profile': hob.name, 'limit': '40', 'order': 'latest'},
     );
     final rows = res is Map ? res['messages'] : null;
-    if (rows is! List) return false;
+    if (rows is! List) return ExternalTurn.other;
     for (final r in rows.reversed.whereType<Map>()) {
       if (r['role'] != 'user') continue;
+      final text = (r['content'] ?? r['text'])?.toString() ?? '';
+      if (r['display_kind'] != 'hidden' &&
+          ScheduledOutput.parse(text) != null) {
+        return ExternalTurn.scheduled;
+      }
       final turn = SystemTurn.parse(
-        (r['content'] ?? r['text'])?.toString() ?? '',
+        text,
         kind: r['display_kind']?.toString(),
         meta: r['display_metadata'],
       );
-      return turn?.turn.kind == SystemTurnKind.agentMessage;
+      return turn?.turn.kind == SystemTurnKind.agentMessage
+          ? ExternalTurn.hob
+          : ExternalTurn.other;
     }
-    return false;
+    return ExternalTurn.other;
   }
 
   void _onAlert(Hob hob, HobAlert alert) {
