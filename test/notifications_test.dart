@@ -588,6 +588,30 @@ void main() {
     });
   }
 
+  test('an external scheduled delivery restores its source once in an open chat', () async {
+    final app = await signedIn();
+    addTearDown(app.dispose);
+    final chat = await openChat(app, leave: false);
+    const source =
+        '[Cronjob "[bot:cto] Daily" output — scheduled job, not the user.]\n\nReport';
+    server.history = [
+      ...server.history,
+      {'role': 'user', 'text': source, 'display_kind': 'internal_notification'},
+      {'role': 'assistant', 'text': 'Summary'},
+    ];
+    await server.externalTurn('botchat-tip', text: 'Summary', generation: 4);
+    await waitFor(
+      () => chat.ready && chat.messages.lastOrNull?.scheduledJob == 'Daily',
+    );
+    expect(chat.messages.last.text, 'Report');
+    expect(chat.messages.last.displayedText, 'Summary');
+    expect(
+      chat.messages.where((m) => m.displayedText == 'Summary'),
+      hasLength(1),
+    );
+    expect(notifier.shown, isEmpty);
+  });
+
   test(
     'a reply to another Hob stays quiet, a reply to the user does not',
     () async {

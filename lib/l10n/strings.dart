@@ -559,6 +559,7 @@ abstract class Strings {
   String toolCallCount(int n);
 
   /// A scheduled job's output in a Hob's chat.
+  String get originalJobOutput;
   String get scheduledRun;
   String scheduledRunPrompt(String job);
 

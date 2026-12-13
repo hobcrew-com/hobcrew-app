@@ -1,0 +1,146 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hobs/api/hermes_http.dart';
+import 'package:hobs/api/hermes_rpc.dart';
+import 'package:hobs/api/models.dart';
+import 'package:hobs/l10n/strings.dart';
+import 'package:hobs/l10n/strings_cs.dart';
+import 'package:hobs/state/chat_controller.dart';
+import 'package:hobs/state/chat_voice.dart';
+import 'package:hobs/state/composer_draft.dart';
+import 'package:hobs/ui/chat_screen.dart';
+import 'package:hobs/ui/chat_search_bar.dart';
+import 'package:hobs/ui/chat_voice_controls.dart';
+import 'package:hobs/ui/format.dart';
+import 'package:hobs/ui/message_links.dart';
+import 'package:hobs/ui/theme.dart';
+import 'package:provider/provider.dart';
+
+import 'fake_voice_engine.dart';
+
+void main() {
+  const title = 'Hodinová kontrola e-mailů (Gmail)';
+  const output = 'Původní přehled z pondělí';
+  const reply = 'Dnes přišel jeden e-mail.';
+  const s = StringsCs();
+
+  Future<void> pumpCard(
+    WidgetTester tester, {
+    bool answered = true,
+    double scale = 1,
+  }) async {
+    final http = HermesHttp(baseUrl: Uri.parse('https://localhost'));
+    final rpc = HermesRpc(http);
+    final chat =
+        ChatController(
+            rpc: rpc,
+            hob: Hob(name: 'posta', displayName: 'Pošta'),
+          )
+          ..phase = ChatPhase.idle
+          ..messages.addAll(
+            ChatController.historyToMessages([
+              {
+                'role': 'user',
+                'text':
+                    '[Cronjob "[bot:posta] $title" output — scheduled job, not the user.]\n\n$output',
+              },
+              if (answered) {'role': 'assistant', 'text': reply},
+            ]),
+          );
+    final draft = ComposerDraft(null);
+    final voice = ChatVoice(FakeVoiceEngine());
+    addTearDown(() async {
+      chat.dispose();
+      draft.dispose();
+      voice.dispose();
+      await rpc.dispose();
+      http.close();
+    });
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: chat),
+          ChangeNotifierProvider.value(value: draft),
+          ChangeNotifierProvider.value(value: voice),
+        ],
+        child: MaterialApp(
+          theme: HobsTheme.darkTheme(),
+          localizationsDelegates: const [
+            Strings.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          locale: const Locale('cs'),
+          supportedLocales: Strings.supportedLocales,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: const ChatView(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(clockTime(chat.messages.single.time)), findsOneWidget);
+    expect(find.text(title), findsOneWidget);
+    expect(find.byType(MessageActionBar), findsOneWidget);
+    expect(
+      tester.widget<MessageActionBar>(find.byType(MessageActionBar)).text,
+      answered ? reply : output,
+    );
+  }
+
+  testWidgets('one action bar, original opens on demand and on a search hit', (
+    tester,
+  ) async {
+    await pumpCard(tester);
+    expect(find.byTooltip(s.voiceReadMessage), findsOneWidget);
+    expect(find.byType(MessageMarkdown), findsOneWidget);
+    final toggle = find.text(s.originalJobOutput);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(find.byType(MessageMarkdown), findsNWidgets(2));
+    expect(find.byType(MessageActionBar), findsOneWidget);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(find.byType(MessageMarkdown), findsOneWidget);
+    await tester.tap(find.byTooltip(s.chatMenu));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(s.searchInChat));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(ChatSearchBar),
+        matching: find.byType(TextField),
+      ),
+      'pondělí',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(s.searchCount(1, 1)), findsOneWidget);
+    expect(find.byType(MessageMarkdown), findsNWidgets(2));
+  }, variant: const TargetPlatformVariant({TargetPlatform.macOS}));
+
+  testWidgets('without a reply the source is the primary message', (
+    tester,
+  ) async {
+    await pumpCard(tester, answered: false);
+    expect(find.text(s.originalJobOutput), findsNothing);
+    expect(
+      tester.widget<MessageMarkdown>(find.byType(MessageMarkdown)).data,
+      output,
+    );
+  });
+
+  testWidgets('narrow card wraps a long title at double text size', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 1800);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await pumpCard(tester, scale: 2);
+    expect(tester.widget<Text>(find.text(title)).maxLines, isNull);
+    expect(tester.takeException(), isNull);
+  });
+}

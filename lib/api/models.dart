@@ -510,15 +510,24 @@ class ScheduledOutput {
   static ({String job, String output})? parse(String text) {
     final m = _header.firstMatch(text);
     if (m == null) return null;
-    return (job: m.group(1)!.trim(), output: text.substring(m.end).trim());
+    return (job: _name(m.group(1)!), output: text.substring(m.end).trim());
   }
 
   static final _start = RegExp(r'^\s*\[Cronjob "([^"]*)');
 
   /// The job's name from the start of such a turn, which may be cut short
   /// (a session preview), or null.
-  static String? jobOf(String text) =>
-      _start.firstMatch(text)?.group(1)?.trim();
+  static String? jobOf(String text) {
+    final raw = _start.firstMatch(text)?.group(1);
+    return raw == null ? null : _name(raw);
+  }
+
+  static String _name(String raw) {
+    final name = CronJob.displayName(raw.trim()).trim();
+    return name.isEmpty || name.startsWith('[bot:')
+        ? Strings.current.jobFallback
+        : name;
+  }
 }
 
 enum ToolState { running, done, failed }
@@ -564,10 +573,25 @@ class ChatMessage {
   /// what it is. [text] is then its body.
   SystemTurn? system;
 
-  /// For a [SystemTurn.agentMessage] row: the Hob's answer to the other
-  /// Hob, folded into the same row ([replyTools] are the tools it used).
+  /// The Hob's response to a scheduled output or another Hob. Keep the
+  /// original in [text] so it stays searchable and available offline.
   String? reply;
-  final List<ToolActivity> replyTools = [];
+  late final replyActivity = ChatMessage(role: ChatRole.activity);
+  List<ToolActivity> get replyTools => replyActivity.tools;
+
+  String get displayedText => scheduledJob == null ? text : reply ?? text;
+
+  bool get hasOriginal =>
+      scheduledJob != null &&
+      reply != null &&
+      text.trim().isNotEmpty &&
+      text.trim() != reply!.trim();
+
+  void appendReply(String part) {
+    final value = part.trim();
+    if (value.isEmpty || (scheduledJob != null && value == '[SILENT]')) return;
+    reply = reply == null || reply!.isEmpty ? part : '$reply\n\n$part';
+  }
 
   /// Images, files and links sent with a user message.
   final List<ChatAttachment> attachments = [];

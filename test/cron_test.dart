@@ -147,6 +147,45 @@ void main() {
       expect(ScheduledOutput.jobOf('Hello'), isNull);
     });
 
+    test('previews omit routing tags even before the whole name arrives', () {
+      expect(ScheduledOutput.jobOf('[Cronjob "[bot:posta] Gmail"'), 'Gmail');
+      expect(
+        ScheduledOutput.jobOf('[Cronjob "[bot:pos'),
+        Strings.current.jobFallback,
+      );
+    });
+
+    test(
+      'same-time runs stay independent, including silence and exact echoes',
+      () {
+        final rows = ChatController.historyToMessages([
+          for (final answer in ['[SILENT]', 'Output', 'Summary']) ...[
+            {'role': 'user', 'text': '$header\n\nOutput', 'timestamp': 12345},
+            {'role': 'assistant', 'text': answer, 'timestamp': 12345},
+          ],
+          {'role': 'user', 'text': '$header\n\nLast output'},
+          {'role': 'user', 'display_kind': 'hidden', 'text': 'system'},
+          {'role': 'assistant', 'text': 'Unrelated'},
+        ]);
+        expect(rows.map((m) => m.displayedText), [
+          'Output',
+          'Output',
+          'Summary',
+          'Last output',
+          'Unrelated',
+        ]);
+        expect(rows.where((m) => m.hasOriginal), [rows[2]]);
+      },
+    );
+
+    test('a failed turn does not replace the scheduled result', () {
+      final rows = ChatController.historyToMessages([
+        {'role': 'user', 'text': '$header\n\nOutput'},
+        {'role': 'assistant', 'display_kind': 'failed_turn', 'text': 'Failure'},
+      ]);
+      expect(rows.map((m) => m.displayedText), ['Output', 'Failure']);
+    });
+
     test('history rows keep the job and the output', () {
       Strings.current = const StringsCs();
       final rows = ChatController.historyToMessages([
@@ -156,7 +195,8 @@ void main() {
       expect(rows.first.role, ChatRole.user);
       expect(rows.first.scheduledJob, 'Vibee – poptávky CZ/SK');
       expect(rows.first.text, '**Nic** nového.');
-      expect(rows.last.scheduledJob, isNull);
+      expect(rows.single.displayedText, 'Shrnutí: nic nového.');
+      expect(rows.single.hasOriginal, isTrue);
     });
   });
 

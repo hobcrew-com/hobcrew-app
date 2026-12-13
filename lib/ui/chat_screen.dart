@@ -117,7 +117,10 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
         : [
             for (final m in c.messages.reversed)
               if ((m.role == ChatRole.user || m.role == ChatRole.assistant) &&
-                  m.text.toLowerCase().contains(q))
+                  (m.text.toLowerCase().contains(q) ||
+                      (m.scheduledJob != null &&
+                          (m.displayedText.toLowerCase().contains(q) ||
+                              m.scheduledJob!.toLowerCase().contains(q)))))
                 m,
           ];
     setState(() {
@@ -139,6 +142,12 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
   /// Scrolls until [m] is built, then brings it into view. The list builds
   /// rows lazily, so a far one is reached a screen at a time.
   Future<void> _reveal(ChatMessage m, {required bool older}) async {
+    final query = _query.text.trim().toLowerCase();
+    if (m.hasOriginal &&
+        m.text.toLowerCase().contains(query) &&
+        !m.displayedText.toLowerCase().contains(query)) {
+      m.expanded = true;
+    }
     final key = _matchKeys[m] ??= GlobalKey();
     final still = MediaQuery.disableAnimationsOf(context);
     for (var i = 0; i < 80 && mounted; i++) {
@@ -893,8 +902,11 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
                 ? null
                 : messageReadButton(
                     m,
-                    m.text,
-                    profile: m.role == ChatRole.assistant ? c.hob.name : null,
+                    m.displayedText,
+                    profile:
+                        m.role == ChatRole.assistant || m.scheduledJob != null
+                        ? c.hob.name
+                        : null,
                   ),
             queued: queued.contains(m),
             showTime: endOfTurn(i),
@@ -1311,10 +1323,7 @@ class _MessageRow extends StatelessWidget {
   }
 }
 
-/// A quiet chip summarizing consecutive tool calls; tap to expand.
-/// A scheduled job's output handed to the Hob: not something the user
-/// wrote, so not a bubble on their side. A card across the chat, headed by
-/// the job's name; a long output folds until it is opened.
+/// A run has one primary result. Its source stays selectable in the disclosure.
 class _ScheduledOutputCard extends StatefulWidget {
   const _ScheduledOutputCard({required this.message, this.readButton});
 
@@ -1326,81 +1335,107 @@ class _ScheduledOutputCard extends StatefulWidget {
 }
 
 class _ScheduledOutputCardState extends State<_ScheduledOutputCard> {
-  static const _foldAt = 600;
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final s = Strings.of(context);
     final m = widget.message;
-    final long = m.text.length > _foldAt;
-    final folded = long && !m.expanded;
-    final text = folded
-        ? '${m.text.substring(0, _foldAt).trimRight()}…'
-        : m.text;
-    return Padding(
-      padding: const EdgeInsets.only(top: 14, bottom: 6),
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-        decoration: BoxDecoration(
-          color: cs.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: cs.outlineVariant),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.schedule, size: 16, color: cs.primary),
-                const SizedBox(width: 6),
-                Text(
-                  s.scheduledRun,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: cs.primary,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    m.scheduledJob!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                Text(
-                  clockTime(m.time),
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: cs.onSurfaceVariant,
-                  ),
-                ),
-                ?widget.readButton,
-              ],
-            ),
-            if (text.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              MessageMarkdown(
-                data: text,
-                styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
-                  p: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
+    final text = m.displayedText;
+    final name = Text(
+      m.scheduledJob!,
+      style: theme.textTheme.labelLarge?.copyWith(color: cs.primary),
+    );
+    final time = Text(
+      clockTime(m.time),
+      style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant),
+    );
+    final sheet = MarkdownStyleSheet.fromTheme(theme)
+        .copyWith(p: chatMessageStyle(theme), blockSpacing: 6);
+
+    return ChatReplyCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.schedule, size: 18, color: cs.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    if (box.maxWidth <
+                        MediaQuery.textScalerOf(context).scale(280)) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [name, time],
+                      );
+                    }
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: name),
+                        const SizedBox(width: 8),
+                        time,
+                      ],
+                    );
+                  },
                 ),
               ),
             ],
-            if (long)
-              TextButton(
+          ),
+          if (text.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            MessageMarkdown(data: text, styleSheet: sheet),
+          ],
+          if (m.hasOriginal) ...[
+            Semantics(
+              expanded: m.expanded,
+              child: TextButton(
                 style: TextButton.styleFrom(
                   padding: EdgeInsets.zero,
-                  visualDensity: VisualDensity.compact,
+                  alignment: AlignmentDirectional.centerStart,
                 ),
                 onPressed: () => setState(() => m.expanded = !m.expanded),
-                child: Text(m.expanded ? s.showLess : s.showMore),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      m.expanded ? Icons.expand_less : Icons.expand_more,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 4),
+                    Flexible(child: Text(s.originalJobOutput)),
+                  ],
+                ),
+              ),
+            ),
+            if (m.expanded)
+              MessageMarkdown(
+                data: m.text,
+                styleSheet: sheet.copyWith(
+                  p: theme.textTheme.bodyMedium?.copyWith(
+                    color: cs.onSurfaceVariant,
+                    height: 1.45,
+                  ),
+                ),
               ),
           ],
-        ),
+          if (m.replyTools.isNotEmpty)
+            _ActivityRow(
+              message: m.replyActivity,
+              onToggle: () => setState(
+                () => m.replyActivity.expanded = !m.replyActivity.expanded,
+              ),
+            ),
+          if (text.isNotEmpty)
+            MessageActionBar(
+              key: ObjectKey(m),
+              text: text,
+              readButton: widget.readButton,
+            ),
+        ],
       ),
     );
   }
