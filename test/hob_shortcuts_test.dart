@@ -220,9 +220,25 @@ void main() {
     await tester.enterText(find.byType(TextField), '');
     await tester.pumpAndSettle();
 
-    tester.view.physicalSize = const Size(393, 852);
     tester.platformDispatcher.clearTextScaleFactorTestValue();
+    final face = find.descendant(
+      of: shortcut('inbox'),
+      matching: find.byType(HobAvatar),
+    );
+    final title = find.descendant(
+      of: shortcut('inbox'),
+      matching: find.text('Inbox'),
+    );
+    tester.view.physicalSize = const Size(800, 600);
     await tester.pumpAndSettle();
+    expect(tester.getTopRight(face).dx, lessThan(tester.getTopLeft(title).dx));
+    expect(find.byKey(const ValueKey('dashboard-attention')), findsNothing);
+    tester.view.physicalSize = const Size(393, 852);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getBottomLeft(face).dy,
+      lessThan(tester.getTopLeft(title).dy),
+    );
     await tester.tap(
       find.descendant(of: shortcut('inbox'), matching: find.byType(HobAvatar)),
     );

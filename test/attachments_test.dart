@@ -422,7 +422,7 @@ void main() {
         expect(find.text('Stop'), findsOneWidget);
 
         await tester.enterText(input, 'Next message');
-        await tester.tap(find.text('Queue'));
+        await tester.tap(find.byTooltip('Add to queue'));
         await pumpUntil(
           tester,
           () => chat.queuedMessages.isNotEmpty && !chat.sendingFollowUp,
@@ -430,6 +430,9 @@ void main() {
         expect(chat.queuedMessages.single.text, 'Next message');
         expect(find.text('Queued'), findsOneWidget);
 
+        tester.view.physicalSize = const Size(393, 852);
+        await tester.pump();
+        expect(find.text('Queue'), findsOneWidget);
         await tester.enterText(input, 'Please keep it short');
         await tester.tap(find.byTooltip('Send options'));
         await tester.pump();

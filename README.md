@@ -51,9 +51,9 @@ No server yet? [Try the demo](#try-it-without-a-server).
   from the composer.
 - **Attachments.** Send photos, files up to 16 MB and links, or share them
   into a Hob from any other app.
-- **Needs you.** A floating bell appears in the roster when an approval or
-  question is waiting. Press and hold to drag it. Your device remembers where
-  you placed it.
+- **Needs you.** The header bell appears for pending questions and approvals.
+  Tap it to open the chat for one request or see the overview for several.
+  The conversation preview highlights the question or approval in orange.
 - **Notifications.** Get a private alert when a Hob finishes a reply or
   waits for you.
 - **Several servers.** Add each server as its own account with a name

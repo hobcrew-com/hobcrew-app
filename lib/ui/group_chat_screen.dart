@@ -1544,9 +1544,8 @@ class _GroupComposer extends StatelessWidget {
                     if (voiceCallsSupported)
                       VoiceCallButton(onStart: onStartCall),
                     if (chat.busy)
-                      FilledButton(
+                      QueueSendButton(
                         onPressed: canSend && draft.ready ? onSend : null,
-                        child: Text(s.queueSend),
                       )
                     else
                       IconButton.filled(

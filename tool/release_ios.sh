@@ -61,7 +61,7 @@ if xcode-select -p | grep -qi beta; then
 fi
 
 VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
-BUILD=$(git rev-list --count HEAD)
+BUILD=${BUILD_NUMBER:-$(git rev-list --count HEAD)}
 SHA=$(git rev-parse --short HEAD)
 STAMP=$(date +%Y-%m-%dT%H:%M)
 
