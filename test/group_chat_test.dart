@@ -28,6 +28,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'credentials_test.dart' show settle, waitFor;
 import 'fake_hermes_server.dart';
+import 'read_sync_helper.dart';
 import 'fake_voice_engine.dart';
 
 class _GroupFilePicker extends AttachmentPickers {
@@ -246,6 +247,11 @@ void main() {
       );
       await tester.tap(find.byTooltip('Označit vše jako přečtené'));
       await tester.pumpAndSettle();
+      await expectReadsSent(
+        tester,
+        app,
+        () => server.readMarkers.containsValue(log.length),
+      );
       expect(app.groupUnreadMessageCount(app.groupById(id)!), 0);
       expect(find.byTooltip('Označit vše jako přečtené'), findsNothing);
     });
