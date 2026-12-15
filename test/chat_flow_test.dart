@@ -368,6 +368,55 @@ void main() {
   group('canonical dialect (gateway Webapp)', () {
     setUp(() => server.canonical = true);
 
+    for (final mode in ['supported', 'missing', 'denied']) {
+      test('profile prompt history with $mode RPC', () async {
+        final http = await signedIn();
+        final rpc = HermesRpc(http);
+        final bots = await roster(rpc);
+        final chat = ChatController(
+          rpc: rpc,
+          hob: bots.first,
+          roster: () => bots,
+        );
+        addTearDown(() async {
+          chat.dispose();
+          await rpc.dispose();
+          http.close();
+        });
+        if (mode != 'missing') {
+          server.promptHistory = {
+            'default': ['Find secret'],
+            if (mode == 'supported') 'cto': ['Find bugs'],
+          };
+        }
+        await chat.start();
+        final history = chat.promptHistory;
+        await Future.wait([history.refresh(), history.refresh()]);
+        final supported = mode == 'supported';
+        expect(history.suggest('Find'), supported ? 'Find bugs' : null);
+        await chat.send('@hermes test', fromComposer: true);
+        if (supported) {
+          await waitFor(() => history.suggest('@hermes') != null);
+          expect(server.promptHistory!['cto']!.first, '@hermes test');
+          expect(server.promptHistory!['default'], ['Find secret']);
+        } else {
+          await Future<void>.delayed(Duration.zero);
+          expect(history.suggest('@hermes'), isNull);
+        }
+        expect(chat.error, isNull);
+        expect(
+          server.calls.where((m) => m['method'] == 'prompt.history.list'),
+          hasLength(1),
+        );
+        expect(
+          server.calls.where((m) => m['method'] == 'prompt.history.add'),
+          hasLength(supported ? 1 : 0),
+        );
+        history.reset();
+        expect(history.suggest('Find'), isNull);
+      });
+    }
+
     test(
       'a replayed scheduled start yields just one result with its original',
       () async {

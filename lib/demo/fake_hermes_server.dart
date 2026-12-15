@@ -24,6 +24,8 @@ class FakeHermesServer {
   /// Speak the canonical session-authority dialect (gateway Webapp): strict
   /// params, prompts as events, generation-fenced controls.
   bool canonical = false;
+  // Null emulates a gateway predating prompt.history.
+  Map<String, List<String>>? promptHistory;
   bool simulateBusyInput = false;
   final _turnQueues = <String, List<Map<String, dynamic>>>{};
   final _runningTurns = <String, int>{};
@@ -853,6 +855,26 @@ class FakeHermesServer {
         }
       }
       switch (method) {
+        case 'prompt.history.list' || 'prompt.history.add'
+            when promptHistory != null:
+          final entries = promptHistory![params['profile']];
+          if (entries == null) {
+            send({
+              'id': id,
+              'error': {'code': 4001, 'message': 'permission_denied'},
+            });
+          } else if (method == 'prompt.history.list') {
+            send({
+              'id': id,
+              'result': {'entries': entries},
+            });
+          } else {
+            entries.insert(0, params['text'] as String);
+            send({
+              'id': id,
+              'result': {'ok': true},
+            });
+          }
         case 'approval.respond':
           if (!approvalAnswer.isCompleted) {
             approvalAnswer.complete({'choice': params['choice']});
