@@ -641,6 +641,8 @@ class StringsCs extends Strings {
   @override
   String get thinking => 'Přemýšlí…';
   @override
+  String get insertPrompt => 'Vložit';
+  @override
   String get messageHint => 'Napiš zprávu';
   @override
   String get stop => 'Zastavit';

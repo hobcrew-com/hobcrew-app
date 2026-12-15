@@ -17,6 +17,7 @@ import '../state/voice_reply_buffer.dart';
 import '../state/composer_draft.dart';
 import 'placeholders.dart';
 import 'prompt_card.dart';
+import 'prompt_completion.dart';
 import 'sheets.dart';
 import 'attachments_ui.dart';
 import 'chat_search_bar.dart';
@@ -185,9 +186,17 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
     super.initState();
     _scroll.addListener(_onScroll);
     _input.addListener(_onInputChanged);
+    _focus.addListener(_refreshHistory);
+  }
+
+  void _refreshHistory() {
+    if (!_focus.hasFocus || !mounted) return;
+    final chat = context.read<ChatController>();
+    if (chat.ready) unawaited(chat.promptHistory.refresh());
   }
 
   void _onInputChanged() {
+    _refreshHistory();
     final sel = _input.selection;
     final active = sel.isValid && sel.isCollapsed
         ? Mentions.activeQuery(_input.text, sel.baseOffset)
@@ -312,12 +321,14 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
     HapticFeedback.lightImpact();
     if (c.queueMode || steer) {
       final items = draft.items.toList();
+      final history = c.promptHistory;
       final accepted = await c.sendFollowUp(
         text,
         attachments: [for (final item in items) ?item.uploaded],
         steer: steer,
       );
       if (!accepted) return;
+      unawaited(history.remember(text));
       for (final item in items) {
         draft.remove(item);
       }
@@ -325,7 +336,7 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
       if (_input.text == text) _input.clear();
     } else {
       _input.clear();
-      unawaited(c.send(text, attachments: draft.take()));
+      unawaited(c.send(text, attachments: draft.take(), fromComposer: true));
     }
     _focus.requestFocus();
     if (_scroll.hasClients) _jumpToBottom();
@@ -688,6 +699,8 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
                   : const {},
               child: ChatComposerFooter(
                 child: _Composer(
+                  completionEnabled:
+                      !_mentionOpen && !chatVoice.dictating(this),
                   controller: _input,
                   focusNode: _focus,
                   chat: c,
@@ -1786,6 +1799,7 @@ class _TypingRow extends StatelessWidget {
 class _Composer extends StatelessWidget {
   const _Composer({
     required this.controller,
+    required this.completionEnabled,
     required this.focusNode,
     required this.chat,
     required this.draft,
@@ -1794,6 +1808,7 @@ class _Composer extends StatelessWidget {
     required this.onSteer,
   });
 
+  final bool completionEnabled;
   final TextEditingController controller;
   final FocusNode focusNode;
   final ChatController chat;
@@ -1836,70 +1851,83 @@ class _Composer extends StatelessWidget {
             DraftStrip(draft: draft),
             ChatComposerFrame(
               focusNode: focusNode,
-              child: Row(
-                children: [
-                  AttachButton(draft: draft, enabled: canAttach),
-                  Expanded(
-                    child: ChatSendShortcut(
-                      onSend: onSend,
-                      child: TextField(
-                        controller: controller,
-                        focusNode: focusNode,
-                        readOnly: chat.sendingFollowUp,
-                        textAlignVertical: TextAlignVertical.center,
-                        minLines: 1,
-                        maxLines: 6,
-                        style: chatMessageStyle(theme),
-                        textInputAction: TextInputAction.newline,
-                        // Android keyboards insert clipboard images and GIFs.
-                        contentInsertionConfiguration:
-                            ContentInsertionConfiguration(
-                              onContentInserted: (content) {
-                                final data = content.data;
-                                if (!canAttach ||
-                                    data == null ||
-                                    data.isEmpty) {
-                                  return;
-                                }
-                                draft.addImage(
-                                  data,
-                                  Uri.tryParse(content.uri)
-                                          ?.pathSegments
-                                          .lastOrNull ??
-                                      'pasted-image',
-                                  mime: content.mimeType,
-                                );
-                              },
+              padding: const EdgeInsets.all(4),
+              child: PromptCompletion(
+                history: chat.promptHistory,
+                input: controller,
+                focus: focusNode,
+                enabled:
+                    completionEnabled && chat.ready && !chat.sendingFollowUp,
+                child: Row(
+                  children: [
+                    AttachButton(draft: draft, enabled: canAttach),
+                    Expanded(
+                      child: ChatSendShortcut(
+                        onSend: onSend,
+                        child: PromptField(
+                          field: TextField(
+                            controller: controller,
+                            focusNode: focusNode,
+                            readOnly: chat.sendingFollowUp,
+                            textAlignVertical: TextAlignVertical.center,
+                            minLines: 1,
+                            maxLines: 6,
+                            style: chatMessageStyle(theme),
+                            textInputAction: TextInputAction.newline,
+                            // Android keyboards insert clipboard images and GIFs.
+                            contentInsertionConfiguration:
+                                ContentInsertionConfiguration(
+                                  onContentInserted: (content) {
+                                    final data = content.data;
+                                    if (!canAttach ||
+                                        data == null ||
+                                        data.isEmpty) {
+                                      return;
+                                    }
+                                    draft.addImage(
+                                      data,
+                                      Uri.tryParse(content.uri)
+                                              ?.pathSegments
+                                              .lastOrNull ??
+                                          'pasted-image',
+                                      mime: content.mimeType,
+                                    );
+                                  },
+                                ),
+                            decoration: chatMessageDecoration(
+                              theme,
+                              s.messageHint,
                             ),
-                        decoration: chatMessageDecoration(theme, s.messageHint),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                  if (voiceCallsSupported)
-                    VoiceCallButton(onStart: onStartCall),
-                  if (chat.queueMode)
-                    _BusySendButton(
-                      onSend: canSend ? onSend : null,
-                      onSteer: canSend && draft.isEmpty ? onSteer : null,
-                      showOptions: chat.canSteer,
-                      controller: controller,
-                    )
-                  else
-                    IconButton.filled(
-                      tooltip: !draft.ready
-                          ? s.waitForUploads
-                          : chat.needsModel
-                          ? s.chooseModel
-                          : s.send,
-                      onPressed: canSend ? onSend : null,
-                      icon: Icon(
-                        chat.needsModel
-                            ? Icons.memory_outlined
-                            : Icons.arrow_upward,
-                        size: 20,
+                    if (voiceCallsSupported)
+                      VoiceCallButton(onStart: onStartCall),
+                    if (chat.queueMode)
+                      _BusySendButton(
+                        onSend: canSend ? onSend : null,
+                        onSteer: canSend && draft.isEmpty ? onSteer : null,
+                        showOptions: chat.canSteer,
+                        controller: controller,
+                      )
+                    else
+                      IconButton.filled(
+                        tooltip: !draft.ready
+                            ? s.waitForUploads
+                            : chat.needsModel
+                            ? s.chooseModel
+                            : s.send,
+                        onPressed: canSend ? onSend : null,
+                        icon: Icon(
+                          chat.needsModel
+                              ? Icons.memory_outlined
+                              : Icons.arrow_upward,
+                          size: 20,
+                        ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: 4),

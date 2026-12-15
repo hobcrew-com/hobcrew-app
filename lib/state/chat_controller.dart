@@ -8,6 +8,7 @@ import '../api/models.dart';
 import '../l10n/strings.dart';
 import 'mentions.dart';
 import 'notifications.dart';
+import 'prompt_history.dart';
 
 enum ExternalTurn { other, hob, scheduled }
 
@@ -41,6 +42,7 @@ class ChatController extends ChangeNotifier {
     this.saveHistory,
   }) {
     _hob = hob;
+    promptHistory = PromptHistory(rpc, hob.name);
     _eventSub = rpc.events.listen(_onEvent);
     _requestSub = rpc.serverRequests.listen(_onServerRequest);
     _reconnectSub = rpc.onReconnected.listen((_) {
@@ -53,6 +55,7 @@ class ChatController extends ChangeNotifier {
       }
     });
     _statusSub = rpc.statusStream.listen((status) {
+      if (status != ConnectionStatus.connected) promptHistory.reset();
       if (status == ConnectionStatus.connected &&
           !_watchOnly &&
           _sessionId == null &&
@@ -114,6 +117,7 @@ class ChatController extends ChangeNotifier {
 
   final HermesRpc rpc;
   late Hob _hob;
+  late PromptHistory promptHistory;
 
   /// Re-reads the roster and returns the hob's current canonical session.
   final Future<SessionSummary?> Function(String profile)? findCanonical;
@@ -267,9 +271,14 @@ class ChatController extends ChangeNotifier {
 
   void updateHob(Hob hob) {
     final old = _hob;
+    if (old.name != hob.name) {
+      promptHistory.dispose();
+      promptHistory = PromptHistory(rpc, hob.name);
+    }
     _hob = hob;
     // An edited profile shows in the chat header right away.
-    if (old.displayName != hob.displayName ||
+    if (old.name != hob.name ||
+        old.displayName != hob.displayName ||
         old.shape != hob.shape ||
         old.color != hob.color ||
         old.description != hob.description) {
@@ -615,6 +624,7 @@ class ChatController extends ChangeNotifier {
   /// `ComposerDraft`), the way the dashboard composer does.
   Future<void> send(
     String text, {
+    bool fromComposer = false,
     List<ChatAttachment> attachments = const [],
   }) async {
     final trimmed = text.trim();
@@ -633,12 +643,17 @@ class ChatController extends ChangeNotifier {
       await sendFollowUp(trimmed, attachments: attachments);
       return;
     }
-    await _sendTurn(trimmed, attachments);
+    await _sendTurn(
+      trimmed,
+      attachments,
+      history: fromComposer ? promptHistory : null,
+    );
   }
 
   Future<void> _sendTurn(
     String trimmed,
     List<ChatAttachment> attachments, {
+    PromptHistory? history,
     bool fromLegacyQueue = false,
   }) async {
     final submitting = _submittingTurn = Completer<void>();
@@ -668,6 +683,7 @@ class ChatController extends ChangeNotifier {
         submissionId: submissionId,
         queued: fromLegacyQueue,
       );
+      unawaited(history?.remember(trimmed));
     } on RpcException catch (e) {
       if (e.isSessionGone && _storedId != null) {
         await _reattach(drainQueued: false);
@@ -678,6 +694,7 @@ class ChatController extends ChangeNotifier {
             submissionId: submissionId,
             queued: fromLegacyQueue,
           );
+          unawaited(history?.remember(trimmed));
           return;
         } catch (e2) {
           _failTurn('$e2');
@@ -1805,6 +1822,7 @@ class ChatController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    promptHistory.dispose();
     _eventSub.cancel();
     _requestSub.cancel();
     _reconnectSub.cancel();

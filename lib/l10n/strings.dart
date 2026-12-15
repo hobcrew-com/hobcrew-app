@@ -345,6 +345,7 @@ abstract class Strings {
   String get copy;
   String get copied;
   String get thinking;
+  String get insertPrompt;
   String get messageHint;
   String get stop;
   String get send;

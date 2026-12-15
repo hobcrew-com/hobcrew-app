@@ -628,6 +628,8 @@ class StringsEn extends Strings {
   @override
   String get thinking => 'Thinking…';
   @override
+  String get insertPrompt => 'Insert';
+  @override
   String get messageHint => 'Write a message';
   @override
   String get stop => 'Stop';

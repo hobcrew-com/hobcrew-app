@@ -20,9 +20,7 @@ final _fold = {
     for (final char in entry.value.split('')) char: entry.key,
 };
 
-String foldHobName(String name) => name
-    .trim()
-    .toLowerCase()
-    .split('')
-    .map((char) => _fold[char] ?? char)
-    .join();
+String foldHobName(String name) => foldAccents(name.trim());
+
+String foldAccents(String text) =>
+    text.toLowerCase().split('').map((char) => _fold[char] ?? char).join();
