@@ -98,9 +98,10 @@ replies are canned, and the demo starts fresh each time you open the app.
 - Participating HobCrew Boxes can notify you of activity in individual
   Bot Chats while the app is in the background. Group chat alerts depend on
   the app's connection.
-- Unread marks, collapsed folders and folder order stay on each device. A
-  chat you read elsewhere still shows as unread here; *Mark all as read* in
-  the account menu clears it.
+- With a compatible HobCrew Box, reading a direct or group chat clears its
+  unread count on your other devices signed into the same account. This
+  also works with *Mark all as read*. Older servers keep read marks on each
+  device. Collapsed folders and folder order stay local.
 - Not supported yet: the SESSIONS tab, group chats with Hobs from another
   gateway and routing settings.
 - Group chat files and photos are available when your Hermes server supports

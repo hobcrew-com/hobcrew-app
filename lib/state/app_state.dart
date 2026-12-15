@@ -20,6 +20,7 @@ import '../api/team_catalog.dart';
 import '../demo/demo_hermes.dart';
 import '../l10n/strings.dart';
 import 'biometrics.dart';
+import 'read_sync.dart';
 import 'chat_controller.dart';
 import 'composer_draft.dart';
 import 'credentials_store.dart';
@@ -382,7 +383,11 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  ReadSync? _reads;
+
   void _setupClients(HermesHttp http) {
+    _reads?.close();
+    _reads = ReadSync(http, '$_localKey::pendingReads', _applyReads);
     // Bound to this account: a late response must not write its cookies
     // into the account switched to meanwhile.
     final account = activeId;
@@ -851,6 +856,8 @@ class AppState extends ChangeNotifier {
     final historyAccount = _historyAccount;
     final http = _http;
     final rpc = _rpc;
+    _reads?.close();
+    _reads = null;
     _http = null;
     if (!_disposed && http != null) {
       _pendingPush = null;
@@ -963,6 +970,14 @@ class AppState extends ChangeNotifier {
       }
       if (seededSeen) unawaited(_saveSeen());
       _syncWatchers();
+      if (openHob != null &&
+          appActive &&
+          !locked &&
+          _chats[openHob]?.ready == true) {
+        markSeen(openHob!);
+      }
+      _applyReads();
+      unawaited(_reads?.sync());
       unawaited(_refreshUnreadCounts());
       unawaited(refreshGroups());
     } catch (e) {
@@ -2080,15 +2095,68 @@ class AppState extends ChangeNotifier {
     final prev = openHob;
     openHob = name;
     if (name != null) {
-      markSeen(name);
+      markSeen(name, opened: true);
       unawaited(_notifier.clear(NotifyTarget.hob(name).key));
     }
     if (prev != null && prev != name) markSeen(prev);
     Future.microtask(notifyListeners);
   }
 
-  void markSeen(String name) {
-    _seen[name] = DateTime.now().millisecondsSinceEpoch;
+  String _hobKey(Hob hob) => ReadSync.key('hob', hob.name, hob.canonical?.id);
+  String _roomKey(GroupRoom room) =>
+      ReadSync.key('group', room.roomId, room.authorityEpoch);
+
+  void _applyReads() {
+    final reads = _reads;
+    if (_disposed || reads == null) return;
+    var direct = false;
+    var grouped = false;
+    for (final hob in [...hobs, ..._hiddenHobs]) {
+      final latest = hob.canonical?.lastActive?.millisecondsSinceEpoch ?? 0;
+      final cursor = min(latest, reads.cursor(_hobKey(hob)));
+      if (cursor <= (_seen[hob.name] ?? 0)) continue;
+      _seen[hob.name] = cursor;
+      direct = true;
+      if (cursor == latest && requestsFor(hob).isEmpty) {
+        unawaited(_notifier.clear(NotifyTarget.hob(hob.name).key));
+      }
+    }
+    for (final room in groups) {
+      final id = room.roomId;
+      final latest = _latestSeq(room);
+      final cursor = min(latest, reads.cursor(_roomKey(room)));
+      if (cursor <= (_groupSeen[id] ?? 0)) continue;
+      _groupSeen[id] = cursor;
+      grouped = true;
+      _groupCursor[id] = max(_groupCursor[id] ?? 0, cursor);
+      if (cursor == latest && requestsForGroup(room).isEmpty) {
+        unawaited(_notifier.clear(NotifyTarget.group(id).key));
+      }
+    }
+    if (direct) {
+      unawaited(_saveSeen());
+      unawaited(_refreshUnreadCounts());
+    }
+    if (grouped) {
+      unawaited(_saveGroupSeen());
+      unawaited(_refreshGroupUnreadCounts());
+    }
+    if (direct || grouped) notifyListeners();
+  }
+
+  void _recordHob(Hob hob) {
+    final activity = hob.canonical?.lastActive?.millisecondsSinceEpoch ?? 0;
+    if (activity <= 0) return;
+    _seen[hob.name] = max(_seen[hob.name] ?? 0, activity);
+    _reads?.mark(_hobKey(hob), activity);
+  }
+
+  // An explicit open can arrive before macOS reports window focus.
+  // Passive turn updates must still respect background and lock state.
+  void markSeen(String name, {bool opened = false}) {
+    final hob = hobNamed(name);
+    if (hob == null || locked || (!appActive && !opened)) return;
+    _recordHob(hob);
     unawaited(_saveSeen());
   }
 
@@ -2100,15 +2168,13 @@ class AppState extends ChangeNotifier {
 
   /// Every Hob (hidden ones too) and every group chat counts as read.
   /// The app's notifications go away.
-  /// Read markers stay on this device, so
-  /// this is how chats read on another device stop showing as unread here.
   void markAllRead() {
-    final now = DateTime.now().millisecondsSinceEpoch;
     for (final b in [...hobs, ..._hiddenHobs]) {
-      _seen[b.name] = now;
+      _recordHob(b);
     }
     for (final r in groups) {
       _groupSeen[r.roomId] = _latestSeq(r);
+      _reads?.mark(_roomKey(r), _groupSeen[r.roomId]!);
     }
     unawaited(_saveSeen());
     unawaited(_saveGroupSeen());
@@ -2192,6 +2258,7 @@ class AppState extends ChangeNotifier {
         }
       }
       if (seeded) unawaited(_saveGroupSeen());
+      _applyReads();
       unawaited(_refreshGroupUnreadCounts());
       for (final r in rooms) {
         final cursor = _groupCursor[r.roomId];
@@ -2466,17 +2533,18 @@ class AppState extends ChangeNotifier {
     final prev = openGroup;
     openGroup = roomId;
     if (roomId != null) {
-      markGroupSeen(roomId);
+      markGroupSeen(roomId, opened: true);
       unawaited(_notifier.clear(NotifyTarget.group(roomId).key));
     }
     if (prev != null && prev != roomId) markGroupSeen(prev);
     Future.microtask(notifyListeners);
   }
 
-  void markGroupSeen(String roomId) {
+  void markGroupSeen(String roomId, {bool opened = false}) {
     final r = groupById(roomId);
-    if (r == null) return;
+    if (r == null || locked || (!appActive && !opened)) return;
     _groupSeen[roomId] = _latestSeq(r);
+    _reads?.mark(_roomKey(r), _groupSeen[roomId]!);
     unawaited(_saveGroupSeen());
   }
 
@@ -2727,6 +2795,7 @@ class AppState extends ChangeNotifier {
       unawaited(_notifier.clear(NotifyTarget.hob(openHob!).key));
     }
     if (value && openGroup != null) {
+      markGroupSeen(openGroup!);
       unawaited(_notifier.clear(NotifyTarget.group(openGroup!).key));
     }
   }
@@ -3348,15 +3417,19 @@ class AppState extends ChangeNotifier {
 
   Future<void> _saveSeen() async {
     try {
+      final key = '$_localKey::seen';
+      final value = jsonEncode(_seen);
       final p = await SharedPreferences.getInstance();
-      await p.setString('$_localKey::seen', jsonEncode(_seen));
+      await p.setString(key, value);
     } catch (_) {}
   }
 
   Future<void> _saveGroupSeen() async {
     try {
+      final key = '$_localKey::groupSeen';
+      final value = jsonEncode(_groupSeen);
       final p = await SharedPreferences.getInstance();
-      await p.setString('$_localKey::groupSeen', jsonEncode(_groupSeen));
+      await p.setString(key, value);
     } catch (_) {}
   }
 

@@ -112,8 +112,13 @@ or `group:<room id>` (a bare name from an older version is a Hob). With the
 biometric lock on, the lock screen comes first and the chat opens after
 unlocking.
 
-Read markers and notifications are per device: reading a chat on the phone
-does not clear it on the desktop, because Hermes keeps no read state to share.
+HobCrew syncs read positions across devices signed into the same account on
+a compatible HobCrew Box. Opening a chat or marking all as read queues a
+position for the server. Direct chats use server activity time in milliseconds
+and groups use the event sequence within the current log epoch. The first
+local snapshot is never published as a read. The app retries pending updates
+on reconnect and checks for reads when the roster refreshes (on resume and
+every 20 seconds while connected). Older servers keep device-local behavior.
 *Mark all as read* in the account menu (shown while anything is unread) marks
 every Hob, hidden ones included, and every group chat as read and clears the
 app's notifications.

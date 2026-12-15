@@ -7,6 +7,8 @@ import 'dart:io';
 /// drive it, and the app's demo mode ([DemoHermes]) serves demo data from it.
 class FakeHermesServer {
   late HttpServer _server;
+  final readMarkers = <String, int>{};
+  int readStatus = 200;
   final Set<String> _tickets = {};
   final List<Map<String, dynamic>> received = [];
   String? lastWsOrigin;
@@ -514,6 +516,23 @@ class FakeHermesServer {
     }
     if (!_authed(r)) {
       return _json(r, 401, {'error': 'unauthenticated', 'reason': 'no_cookie'});
+    }
+    if (path == '/api/hobcrew/read-markers' && r.method == 'POST') {
+      final Map body;
+      try {
+        body = jsonDecode(await utf8.decodeStream(r)) as Map;
+      } on IOException {
+        // App closed the connection during sign-out.
+        return;
+      }
+      if (readStatus != 200) return _json(r, readStatus, {});
+      for (final entry in (body['markers'] as Map).entries) {
+        final value = entry.value as int;
+        if (value > (readMarkers[entry.key] ?? 0)) {
+          readMarkers[entry.key as String] = value;
+        }
+      }
+      return _json(r, 200, {'markers': readMarkers});
     }
     if (path == '/auth/logout' && r.method == 'POST') {
       logoutRequests++;

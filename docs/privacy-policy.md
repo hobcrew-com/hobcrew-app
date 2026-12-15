@@ -1,6 +1,6 @@
 # HobCrew privacy policy
 
-Last updated: 9 December 2026
+Last updated: 15 December 2026
 
 HobCrew is a chat app for a Hermes Agent server that you run or have
 access to. This policy explains what the app does with your data.
@@ -15,6 +15,11 @@ The app has no analytics, advertising or crash-reporting SDKs.
 What you send in a chat (messages, photos, files, links) goes to the Hermes
 server you are signed in to, and that server's operator decides how it is
 stored and used. If you run the server yourself, that is you.
+
+To keep unread counts in sync across your devices, HobCrew shares a coded
+chat identifier and the time or position of the last read message with your
+server if it supports this feature. The server stores these positions for
+your account. This update contains no message text or attachments.
 
 ## Push notifications
 

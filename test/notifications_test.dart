@@ -14,6 +14,7 @@ import 'package:hobs/l10n/strings_cs.dart';
 import 'package:hobs/state/app_state.dart';
 import 'package:hobs/state/chat_controller.dart';
 import 'package:hobs/state/notifications.dart';
+import 'package:hobs/state/read_sync.dart';
 import 'package:hobs/ui/attention_screen.dart';
 import 'package:hobs/ui/chat_screen.dart';
 import 'package:hobs/ui/group_chat_screen.dart';
@@ -999,6 +1000,89 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 200));
       expect(notifier.shown, hasLength(2));
       app.dispose();
+    });
+
+    test('two clients exchange direct and group reads without swallowing later replies', () async {
+      addRoom('r1');
+      final phone = await signedIn();
+      addTearDown(phone.dispose);
+      final mac = await signedIn();
+      addTearDown(mac.dispose);
+      await waitFor(() => phone.groups.isNotEmpty && mac.groups.isNotEmpty);
+      expect(server.readMarkers, isEmpty);
+      final session = server.roster.first['canonical_session'] as Map;
+      void reply(int timestamp) {
+        session['last_active'] = timestamp;
+        server.restHistoryByProfile['cto'] = [
+          {'role': 'assistant', 'text': 'Test', 'timestamp': timestamp},
+        ];
+      }
+
+      reply(1795187100);
+      server.postMemberMessage('r1', 'cto', 'Done');
+      await phone.refreshHobs();
+      await mac.refreshHobs();
+      await waitFor(
+        () =>
+            mac.unreadMessageCount(mac.hobNamed('cto')!) == 1 &&
+            mac.isGroupUnread(mac.groupById('r1')!),
+      );
+      await waitFor(() => phone.isGroupUnread(phone.groupById('r1')!));
+      // A Mac can deliver the click before the window focus event.
+      phone.setAppActive(false);
+      phone.setOpenHob('cto');
+      phone.setOpenHob(null);
+      phone.setOpenGroup('r1');
+      phone.setOpenGroup(null);
+      phone.setAppActive(true);
+      await waitFor(() => server.readMarkers.length == 2);
+      await mac.refreshHobs();
+      await waitFor(() => !mac.hasUnread);
+      expect(notifier.cleared, contains('hob:cto'));
+      reply(1795187200);
+      await phone.refreshHobs();
+      await mac.refreshHobs();
+      await waitFor(
+        () => phone.unreadMessageCount(phone.hobNamed('cto')!) == 1,
+      );
+      mac.markAllRead();
+      await waitFor(() => server.readMarkers.containsValue(1795187200000));
+      await phone.refreshHobs();
+      await waitFor(() => !phone.hasUnread);
+    });
+
+    test('retry a failed read without sharing a hidden window read', () async {
+      server.readStatus = 503;
+      final app = await signedIn();
+      addTearDown(app.dispose);
+      app.setAppActive(false);
+      app.markSeen('cto');
+      app.setAppActive(true);
+      server.readStatus = 200;
+      await app.refreshHobs();
+      expect(server.readMarkers, isEmpty);
+      server.readStatus = 503;
+      app.markSeen('cto');
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(server.readMarkers, isEmpty);
+      server.readStatus = 200;
+      await app.refreshHobs();
+      await waitFor(() => server.readMarkers.isNotEmpty);
+      expect(
+        server.readMarkers[ReadSync.key('hob', 'cto', 'botchat-root')],
+        1795187000000,
+      );
+    });
+
+    test('read keys distinguish a replacement session or group log', () {
+      expect(
+        ReadSync.key('hob', 'a', 's1'),
+        isNot(ReadSync.key('hob', 'a', 's2')),
+      );
+      expect(
+        ReadSync.key('group', 'a', 1),
+        isNot(ReadSync.key('group', 'a', 2)),
+      );
     });
 
     test('mark all as read clears unread chats and the notifications, and '
