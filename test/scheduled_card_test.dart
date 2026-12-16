@@ -1,4 +1,7 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobs/api/hermes_http.dart';
@@ -22,12 +25,13 @@ import 'fake_voice_engine.dart';
 void main() {
   const title = 'Hodinová kontrola e-mailů (Gmail)';
   const output = 'Původní přehled z pondělí';
-  const reply = 'Dnes přišel jeden e-mail.';
+  const defaultReply = 'Dnes přišel jeden e-mail.';
   const s = StringsCs();
 
   Future<void> pumpCard(
     WidgetTester tester, {
     bool answered = true,
+    String reply = defaultReply,
     double scale = 1,
   }) async {
     final http = HermesHttp(baseUrl: Uri.parse('https://localhost'));
@@ -90,6 +94,51 @@ void main() {
       answered ? reply : output,
     );
   }
+
+  testWidgets('select and copy across wrapped lines of a scheduled reply', (
+    tester,
+  ) async {
+    const body =
+        'A long line of text that should wrap inside the card '
+        'and still copy as a single line.\n  Indented text.';
+    await pumpCard(tester, reply: 'Intro\n\n```text\n$body\n```\n\nEnd');
+    final paragraph = tester.renderObject<RenderParagraph>(
+      find.byWidgetPredicate(
+        (w) => w is RichText && w.text.toPlainText() == body,
+      ),
+    );
+    Offset character(int index) {
+      final box = paragraph
+          .getBoxesForSelection(
+            TextSelection(baseOffset: index, extentOffset: index + 1),
+          )
+          .single
+          .toRect();
+      return paragraph.localToGlobal(box.centerLeft + const Offset(0.1, 0));
+    }
+
+    final start = character(2);
+    final end = character(body.indexOf('.'));
+    expect(end.dy, greaterThan(start.dy));
+    String? copied;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = call.arguments['text'];
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.dragFrom(start, end - start, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(
+      LogicalKeyboardKey.metaLeft,
+      platform: 'macos',
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyC, platform: 'macos');
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft, platform: 'macos');
+    expect(copied, body.substring(2, body.indexOf('.')));
+  }, variant: const TargetPlatformVariant({TargetPlatform.macOS}));
 
   testWidgets('one action bar, original opens on demand and on a search hit', (
     tester,

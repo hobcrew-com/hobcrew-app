@@ -6,6 +6,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../api/web_links.dart';
 import '../l10n/strings.dart';
+import 'chat_detail_style.dart';
+import 'theme.dart';
 
 export '../api/web_links.dart' show messageLinkUri;
 
@@ -156,23 +158,65 @@ final _plainMessage = md.Document(
 );
 
 class MessageMarkdown extends StatelessWidget {
-  const MessageMarkdown({super.key, required this.data, this.styleSheet});
+  const MessageMarkdown({
+    super.key,
+    required this.data,
+    this.paragraphStyle,
+    this.blockSpacing = 6,
+  });
 
   final String data;
-  final MarkdownStyleSheet? styleSheet;
+  final TextStyle? paragraphStyle;
+  final double blockSpacing;
 
   @override
-  Widget build(BuildContext context) => MarkdownBody(
-    data: data,
-    imageBuilder: (uri, _, alt) {
-      final source = messageLinkUri(uri.toString());
-      return source == null
-          ? Text(alt ?? '')
-          : _RemoteImageButton(source: source, alt: alt);
-    },
-    extensionSet: _chatMarkdown,
-    styleSheet: styleSheet,
-    onTapLink: (_, href, _) => openMessageLink(context, href),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final sheet = MarkdownStyleSheet.fromTheme(theme).copyWith(
+      p: paragraphStyle ?? chatMessageStyle(theme),
+      blockSpacing: blockSpacing,
+      // Flutter paints selection before the text. Keep the background on
+      // the block decoration so it cannot cover the selection highlight.
+      code: theme.textTheme.bodySmall?.copyWith(
+        fontFamily: HobsTheme.monoFamily,
+        backgroundColor: Colors.transparent,
+      ),
+      codeblockDecoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(8),
+      ),
+    );
+    return MarkdownBody(
+      data: data,
+      imageBuilder: (uri, _, alt) {
+        final source = messageLinkUri(uri.toString());
+        return source == null
+            ? Text(alt ?? '')
+            : _RemoteImageButton(source: source, alt: alt);
+      },
+      extensionSet: _chatMarkdown,
+      styleSheet: sheet,
+      builders: {'pre': _WrappingCodeBlock(sheet)},
+      onTapLink: (_, href, _) => openMessageLink(context, href),
+    );
+  }
+}
+
+/// Keep code in the chat's SelectionArea and wrap it at the card edge.
+class _WrappingCodeBlock extends MarkdownElementBuilder {
+  _WrappingCodeBlock(this.sheet);
+
+  final MarkdownStyleSheet sheet;
+
+  @override
+  Widget visitText(md.Text text, TextStyle? preferredStyle) => Padding(
+    padding: sheet.codeblockPadding!,
+    child: Text(
+      // Match the Markdown renderer's handling of the final newline.
+      text.text.replaceFirst(RegExp(r'\n$'), ''),
+      style: sheet.code,
+      softWrap: true,
+    ),
   );
 }
 

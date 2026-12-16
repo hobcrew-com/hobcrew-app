@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:provider/provider.dart';
 
 import '../api/hermes_rpc.dart';
@@ -1256,18 +1255,6 @@ class _MessageRow extends StatelessWidget {
             children: [
               MessageMarkdown(
                 data: message.text + (message.streaming ? ' ▍' : ''),
-                styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
-                  p: chatMessageStyle(theme),
-                  blockSpacing: 6,
-                  code: theme.textTheme.bodySmall?.copyWith(
-                    fontFamily: HobsTheme.monoFamily,
-                    backgroundColor: cs.surfaceContainerHighest,
-                  ),
-                  codeblockDecoration: BoxDecoration(
-                    color: cs.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
               ),
               if (message.interrupted)
                 Padding(
@@ -1363,8 +1350,6 @@ class _ScheduledOutputCardState extends State<_ScheduledOutputCard> {
       clockTime(m.time),
       style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant),
     );
-    final sheet = MarkdownStyleSheet.fromTheme(theme)
-        .copyWith(p: chatMessageStyle(theme), blockSpacing: 6);
 
     return ChatReplyCard(
       child: Column(
@@ -1400,7 +1385,7 @@ class _ScheduledOutputCardState extends State<_ScheduledOutputCard> {
           ),
           if (text.isNotEmpty) ...[
             const SizedBox(height: 10),
-            MessageMarkdown(data: text, styleSheet: sheet),
+            MessageMarkdown(data: text),
           ],
           if (m.hasOriginal) ...[
             Semantics(
@@ -1427,11 +1412,9 @@ class _ScheduledOutputCardState extends State<_ScheduledOutputCard> {
             if (m.expanded)
               MessageMarkdown(
                 data: m.text,
-                styleSheet: sheet.copyWith(
-                  p: theme.textTheme.bodyMedium?.copyWith(
-                    color: cs.onSurfaceVariant,
-                    height: 1.45,
-                  ),
+                paragraphStyle: theme.textTheme.bodyMedium?.copyWith(
+                  color: cs.onSurfaceVariant,
+                  height: 1.45,
                 ),
               ),
           ],
@@ -1489,13 +1472,6 @@ class _SystemTurnRow extends StatelessWidget {
       SystemTurnKind.delegationDone => Icons.task_alt,
       SystemTurnKind.processDone => Icons.terminal,
     };
-    final sheet = MarkdownStyleSheet.fromTheme(theme).copyWith(
-      p: theme.textTheme.bodySmall?.copyWith(height: 1.45),
-      code: theme.textTheme.bodySmall?.copyWith(
-        fontFamily: HobsTheme.monoFamily,
-        backgroundColor: cs.surfaceContainerHighest,
-      ),
-    );
 
     Widget block(IconData icon, String heading, String body) => Container(
       width: double.infinity,
@@ -1524,7 +1500,11 @@ class _SystemTurnRow extends StatelessWidget {
           ),
           if (body.isNotEmpty) ...[
             const SizedBox(height: 4),
-            MessageMarkdown(data: body, styleSheet: sheet),
+            MessageMarkdown(
+              data: body,
+              paragraphStyle: theme.textTheme.bodySmall?.copyWith(height: 1.45),
+              blockSpacing: 8,
+            ),
           ],
         ],
       ),
