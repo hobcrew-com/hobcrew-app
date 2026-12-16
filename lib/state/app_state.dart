@@ -10,6 +10,7 @@ import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/scheduler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../api/crew_push.dart';
 import '../api/group_models.dart';
 import '../api/hermes_http.dart';
 import '../api/hermes_rpc.dart';
@@ -83,6 +84,7 @@ class AppState extends ChangeNotifier {
     Notifier? notifier,
     BackgroundTime? backgroundTime,
     this._updatePushRegistration,
+    this._updateCrewPush = updateCrewPushDevice,
     this._offlineHistory,
   }) : _store = store ?? CredentialsStore(),
        _biometrics = biometrics ?? Biometrics(),
@@ -100,10 +102,7 @@ class AppState extends ChangeNotifier {
   Future<void> _crewPushWork = Future.value();
   (String, String)? _pendingPush;
   (HermesHttp, String, String, DateTime)? _crewPushSubscription;
-  static const _managedCrewDomain = String.fromEnvironment(
-    'HOBCREW_MANAGED_CREW_DOMAIN',
-    defaultValue: 'apps.hobcrew.com',
-  );
+  final Future<bool> Function(HermesHttp, String, String, bool) _updateCrewPush;
   final OfflineHistory? _offlineHistory;
 
   String? get _historyAccount {
@@ -2855,18 +2854,35 @@ class AppState extends ChangeNotifier {
 
   void _onAlert(Hob hob, HobAlert alert) {
     if (!notificationsEnabled || _chatVisible(hob.name)) return;
-    final push = _crewPushSubscription;
-    if (!appActive &&
-        alert.kind == AlertKind.approval &&
-        push != null &&
-        identical(push.$1, _http)) {
-      return;
-    }
     unawaited(_showAlert(hob, alert));
   }
 
   Future<void> _showAlert(Hob hob, HobAlert alert) async {
-    if (alert.kind == AlertKind.reply) _releaseBackgroundTime();
+    // Firebase presents background alerts for subscribed mobile devices.
+    // Scheduled results only travel over the chat connection.
+    final mobile =
+        defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS;
+    if (!appActive &&
+        alert.kind != AlertKind.scheduledReply &&
+        (mobile || alert.kind == AlertKind.approval)) {
+      final http = _http;
+      await _crewPushWork;
+      if (_disposed ||
+          !identical(http, _http) ||
+          !notificationsEnabled ||
+          _chatVisible(hob.name)) {
+        return;
+      }
+      final push = _crewPushSubscription;
+      if (push != null &&
+          identical(push.$1, http) &&
+          push.$2 == _pushFid &&
+          DateTime.now().difference(push.$4) < const Duration(days: 30)) {
+        return;
+      }
+    }
+    if (!alert.blocking) _releaseBackgroundTime();
     await _notifier.show(
       key: NotifyTarget.hob(hob.name).key,
       title: 'HobCrew',
@@ -3118,12 +3134,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> _setCrewPush(HermesHttp http, {required bool enabled}) {
     final fid = _pushFid;
-    final host = http.baseUrl.host;
-    if (fid == null ||
-        !host.endsWith('.$_managedCrewDomain') ||
-        http.baseUrl.scheme != 'https') {
-      return Future.value();
-    }
+    if (fid == null) return Future.value();
     final code =
         languageCode ??
         Strings.resolve(PlatformDispatcher.instance.locales).languageCode;
@@ -3150,12 +3161,11 @@ class AppState extends ChangeNotifier {
         return;
       }
       try {
-        await http.postJson('/api/hobcrew/push/device', {
-          'fid': fid,
-          'enabled': enabled,
-          'language': language,
-        }, timeout: const Duration(seconds: 3));
-        if (enabled && identical(_http, http)) {
+        final subscribed = await _updateCrewPush(http, fid, language, enabled);
+        if (subscribed &&
+            enabled &&
+            identical(_http, http) &&
+            fid == _pushFid) {
           _crewPushSubscription = (http, fid, language, DateTime.now());
         }
       } catch (_) {

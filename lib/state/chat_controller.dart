@@ -1695,13 +1695,15 @@ class ChatController extends ChangeNotifier {
   ) async {
     final tail = messages.lastOrNull;
     final generation = _generation;
+    var scheduled = false;
     try {
       final origin = await check(_hob, stored);
+      scheduled = origin == ExternalTurn.scheduled;
       if (origin == ExternalTurn.hob) return;
       // Some gateways stream only the assistant text for a Bot Chat delivery.
       // Let the server restore the turn boundary instead of guessing by time
       // or text. Never replace a newer turn or a pending local submission.
-      if (origin == ExternalTurn.scheduled &&
+      if (scheduled &&
           !_disposed &&
           !_watchOnly &&
           _storedId == stored &&
@@ -1715,13 +1717,17 @@ class ChatController extends ChangeNotifier {
         await reload();
       }
     } catch (_) {}
-    if (!_disposed) _alertReply(reply, key: key);
+    if (!_disposed) _alertReply(reply, key: key, scheduled: scheduled);
   }
 
-  void _alertReply(String text, {required String? key}) {
+  void _alertReply(
+    String text, {
+    required String? key,
+    bool scheduled = false,
+  }) {
     _raise(
       key ?? 'turn:${DateTime.now().microsecondsSinceEpoch}',
-      HobAlert(AlertKind.reply, text),
+      HobAlert(scheduled ? AlertKind.scheduledReply : AlertKind.reply, text),
       live: true,
     );
   }
