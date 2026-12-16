@@ -84,7 +84,12 @@ arrow keys. The position is stored on this device. The overview also includes ch
 Opening a row takes you to the chat to read or respond.
 The overview also works with system notifications disabled.
 
-While connected, the app shows the same generic alert locally for a finished
+On Android and iOS, a confirmed push subscription for the current crew and
+installation suppresses the local copy of background chat alerts. If
+registration is in progress, the app waits for its result. Scheduled
+outputs and group activity still use local alerts.
+
+While connected, the app can show the same generic alert locally for a finished
 reply, a pending approval or question, a new group reply, or a group action
 that needs attention. When another client starts an individual turn, the app
 checks the newest user message and skips alerts for replies to another Hob.

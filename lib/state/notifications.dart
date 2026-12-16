@@ -7,7 +7,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import '../l10n/strings.dart';
 
 /// Why a hob wants the user's attention.
-enum AlertKind { reply, approval, clarify }
+enum AlertKind { reply, scheduledReply, approval, clarify }
 
 /// Something a hob did that is worth a system notification.
 class HobAlert {
@@ -23,7 +23,7 @@ class HobAlert {
   final String? id;
 
   /// True when the hob is blocked until the user answers.
-  bool get blocking => kind != AlertKind.reply;
+  bool get blocking => kind == AlertKind.approval || kind == AlertKind.clarify;
 }
 
 /// Shortens [text] to one line for a notification body: markdown marks and

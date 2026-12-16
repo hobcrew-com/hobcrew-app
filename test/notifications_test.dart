@@ -4,10 +4,14 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hobs/api/crew_push.dart';
 import 'package:hobs/api/group_models.dart';
+import 'package:hobs/api/hermes_http.dart';
 import 'package:hobs/api/hermes_rpc.dart';
 import 'package:hobs/l10n/strings.dart';
 import 'package:hobs/l10n/strings_cs.dart';
@@ -131,6 +135,8 @@ void main() {
     bool lock = false,
     Map<String, Object> prefs = const {},
     Future<void> Function(bool)? updatePushRegistration,
+    Future<bool> Function(HermesHttp, String, String, bool) updateCrewPush =
+        updateCrewPushDevice,
   }) async {
     SharedPreferences.setMockInitialValues({
       'server_url': server.baseUrl.toString(),
@@ -145,6 +151,7 @@ void main() {
       notifier: notifier,
       backgroundTime: background,
       updatePushRegistration: updatePushRegistration,
+      updateCrewPush: updateCrewPush,
     );
     await app.init();
     await settle(app);
@@ -484,6 +491,108 @@ void main() {
     registering.complete();
     await waitFor(() => updates.length == 2);
     expect(updates, [true, false]);
+  });
+
+  Future<AppState> enrolled({Future<bool>? registration}) async {
+    server.canonical = true;
+    final started = Completer<void>();
+    final app = await signedIn(
+      updateCrewPush: (http, fid, language, enabled) async {
+        if (!enabled) return false;
+        if (!started.isCompleted) started.complete();
+        return registration ?? true;
+      },
+    );
+    addTearDown(app.dispose);
+    await app.setNotificationsEnabled(true);
+    app.setPushInstallation('A' * 22);
+    await started.future;
+    return app;
+  }
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    test(
+      'background chat leaves replies and prompts to push on $platform',
+      () async {
+        debugDefaultTargetPlatformOverride = platform;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final app = await enrolled();
+        final chat = await openChat(app, leave: false);
+        final capabilities = server.calls.firstWhere(
+          (call) => call['method'] == 'client.capabilities',
+        );
+        expect(capabilities['params']['client']['name'], 'hobcrew');
+        expect(server.capabilitiesAnnounced, isTrue);
+        server.replyDelay = const Duration(milliseconds: 80);
+        await chat.send('ahoj');
+        app.onAppHidden();
+        await waitFor(() => !chat.busy);
+        expect(background.held, isFalse);
+        final hob = app.hobs.firstWhere((h) => h.name == 'cto');
+        chat.onAlert!(hob, const HobAlert(AlertKind.clarify, 'Kdy?'));
+        chat.onAlert!(hob, const HobAlert(AlertKind.approval, 'ls'));
+        await Future<void>.delayed(Duration.zero);
+        expect(notifier.shown, isEmpty);
+
+        app.setAppActive(true);
+        app.setOpenHob('default');
+        await chat.send('další');
+        await waitFor(() => notifier.shown.isNotEmpty);
+        expect(notifier.shown.single.key, 'hob:cto');
+      },
+    );
+  }
+
+  for (final accepted in [true, false]) {
+    test(
+      'a reply during push registration waits for the result ($accepted)',
+      () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final registering = Completer<bool>();
+        final app = await enrolled(registration: registering.future);
+        final chat = await openChat(app);
+        app.onAppHidden();
+        await chat.send('ahoj');
+        await waitFor(() => !chat.busy);
+        await Future<void>.delayed(Duration.zero);
+        expect(notifier.shown, isEmpty);
+        if (accepted) {
+          registering.complete(true);
+        } else {
+          registering.completeError(const SocketException('offline'));
+        }
+        await Future<void>.delayed(Duration.zero);
+        expect(notifier.shown, hasLength(accepted ? 0 : 1));
+      },
+    );
+  }
+
+  test('a non-managed URL cannot register a push device', () async {
+    final http = HermesHttp(baseUrl: server.baseUrl);
+    addTearDown(http.close);
+    expect(await updateCrewPushDevice(http, 'A' * 22, 'cs', true), isFalse);
+  });
+
+  test('scheduled outputs still notify on a subscribed phone', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final app = await enrolled();
+    await openChat(app);
+    app.onAppHidden();
+    server.history = [
+      ...server.history,
+      {
+        'role': 'user',
+        'text': '[Cronjob "[bot:cto] Daily" output — scheduled job, not the user.]\n\nReport',
+        'display_kind': 'internal_notification',
+      },
+      {'role': 'assistant', 'text': 'Summary'},
+    ];
+    await server.externalTurn('botchat-tip', text: 'Summary', generation: 4);
+    await waitFor(() => notifier.shown.isNotEmpty);
+    expect(notifier.shown.single.key, 'hob:cto');
+    expect(notifier.shown.single.blocking, isFalse);
   });
 
   test('a push only opens a Hob in the active crew after unlock', () async {
@@ -946,6 +1055,19 @@ void main() {
         },
       });
     });
+
+    test(
+      'group messages still notify locally with crew push enabled',
+      () async {
+        addRoom('r1');
+        final app = await enrolled();
+        await waitFor(() => app.groups.isNotEmpty);
+        app.onAppHidden();
+        server.postMemberMessage('r1', 'cto', 'Hotovo.');
+        await waitFor(() => notifier.shown.isNotEmpty);
+        expect(notifier.shown.single.key, 'group:r1');
+      },
+    );
 
     test('a member message notifies while the group is not on screen, not '
         'when it is, and never twice', () async {
