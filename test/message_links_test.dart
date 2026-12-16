@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobs/l10n/strings.dart';
 import 'package:hobs/ui/message_links.dart';
+import 'package:hobs/ui/theme.dart';
 
 void main() {
   const address = 'https://example.org/a%20b?next=%2Fdocs&lang=cs#intro';
@@ -116,6 +117,40 @@ void main() {
       opened.clear();
       await tapSpan(tester, url);
       expect(opened, [target], reason: data);
+    }
+  });
+
+  testWidgets('code backgrounds leave the selection highlight visible', (
+    tester,
+  ) async {
+    for (final theme in [HobsTheme.lightTheme(), HobsTheme.darkTheme()]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: const Scaffold(
+            body: SelectionArea(
+              child: MessageMarkdown(
+                data: 'See `inline` here\n\n```\nblock\n```',
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final label in ['inline', 'block']) {
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.byWidgetPredicate(
+            (w) => w is RichText && w.text.toPlainText().contains(label),
+          ),
+        );
+        final offset = paragraph.text.toPlainText().indexOf(label);
+        final span = paragraph.text.getSpanForPosition(
+          TextPosition(offset: offset + 1),
+        )!;
+        expect(paragraph.registrar, isNotNull);
+        expect(span.style?.fontFamily, HobsTheme.monoFamily);
+        expect(span.style?.backgroundColor?.a ?? 0, 0, reason: label);
+      }
     }
   });
 

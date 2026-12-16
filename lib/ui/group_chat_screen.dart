@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -1257,21 +1256,7 @@ class _MemberMessage extends StatelessWidget {
             ),
             if (text.isNotEmpty) ...[
               const SizedBox(height: 8),
-              MessageMarkdown(
-                data: text,
-                styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
-                  p: chatMessageStyle(theme),
-                  blockSpacing: 6,
-                  code: theme.textTheme.bodySmall?.copyWith(
-                    fontFamily: HobsTheme.monoFamily,
-                    backgroundColor: cs.surfaceContainerHighest,
-                  ),
-                  codeblockDecoration: BoxDecoration(
-                    color: cs.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-              ),
+              MessageMarkdown(data: text),
             ],
             attachments,
             if (text.trim().isNotEmpty || time != null)
