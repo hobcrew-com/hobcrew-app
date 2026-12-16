@@ -261,6 +261,9 @@ class _ModelSearchSheetState extends State<ModelSearchSheet> {
         m.toLowerCase().contains(q) ||
         p.label.toLowerCase().contains(q) ||
         p.slug.toLowerCase().contains(q);
+    // Keep the off-list check safe in release builds even when the AOT
+    // compiler hoists field loads above the guard (dart-lang/sdk#63413).
+    final candidate = current ?? ModelSearchSheet.inherit;
     final groups = [
       for (final p in widget.providers)
         (
@@ -269,12 +272,11 @@ class _ModelSearchSheetState extends State<ModelSearchSheet> {
             for (final m in p.models)
               if (matches(p, m)) ModelChoice(provider: p.slug, model: m),
             // The current model may be off the provider's list.
-            if (current != null &&
-                current.provider == p.slug &&
-                current.model.isNotEmpty &&
-                !p.models.contains(current.model) &&
-                matches(p, current.model))
-              current,
+            if (candidate.provider == p.slug &&
+                candidate.model.isNotEmpty &&
+                !p.models.contains(candidate.model) &&
+                matches(p, candidate.model))
+              candidate,
           ],
         ),
     ].where((g) => g.$2.isNotEmpty).toList();
