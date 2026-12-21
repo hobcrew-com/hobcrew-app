@@ -336,8 +336,19 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(NavigationBar), findsOneWidget);
         await tester.enterText(find.byType(TextField), 'unmatched search');
-        await tester.pumpAndSettle();
-        expect(find.text(s.noMatches), findsOneWidget);
+        await tester.pump();
+        expect(find.text(s.findingMessages), findsOneWidget);
+        // Let the debounced search finish all profiles, including any
+        // rescheduled by a roster refresh while the HTTP requests run.
+        final empty = find.text(s.nothingFound);
+        for (var i = 0; i < 100 && empty.evaluate().isEmpty; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+        }
+        expect(server.searches, isNotEmpty);
+        expect(empty, findsOneWidget);
         await tester.tap(find.byTooltip(s.newGroupChat));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('pick-cto')));

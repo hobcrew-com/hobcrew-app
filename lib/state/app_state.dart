@@ -913,6 +913,7 @@ class AppState extends ChangeNotifier {
       if (historyAccount != null) await _offlineHistory?.erase(historyAccount);
     }
     http?.close();
+    query = '';
     hobs = [];
     _hiddenHobs = [];
     groups = [];
@@ -1244,11 +1245,11 @@ class AppState extends ChangeNotifier {
   }
 
   bool _matchesQuery(Hob b) {
-    final q = query.trim().toLowerCase();
+    final q = foldHobName(query);
     if (q.isEmpty) return true;
-    return b.displayName.toLowerCase().contains(q) ||
-        b.name.toLowerCase().contains(q) ||
-        b.description.toLowerCase().contains(q);
+    return foldAccents(b.displayName).contains(q) ||
+        foldAccents(b.name).contains(q) ||
+        foldAccents(b.description).contains(q);
   }
 
   /// Hobs grouped into the user's folders (`ui_meta.sectionId/sectionName`),

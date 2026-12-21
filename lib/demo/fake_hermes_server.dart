@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../state/hob_names.dart';
+
 /// In-process stand-in for a gated Hermes dashboard: cookie login, ws-ticket,
 /// and a JSON-RPC `/api/ws` socket that streams a scripted reply. The tests
 /// drive it, and the app's demo mode ([DemoHermes]) serves demo data from it.
@@ -397,6 +399,10 @@ class FakeHermesServer {
     {'role': 'system', 'text': 'scaffolding'},
   ];
 
+  final searches = <({String profile, String query})>[];
+  final searchFailures = <String>{};
+  Completer<void>? holdSearch;
+
   /// Profile-specific transcripts for the REST history endpoint.
   final restHistoryByProfile = <String, List<Map<String, dynamic>>>{};
 
@@ -636,6 +642,37 @@ class FakeHermesServer {
     }
     if (path == '/api/cron/jobs' || path.startsWith('/api/cron/jobs/')) {
       return _cron(r, path);
+    }
+    if (path == '/api/sessions/search' && r.method == 'GET') {
+      final query = r.uri.queryParameters['q']?.trim() ?? '';
+      searches.add((profile: profile, query: query));
+      await holdSearch?.future;
+      if (searchFailures.contains(profile)) return _json(r, 503, {});
+      final hob = roster.where((p) => p['name'] == profile).firstOrNull;
+      final session = hob?['canonical_session'];
+      final terms = foldAccents(query).split(RegExp(r'\s+'));
+      if (session is Map && query.isNotEmpty) {
+        for (final row in (restHistoryByProfile[profile] ?? history).reversed) {
+          if (row['display_kind'] == 'hidden' ||
+              (row['role'] != 'assistant' && row['role'] != 'user')) {
+            continue;
+          }
+          final text = (row['text'] ?? row['content'] ?? '').toString();
+          if (!terms.every(foldAccents(text).contains)) continue;
+          return _json(r, 200, {
+            'results': [
+              {
+                'profile': profile,
+                'session_id': session['resolved_id'] ?? session['id'],
+                'lineage_root': session['id'],
+                'role': row['role'],
+                'snippet': text,
+              },
+            ],
+          });
+        }
+      }
+      return _json(r, 200, {'results': []});
     }
     final messages = RegExp(r'^/api/sessions/([^/]+)/messages$')
         .firstMatch(path);
@@ -1168,6 +1205,7 @@ class FakeHermesServer {
         case 'session.resume':
           resumed.add(params['session_id'] as String);
           resumeParams.add(params);
+          final transcript = restHistoryByProfile[params['profile']] ?? history;
           final omit = params['omit_messages'] == true;
           final hold = holdHistory;
           if (!omit && hold != null) await hold.future;
@@ -1189,11 +1227,11 @@ class FakeHermesServer {
                           _runningTurns.containsKey(params['session_id']))),
               if (simulateBusyInput)
                 'pending': _turnQueues[params['session_id']] ?? const [],
-              'messages': omit ? <Object>[] : history,
+              'messages': omit ? <Object>[] : transcript,
               'messages_omitted': ?(omit ? true : null),
               'display_messages':
                   ?(canonical && params['display_projection'] == true
-                  ? (omit ? <Object>[] : history)
+                  ? (omit ? <Object>[] : transcript)
                   : null),
               'execution_generation': ?(canonical
                   ? (_runningTurns[params['session_id']] ?? 3)

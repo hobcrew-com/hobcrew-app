@@ -145,6 +145,18 @@ abstract class Strings {
   String get accountActive;
   String get accountsHint;
   String get dragToReorder;
+  String get searchEverything;
+  String get searchMessages;
+  String get inMessages;
+  String get findingMessages;
+  String get nothingFound;
+  String get searchHint;
+  String get searchMissing;
+  String get searchOlderMessages;
+  String get searchLoadFailed;
+  String get searchChat;
+  String get searchUnavailable;
+  String searchOneFailed(String name);
   String get searchHobs;
   String get clearSearch;
   String get searchModels;

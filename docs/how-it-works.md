@@ -68,6 +68,30 @@ biometric once. Then:
 This is an app-level gate (`local_auth`). The password itself stays in the
 keychain/keystore as before; it is not bound to the biometric.
 
+## Searching personal chats
+
+Type in the Hob list to filter names and descriptions immediately. The All view
+also retains matching groups and hidden names. After a 350 ms pause, All and
+Messages search the visible Hobs’ personal Bot Chats on the current account.
+The Hobs filter only searches the roster. Group messages are searchable inside
+the group, not across rooms. On desktop, Command-K (Control-K on other
+keyboards) focuses the roster search.
+
+The client requests `GET /api/sessions/search` with a profile, query and limit
+of 100 for each visible profile with a canonical session. It runs up to three
+requests per search at a time. A new search discards stale responses. Only
+user and assistant snippets matching the profile and canonical conversation
+are eligible. Each conversation has one row. A failed profile can be retried
+without clearing successful results.
+
+Opening a message result loads a read-only preview from the session messages
+endpoint, 100 rows at a time, without starting a turn. Hermes supplies a
+snippet but no target message ID. The preview prefers matching text and
+author, falling back to the newest loaded match. The arrows count matching
+messages in the loaded history. Load older messages for earlier pages.
+Open chat enters the normal conversation. Back on phones or closing the
+preview on desktop preserves the search.
+
 ## Replies and timed requests in a direct chat
 
 Swipe a text message to the right or use the reply arrow. The composer
@@ -238,7 +262,8 @@ Approval cards show the command as code with a copy button; Deny and
 Allow once are the main pair, other choices sit quieter below. Images in a
 message form a grid (one large, rows of tiles, "+N" past six) and open a
 swipeable gallery; files and links are cards with their type. On desktops
-⌘N (Ctrl+N) starts a new Hob, ⌘K jumps into search, ⌘, opens settings, and
+⌘N (Ctrl+N) starts a new Hob. ⌘K (Ctrl+K) closes the search preview,
+focuses the search field and selects the current query. ⌘, opens settings, and
 the line between the list and a chat drags to resize the list (kept per
 device).
 

@@ -222,7 +222,32 @@ class StringsCs extends Strings {
   @override
   String get dragToReorder => 'Přetažením změníte pořadí';
   @override
-  String get searchHobs => 'Hledat Hobíky';
+  String get searchEverything => 'Vše';
+  @override
+  String get searchMessages => 'Zprávy';
+  @override
+  String get inMessages => 'Ve zprávách';
+  @override
+  String get findingMessages => 'Hledám ve zprávách…';
+  @override
+  String get nothingFound => 'Nic jsme nenašli';
+  @override
+  String get searchHint => 'Zkus kratší výraz nebo jiné slovo.';
+  @override
+  String get searchMissing => 'Tahle zpráva není v načtené historii.';
+  @override
+  String get searchOlderMessages => 'Načíst starší zprávy';
+  @override
+  String get searchLoadFailed => 'Zprávy se nepodařilo načíst.';
+  @override
+  String get searchChat => 'Otevřít chat';
+  @override
+  String get searchUnavailable => 'Některé chaty se nepodařilo prohledat.';
+  @override
+  String searchOneFailed(String name) =>
+      'Chat s Hobíkem $name se nepodařilo prohledat.';
+  @override
+  String get searchHobs => 'Hledat Hobíky a zprávy';
   @override
   String get clearSearch => 'Vymazat hledání';
   @override

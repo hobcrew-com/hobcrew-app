@@ -107,7 +107,8 @@ void main() {
         find.descendant(of: nav, matching: find.text(title));
     final search = find.byWidgetPredicate(
       (widget) =>
-          widget is TextField && widget.decoration?.hintText == 'Hledat Hobíky',
+          widget is TextField &&
+          widget.decoration?.hintText == 'Hledat Hobíky a zprávy',
     );
     final list = find.byKey(const PageStorageKey('hob-list'));
     final scroll = find.descendant(of: list, matching: find.byType(Scrollable));
