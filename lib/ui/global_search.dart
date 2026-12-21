@@ -420,10 +420,9 @@ class _Marked extends StatelessWidget {
     // Case folding may expand a code point in some languages.
     if (folded.length == text.length) {
       for (final m in regex.allMatches(folded)) {
-        if (excerpt && spans.isEmpty && m.start > 30) {
-          start = m.start - 20;
-          if (text.codeUnitAt(start) & 0xfc00 == 0xdc00) start++;
-          spans.add(const TextSpan(text: '…'));
+        if (excerpt && spans.isEmpty) {
+          start = searchExcerptStart(text, m.start);
+          if (start > 0) spans.add(const TextSpan(text: '… '));
         }
         spans.add(TextSpan(text: text.substring(start, m.start)));
         spans.add(

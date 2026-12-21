@@ -35,6 +35,8 @@ import 'welcome_sheet.dart';
 
 enum _HomeTab { hobs, discover, account }
 
+enum _PreviewAction { openChat, search }
+
 const _rosterInsets = EdgeInsets.symmetric(horizontal: 20);
 Color _dashboardPanelColor(ColorScheme colors) =>
     colors.brightness == Brightness.dark
@@ -58,7 +60,7 @@ class _HobsScreenState extends State<HobsScreen> {
 
   void _selectTab(_HomeTab tab) {
     if (_tab == tab) return;
-    FocusManager.instance.primaryFocus?.unfocus();
+    // ExcludeFocus releases the previous tab without leaving the home scope.
     setState(() {
       _tab = tab;
       if (tab == _HomeTab.discover) _visitedDiscover = true;
@@ -204,24 +206,45 @@ class _HobsScreenState extends State<HobsScreen> {
       _syncOpenChat();
       return;
     }
-    final open = await Navigator.of(context).push<bool>(
+    final action = await Navigator.of(context).push<_PreviewAction>(
       MaterialPageRoute(
-        builder: (context) => ConversationPreview(
-          hit: hit,
-          http: http,
-          embedded: false,
-          close: () => Navigator.pop(context),
-          open: () => Navigator.pop(context, true),
+        builder: (context) => CallbackShortcuts(
+          bindings: {
+            _shortcut(LogicalKeyboardKey.keyK): () =>
+                Navigator.pop(context, _PreviewAction.search),
+          },
+          child: ConversationPreview(
+            hit: hit,
+            http: http,
+            embedded: false,
+            close: () => Navigator.pop(context),
+            open: () => Navigator.pop(context, _PreviewAction.openChat),
+          ),
         ),
       ),
     );
-    if (mounted &&
-        open == true &&
-        http == app.http &&
-        !app.locked &&
+    if (!mounted || http != app.http || app.locked) return;
+    if (action == _PreviewAction.search) {
+      _jumpToSearch();
+    } else if (action == _PreviewAction.openChat &&
         hit.stillVisible(app.hobs)) {
       await _open(app.hobNamed(hit.hob.name)!, _wide);
     }
+  }
+
+  void _jumpToSearch() {
+    // An idle roster doesn't schedule another frame. Only wait when
+    // switching tabs, until ExcludeFocus releases the list.
+    if (_tab == _HomeTab.hobs) {
+      _rosterKey.currentState?.focusSearch();
+      return;
+    }
+    _selectTab(_HomeTab.hobs);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _tab == _HomeTab.hobs) {
+        _rosterKey.currentState?.focusSearch();
+      }
+    });
   }
 
   Future<void> _open(Hob hob, bool wide) async {
@@ -402,16 +425,12 @@ class _HobsScreenState extends State<HobsScreen> {
         Widget keys(Widget child) => CallbackShortcuts(
           bindings: {
             _shortcut(LogicalKeyboardKey.keyN): () => _newHob(wide),
-            _shortcut(LogicalKeyboardKey.keyK): () {
-              _selectTab(_HomeTab.hobs);
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted) _searchFocus.requestFocus();
-              });
-            },
+            _shortcut(LogicalKeyboardKey.keyK): _jumpToSearch,
             _shortcut(LogicalKeyboardKey.comma): () =>
                 _selectTab(_HomeTab.account),
           },
-          child: Focus(autofocus: true, child: child),
+          // Keep the shortcuts in the focus path after a field unfocuses.
+          child: FocusScope(autofocus: true, child: child),
         );
         if (!wide) return keys(_home(context, app, list));
         return keys(
@@ -770,6 +789,16 @@ class _HobList extends StatefulWidget {
 class _HobListState extends State<_HobList> {
   final _search = TextEditingController();
   final _results = GlobalKey<GlobalResultsState>();
+
+  void focusSearch() {
+    widget.closePreview();
+    widget.searchFocus?.requestFocus();
+    _search.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: _search.text.length,
+    );
+  }
+
   void _changeSearch(String query) {
     widget.closePreview();
     context.read<AppState>().setQuery(query);

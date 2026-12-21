@@ -262,7 +262,8 @@ Approval cards show the command as code with a copy button; Deny and
 Allow once are the main pair, other choices sit quieter below. Images in a
 message form a grid (one large, rows of tiles, "+N" past six) and open a
 swipeable gallery; files and links are cards with their type. On desktops
-⌘N (Ctrl+N) starts a new Hob, ⌘K jumps into search, ⌘, opens settings, and
+⌘N (Ctrl+N) starts a new Hob. ⌘K (Ctrl+K) closes the search preview,
+focuses the search field and selects the current query. ⌘, opens settings, and
 the line between the list and a chat drags to resize the list (kept per
 device).
 

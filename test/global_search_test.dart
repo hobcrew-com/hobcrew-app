@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobs/api/hermes_http.dart';
@@ -130,6 +131,64 @@ void main() {
     },
   );
 
+  test('excerpts retain whole words around the match', () {
+    String excerpt(String text, String term) =>
+        text.substring(searchExcerptStart(text, text.indexOf(term)));
+    const message =
+        'Use the audited **11.5 M EUR**. The preliminary figure missed two late invoices.';
+    expect(excerpt(message, 'invoices'), 'missed two late invoices.');
+    expect(excerpt('Krátká faktura', 'faktura'), 'Krátká faktura');
+    const longWord = 'dlouhýnezkrácenýidentifikátor12345';
+    expect(excerpt('Oznámení z aplikace $longWord', '12345'), longWord);
+    expect(
+      excerpt(
+        'Připomínka k vyúčtování za minulý měsíc 🧾\n  nová faktura',
+        'faktura',
+      ),
+      'měsíc 🧾\n  nová faktura',
+    );
+  });
+
+  testWidgets('Command-K focuses idle search, after blur and from Account', (
+    t,
+  ) async {
+    final app = AppState(notifier: FakeNotifier());
+    addTearDown(app.dispose);
+    await t.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: app,
+        child: MaterialApp(
+          theme: HobsTheme.lightTheme(),
+          home: const HobsScreen(),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    final field = find.byType(TextField).first;
+    final focus = t.widget<TextField>(field).focusNode!;
+    Future<void> jump() async {
+      await t.sendKeyDownEvent(LogicalKeyboardKey.metaLeft, platform: 'macos');
+      await t.sendKeyEvent(LogicalKeyboardKey.keyK, platform: 'macos');
+      await t.sendKeyUpEvent(LogicalKeyboardKey.metaLeft, platform: 'macos');
+      await t.pumpAndSettle();
+      expect(focus.hasPrimaryFocus, isTrue);
+    }
+
+    expect(focus.hasFocus, isFalse);
+    await jump();
+    await t.enterText(field, 'invoices');
+    focus.unfocus();
+    await t.pumpAndSettle();
+    await jump();
+    await t.tap(find.byIcon(Icons.person_outline));
+    await t.pumpAndSettle();
+    expect(focus.hasFocus, isFalse);
+    await jump();
+    final controller = t.widget<TextField>(field).controller!;
+    expect(controller.selection.textInside(controller.text), 'invoices');
+    await t.pumpWidget(const SizedBox());
+  }, variant: const TargetPlatformVariant({TargetPlatform.macOS}));
+
   for (final width in [320.0, 390.0, 1280.0]) {
     testWidgets(
       'personal chat search at width $width, retry, preview, paging and return',
@@ -172,7 +231,8 @@ void main() {
           },
           {
             'role': 'user',
-            'text': 'Přišla i faktura za energie?',
+            'text':
+                'Přišla po několika připomínkách konečně i faktura za energie?',
             'timestamp': 1795186500,
           },
         ];
@@ -226,6 +286,16 @@ void main() {
         await until(first);
         await until(find.text(s.retry));
         expect(
+          find.descendant(
+            of: first,
+            matching: find.text(
+              '… konečně i faktura za energie?',
+              findRichText: true,
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(
           server.searches.map((r) => r.profile),
           unorderedEquals(['ucty', 'web']),
         );
@@ -256,6 +326,19 @@ void main() {
         await t.tap(find.text(s.searchOlderMessages));
         await t.pump();
         await until(find.text(s.searchCount(3, 3)));
+        await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await t.sendKeyEvent(LogicalKeyboardKey.keyK);
+        await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await t.pumpAndSettle();
+        expect(find.byType(ConversationPreview), findsNothing);
+        final field = t.widget<TextField>(find.byType(TextField).first);
+        expect(field.focusNode!.hasPrimaryFocus, isTrue);
+        expect(
+          field.controller!.selection.textInside(field.controller!.text),
+          'faktura',
+        );
+        await t.tap(first);
+        await t.pumpAndSettle();
         await t.tap(
           width < 840 ? find.byType(BackButton) : find.byType(CloseButton),
         );

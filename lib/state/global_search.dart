@@ -70,6 +70,16 @@ class ConversationHit {
   }
 }
 
+/// Keep complete words in the context before the first highlighted match.
+/// If the match is inside a long token, keep the start of that token too.
+int searchExcerptStart(String text, int matchStart) {
+  if (matchStart <= 30) return 0;
+  final boundary = RegExp(r'\s+');
+  final gap = boundary.allMatches(text, matchStart - 21).firstOrNull;
+  if (gap != null && gap.end <= matchStart) return gap.end;
+  return text.lastIndexOf(RegExp(r'\s'), matchStart - 1) + 1;
+}
+
 /// Compare complete words or prefixes returned by Hermes, tolerating accents.
 List<String> searchTerms(String query) =>
     foldAccents(query)
