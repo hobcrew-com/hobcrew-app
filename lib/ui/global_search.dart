@@ -496,18 +496,19 @@ class _ConversationPreviewState extends State<ConversationPreview> {
         cursor: _cursor,
       );
       if (!mounted) return;
-      final rows = ChatController.historyToMessages([
-        for (final r in page.rows)
-          if ((r['display_content'] ?? r['content'] ?? r['text']) is String)
-            {...r, 'text': r['display_content'] ?? r['content'] ?? r['text']},
-      ]);
       _offset += page.rows.length;
       _more = page.more;
       _cursor = page.cursor;
-      for (final row in rows.reversed) {
-        if (row.role != ChatRole.user && row.role != ChatRole.assistant) {
-          continue;
-        }
+      // Search indexes individual messages. Decode each independently so a
+      // reply to another Hob or a scheduled job retains its text and time.
+      for (final raw in page.rows.reversed) {
+        if (raw['role'] != 'user' && raw['role'] != 'assistant') continue;
+        final body = raw['display_content'] ?? raw['content'] ?? raw['text'];
+        if (body is! String) continue;
+        final row = ChatController.historyToMessages([
+          {...raw, 'text': body},
+        ]).firstOrNull;
+        if (row == null) continue;
         if (row.displayedText.trim().isEmpty ||
             row.displayedText.trim() == '[SILENT]') {
           continue;

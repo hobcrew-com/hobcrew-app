@@ -152,7 +152,8 @@ void main() {
   testWidgets('Command-K focuses idle search, after blur and from Account', (
     t,
   ) async {
-    final app = AppState(notifier: FakeNotifier());
+    SharedPreferences.setMockInitialValues({});
+    final app = AppState(notifier: FakeNotifier())..phase = AuthPhase.signedIn;
     addTearDown(app.dispose);
     await t.pumpWidget(
       ChangeNotifierProvider.value(
@@ -163,6 +164,8 @@ void main() {
         ),
       ),
     );
+    await t.pumpAndSettle();
+    await t.tap(find.text(s.welcomeStart));
     await t.pumpAndSettle();
     final field = find.byType(TextField).first;
     final focus = t.widget<TextField>(field).focusNode!;
@@ -189,7 +192,7 @@ void main() {
     await t.pumpWidget(const SizedBox());
   }, variant: const TargetPlatformVariant({TargetPlatform.macOS}));
 
-  for (final width in [320.0, 390.0, 1280.0]) {
+  for (final width in [320.0, 390.0, 800.0, 1280.0]) {
     testWidgets(
       'personal chat search at width $width, retry, preview, paging and return',
       (t) async {
@@ -237,6 +240,12 @@ void main() {
           },
         ];
         server.restHistoryByProfile['web'] = [
+          {
+            'role': 'user',
+            'display_kind': 'internal_notification',
+            'text': 'Message from 🤖 Analytik (@analytik): Co je to za platbu?',
+            'timestamp': 1795186250,
+          },
           {
             'role': 'assistant',
             'text': 'Faktura za doménu',
@@ -326,9 +335,12 @@ void main() {
         await t.tap(find.text(s.searchOlderMessages));
         await t.pump();
         await until(find.text(s.searchCount(3, 3)));
-        await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        final modifier = width >= 800
+            ? LogicalKeyboardKey.metaLeft
+            : LogicalKeyboardKey.controlLeft;
+        await t.sendKeyDownEvent(modifier);
         await t.sendKeyEvent(LogicalKeyboardKey.keyK);
-        await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await t.sendKeyUpEvent(modifier);
         await t.pumpAndSettle();
         expect(find.byType(ConversationPreview), findsNothing);
         final field = t.widget<TextField>(find.byType(TextField).first);
@@ -371,6 +383,9 @@ void main() {
         app.dispose();
         await t.pump(const Duration(minutes: 2));
       },
+      variant: width >= 800
+          ? const TargetPlatformVariant({TargetPlatform.macOS})
+          : const TargetPlatformVariant({TargetPlatform.android}),
     );
   }
 }
