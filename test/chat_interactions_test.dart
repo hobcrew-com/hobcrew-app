@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hobs/api/models.dart';
@@ -19,6 +20,20 @@ import 'fake_hermes_server.dart';
 import 'notifications_test.dart' show FakeNotifier;
 
 void main() {
+  test('only known Hermes labels change in Czech', () {
+    final cs = Strings.forLocale(const Locale('cs'));
+    final en = Strings.forLocale(const Locale('en'));
+    const choice = 'Vlnka (Recommended)';
+    const risk = 'world/other-writable permissions';
+    expect(cs.questionChoice(choice), 'Vlnka (doporučeno)');
+    expect(cs.questionChoice('U Břehu (recommended)'), 'U Břehu (doporučeno)');
+    expect(cs.questionChoice('Recommended (A)'), 'Recommended (A)');
+    expect(cs.approvalRisk(risk), 'Příkaz může povolit zápis všem uživatelům.');
+    expect(cs.approvalRisk('$risk + extra'), '$risk + extra');
+    expect(en.questionChoice(choice), choice);
+    expect(en.approvalRisk(risk), risk);
+  });
+
   test('only valid chat references can be rendered', () {
     for (final source in [
       null,
@@ -53,7 +68,7 @@ void main() {
     },
   );
 
-  for (final size in [const Size(375, 812), const Size(1280, 800)]) {
+  for (final size in const [Size(320, 640), Size(375, 812), Size(1280, 800)]) {
     testWidgets(
       'quote, jump, cancel, empty chat and restored request at ${size.width}',
       (tester) async {
@@ -69,6 +84,16 @@ void main() {
           {'role': 'assistant', 'row_id': 9, 'text': 'This is the original.'},
         ];
         await tester.runAsync(() async {
+          // Exercise wrapping with the same glyph widths as the installed app.
+          for (final (family, path) in [
+            ('Geist', 'assets/fonts/Geist-Variable.ttf'),
+            ('GeistMono', 'assets/fonts/GeistMono-Variable.ttf'),
+            ('Instrument Sans', 'assets/fonts/InstrumentSans-Variable.ttf'),
+            ('Fraunces', 'assets/fonts/Fraunces-Variable.ttf'),
+            ('MaterialIcons', 'fonts/MaterialIcons-Regular.otf'),
+          ]) {
+            await (FontLoader(family)..addFont(rootBundle.load(path))).load();
+          }
           await server.start();
           await app.login(
             serverUrl: server.baseUrl.toString(),
@@ -126,9 +151,9 @@ void main() {
             {
               'prompt_id': 'r',
               'kind': 'clarify',
-              'restored': true,
-              'question': 'Which device?',
-              'choices': ['Android', 'iPhone'],
+              // The owner stayed online while the client restarted.
+              'question': 'Jaký styl má mít logo kavárny Vlnka?',
+              'choices': ['Minimalistický (Recommended)', 'Retro'],
               'remaining_s': 420,
               'execution_generation': 2,
             },
@@ -139,27 +164,44 @@ void main() {
           expect(find.byType(PromptTime), findsOneWidget);
           final answer = find.widgetWithText(FilledButton, s.answer);
           expect(tester.widget<FilledButton>(answer).onPressed, isNull);
-          await tester.tap(find.text('iPhone'));
+          expect(find.text(s.restoredQuestion), findsOneWidget);
+          expect(find.text(s.hobAsks), findsNothing);
+          expect(app.attentionRequests.single.restored, isTrue);
+          await tester.tap(find.text('Minimalistický (doporučeno)'));
           await tester.pumpAndSettle();
+          expect(find.text(s.answer).hitTestable(), findsOneWidget);
           await tester.tap(answer);
           await tester.runAsync(
             () => waitFor(
               () => server.calls.any((c) => c['method'] == 'clarify.respond'),
             ),
           );
+          final response =
+              server.calls.singleWhere(
+                    (call) => call['method'] == 'clarify.respond',
+                  )['params']
+                  as Map;
+          expect(response['answer'], 'Minimalistický (Recommended)');
+          expect(response['execution_generation'], 2);
           await tester.pumpAndSettle();
           expect(find.byType(PromptTime), findsNothing);
           server.pendingPrompts = [
             {
               'prompt_id': 'a',
               'kind': 'approval',
-              'command': 'ls',
+              'command': 'chmod --help 777',
+              'description': 'world/other-writable permissions',
               'choices': ['once', 'deny'],
               'remaining_s': 120,
             },
           ];
           await tester.runAsync(chat.reload);
+          await tester.pumpAndSettle();
+          const risk = 'Příkaz může povolit zápis všem uživatelům.';
+          expect(find.text(risk), findsOneWidget);
+          expect(find.text('chmod --help 777'), findsWidgets);
           await show(AttentionScreen(onOpenHob: (_) {}, onOpenGroup: (_) {}));
+          expect(find.text(risk), findsOneWidget);
           expect(find.byType(PromptTime), findsOneWidget);
           server.pendingPrompts = [];
           await tester.runAsync(chat.reload);

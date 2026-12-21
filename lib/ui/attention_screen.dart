@@ -30,7 +30,9 @@ class AttentionScreen extends StatelessWidget {
         if (request.hob case final hob?)
           _hobTile(
             hob,
-            request.detail,
+            request.isQuestion
+                ? request.detail
+                : s.approvalRisk(request.detail),
             request.restored
                 ? s.restoredQuestion
                 : request.isQuestion
@@ -42,7 +44,7 @@ class AttentionScreen extends StatelessWidget {
           _roomTile(
             request.room!,
             s.attentionApproval,
-            detail: request.detail.trim(),
+            detail: s.approvalRisk(request.detail).trim(),
           ),
     ];
     final replies = <Widget>[];

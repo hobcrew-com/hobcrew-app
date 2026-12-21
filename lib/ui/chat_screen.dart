@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -486,21 +487,12 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
       );
     }
 
-    final request = c.approval == null && c.clarify == null
-        ? null
-        : ListView(
-            primary: false,
-            children: [
-              if (c.approval != null)
-                _ApprovalCard(controller: c, inlineReview: true),
-              if (c.clarify != null)
-                _ClarifyCard(
-                  key: ObjectKey(c.clarify),
-                  controller: c,
-                  inlineReview: true,
-                ),
-            ],
-          );
+    final requests = [
+      if (c.approval != null)
+        _ApprovalCard(controller: c, inlineReview: inCall),
+      if (c.clarify != null)
+        _ClarifyCard(key: ObjectKey(c.clarify), controller: c),
+    ];
     return Scaffold(
       appBar: _searching && callPanel == null
           ? ChatSearchBar(
@@ -639,55 +631,68 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
                 : const SizedBox(width: double.infinity),
           ),
           Expanded(
-            child: Stack(
-              children: [
-                PullUpReload(
-                  onReload: c.reload,
-                  child: ChatColumn(
-                    child: ChatHistory(
-                      child:
-                          !offline &&
-                              c.phase == ChatPhase.starting &&
-                              c.messages.isEmpty
-                          ? null
-                          : _buildMessages(
-                              c,
-                              theme,
-                              offline: offline,
-                              call: callPanel?.call,
-                            ),
+            child: _ConversationArea(
+              review: !readingSaved && !inCall && requests.isNotEmpty
+                  ? ChatColumn(
+                      child: SingleChildScrollView(
+                        primary: false,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: requests,
+                        ),
+                      ),
+                    )
+                  : null,
+              transcript: Stack(
+                children: [
+                  PullUpReload(
+                    onReload: c.reload,
+                    child: ChatColumn(
+                      child: ChatHistory(
+                        child:
+                            !offline &&
+                                c.phase == ChatPhase.starting &&
+                                c.messages.isEmpty
+                            ? null
+                            : _buildMessages(
+                                c,
+                                theme,
+                                offline: offline,
+                                call: callPanel?.call,
+                              ),
+                      ),
                     ),
                   ),
-                ),
-                if (_awayFromBottom)
-                  Positioned(
-                    bottom: 10,
-                    left: 0,
-                    right: 0,
-                    child: Center(
-                      child: AppearIn(
-                        child: FilledButton.tonalIcon(
-                          style: FilledButton.styleFrom(
-                            elevation: 3,
-                            shadowColor: theme.colorScheme.shadow.withValues(
-                              alpha: 0.3,
+                  if (_awayFromBottom)
+                    Positioned(
+                      bottom: 10,
+                      left: 0,
+                      right: 0,
+                      child: Center(
+                        child: AppearIn(
+                          child: FilledButton.tonalIcon(
+                            style: FilledButton.styleFrom(
+                              elevation: 3,
+                              shadowColor: theme.colorScheme.shadow.withValues(
+                                alpha: 0.3,
+                              ),
+                              visualDensity: VisualDensity.compact,
                             ),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          onPressed: _jumpToBottom,
-                          icon: const Icon(Icons.arrow_downward, size: 18),
-                          label: Text(
-                            c.messages.length > _countWhenLeft
-                                ? s.newMessages(
-                                    c.messages.length - _countWhenLeft,
-                                  )
-                                : s.jumpToEnd,
+                            onPressed: _jumpToBottom,
+                            icon: const Icon(Icons.arrow_downward, size: 18),
+                            label: Text(
+                              c.messages.length > _countWhenLeft
+                                  ? s.newMessages(
+                                      c.messages.length - _countWhenLeft,
+                                    )
+                                  : s.jumpToEnd,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
           if (!readingSaved && c.promptOutcome != null)
@@ -723,28 +728,6 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
                 ],
               ),
             ),
-          if (!readingSaved && !inCall && request != null)
-            ChatColumn(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight:
-                      (MediaQuery.sizeOf(context).height -
-                          MediaQuery.viewInsetsOf(context).bottom) *
-                      0.46,
-                ),
-                child: SingleChildScrollView(
-                  primary: false,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (c.approval != null) _ApprovalCard(controller: c),
-                      if (c.clarify != null)
-                        _ClarifyCard(key: ObjectKey(c.clarify), controller: c),
-                    ],
-                  ),
-                ),
-              ),
-            ),
           if (!readingSaved && !inCall && _mentionOpen)
             _MentionSuggestions(
               options: _mentionOptions,
@@ -753,7 +736,11 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
               onPick: _pickMention,
             ),
           if (callPanel != null) ...[
-            if (request != null) Flexible(flex: 2, child: request),
+            if (requests.isNotEmpty)
+              Flexible(
+                flex: 2,
+                child: ListView(primary: false, children: requests),
+              ),
             callPanel,
           ] else if (canCompose)
             CallbackShortcuts(
@@ -897,6 +884,9 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
       );
     }
     if (call == null && c.messages.isEmpty && c.queuedMessages.isEmpty) {
+      if (c.clarify != null || c.approval != null) {
+        return const SizedBox.shrink();
+      }
       final hob = c.hob;
       final id = hob.meta['marketplaceHob'];
       if (id is! String || !MarketplaceHob.supportsId(id)) {
@@ -2128,6 +2118,34 @@ class _SendMenuLabel extends StatelessWidget {
   );
 }
 
+/// Size the scrollable review after the composer and keyboard have taken
+/// their space. Give wrapped choices room without pushing the composer away.
+class _ConversationArea extends StatelessWidget {
+  const _ConversationArea({required this.transcript, required this.review});
+
+  final Widget transcript;
+  final Widget? review;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => Column(
+      children: [
+        Expanded(child: transcript),
+        if (review != null)
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: math.min(
+                constraints.maxHeight * 0.9,
+                MediaQuery.sizeOf(context).height * 0.6,
+              ),
+            ),
+            child: review,
+          ),
+      ],
+    ),
+  );
+}
+
 class _ApprovalCard extends StatelessWidget {
   const _ApprovalCard({required this.controller, this.inlineReview = false});
 
@@ -2171,7 +2189,10 @@ class _ApprovalCard extends StatelessWidget {
       deadline: a.deadline,
       body: a.description.isEmpty
           ? null
-          : Text(a.description, style: Theme.of(context).textTheme.bodyMedium),
+          : Text(
+              s.approvalRisk(a.description),
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
       command: a.command,
       actions: [
         if (a.choices.contains('deny'))
@@ -2198,14 +2219,9 @@ class _ApprovalCard extends StatelessWidget {
 }
 
 class _ClarifyCard extends StatefulWidget {
-  const _ClarifyCard({
-    super.key,
-    required this.controller,
-    this.inlineReview = false,
-  });
+  const _ClarifyCard({super.key, required this.controller});
 
   final ChatController controller;
-  final bool inlineReview;
 
   @override
   State<_ClarifyCard> createState() => _ClarifyCardState();
@@ -2238,16 +2254,15 @@ class _ClarifyCardState extends State<_ClarifyCard> {
   @override
   Widget build(BuildContext context) {
     final qs = widget.controller.clarify!;
+    final restored = qs.length == 1 && qs.first.restored;
     final theme = Theme.of(context);
     final s = Strings.of(context);
     return PromptCard(
-      inlineReview: widget.inlineReview,
+      inlineReview: true, // Both layouts already provide a scroll view.
       tone: PromptTone.question,
-      icon: Icons.help_outline,
-      title: s.hobAsks,
-      subtitle: qs.length == 1 && qs.first.restored
-          ? s.restoredQuestion
-          : qs.length == 1 && qs.first.deadline != null
+      icon: restored ? Icons.history : Icons.help_outline,
+      title: restored ? s.restoredQuestion : s.hobAsks,
+      subtitle: qs.length == 1 && qs.first.deadline != null
           ? null
           : s.clarifyWaiting,
       deadline: qs.length == 1 ? qs.first.deadline : null,
@@ -2271,7 +2286,7 @@ class _ClarifyCardState extends State<_ClarifyCard> {
                 children: [
                   for (final ch in q.choices!)
                     ChoiceChip(
-                      label: Text(ch),
+                      label: Text(s.questionChoice(ch)),
                       selected: _answers[q.qid] == ch,
                       side: BorderSide.none,
                       color: WidgetStateProperty.resolveWith(

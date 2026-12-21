@@ -392,6 +392,7 @@ class ChatController extends ChangeNotifier {
           Map<String, dynamic>.from(pr),
           (pr['execution_generation'] as num?)?.toInt(),
           alert: _attached,
+          fromResume: true,
         );
       }
     }
@@ -421,6 +422,7 @@ class ChatController extends ChangeNotifier {
                 ..putIfAbsent('session_id', () => _sessionId),
             ),
             alert: _attached,
+            fromResume: true,
           );
         }
       }
@@ -1445,6 +1447,7 @@ class ChatController extends ChangeNotifier {
     Map<String, dynamic> p,
     int? generation, {
     required bool alert,
+    bool fromResume = false,
   }) {
     final promptId = p['prompt_id']?.toString();
     if (promptId == null || promptId.isEmpty) return;
@@ -1492,7 +1495,9 @@ class ChatController extends ChangeNotifier {
         ClarifyQuestion(
           qid: promptId,
           deadline: deadline,
-          restored: p['restored'] == true,
+          // Hermes marks server recovery. A client restart also restores
+          // pending questions, even when the owner never restarted.
+          restored: fromResume || p['restored'] == true,
           question: p['question']?.toString() ?? '',
           choices: choices.isEmpty ? null : choices,
           multiSelect: p['multi_select'] == true,
@@ -1515,7 +1520,11 @@ class ChatController extends ChangeNotifier {
     _scheduleExpiry();
   }
 
-  void _onServerRequest(ServerRequest req, {bool alert = true}) {
+  void _onServerRequest(
+    ServerRequest req, {
+    bool alert = true,
+    bool fromResume = false,
+  }) {
     if (req.sessionId == null || req.sessionId != _sessionId) return;
     final p = req.params;
     switch (req.method) {
@@ -1548,6 +1557,7 @@ class ChatController extends ChangeNotifier {
           for (final q in qs.whereType<Map>())
             ClarifyQuestion(
               qid: q['qid']?.toString() ?? '',
+              restored: fromResume || q['restored'] == true,
               question: q['question']?.toString() ?? '',
               choices: (q['choices'] as List?)
                   ?.map((e) => e.toString())

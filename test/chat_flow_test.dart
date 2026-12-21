@@ -500,7 +500,6 @@ void main() {
           'kind': 'clarify',
           'prompt_id': 'q',
           'execution_generation': 2,
-          'restored': true,
           'question': 'Which device?',
           'remaining_s': 25,
         },

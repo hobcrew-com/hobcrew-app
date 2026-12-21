@@ -405,6 +405,11 @@ abstract class Strings {
   String approvalModeLabel(String mode);
   String approvalModeHint(String mode);
   String approvalTitle(String? tool);
+
+  /// Display only. The server identifies an answer by its original text.
+  String questionChoice(String choice) => choice;
+  String approvalRisk(String description) => description;
+
   String get approvalFullCommand;
   String get approvalShowFullCommand;
   String get approvalCommandHiddenCharacters;
