@@ -754,6 +754,11 @@ class CronJob {
     this.repeatTimes,
     this.repeatCompleted = 0,
     this.running = false,
+    this.profile,
+    this.executionId,
+    this.startedAt,
+    this.latestId,
+    this.latestStatus,
   });
 
   final String id;
@@ -781,6 +786,30 @@ class CronJob {
 
   /// A run is going on right now.
   final bool running;
+  final String? profile;
+  final String? executionId;
+  final DateTime? startedAt;
+  final String? latestId;
+  final String? latestStatus;
+
+  // A refused Run Now can leave a newer failed row over a still-live run.
+  // Stop targets live_execution, never latest_execution or a chat session.
+  bool get canStop => running && executionId != null && profile != null;
+  bool finishedExecution(String? id) =>
+      !running &&
+      id != null &&
+      latestId == id &&
+      const {
+        'cancelled',
+        'completed',
+        'failed',
+        'missed',
+      }.contains(latestStatus);
+  bool get stopped => !running && lastStatus == 'cancelled';
+  bool get hasNextRun =>
+      !paused &&
+      nextRun != null &&
+      (repeatTimes == null || repeatCompleted + 1 < repeatTimes!);
 
   bool get paused => !enabled || state == 'paused';
 
@@ -828,13 +857,24 @@ class CronJob {
     return raw?.toString() ?? '?';
   }
 
-  factory CronJob.fromJson(Map<String, dynamic> j) {
+  factory CronJob.fromJson(Map<String, dynamic> j, {String? profile}) {
+    final live = _object(j['live_execution']);
+    final latest = _object(j['latest_execution']);
+    final id = j['job_id']?.toString() ?? j['id']?.toString() ?? '';
+    final execution = live?['id'];
+    final valid =
+        execution is String &&
+        execution.trim().isNotEmpty &&
+        (live?['job_id'] == null || live?['job_id'] == id) &&
+        (live?['status'] == null ||
+            live?['status'] == 'claimed' ||
+            live?['status'] == 'running');
     final repeat = _object(j['repeat']);
     final times = repeat?['times'] ?? (j['repeat'] is num ? j['repeat'] : null);
     final raw = j['name']?.toString() ?? '';
     final name = displayName(raw).trim();
     return CronJob(
-      id: j['job_id']?.toString() ?? j['id']?.toString() ?? '',
+      id: id,
       name: name.isEmpty ? Strings.current.jobFallback : name,
       schedule: _schedule(j),
       prompt: (j['prompt'] ?? j['prompt_preview'])?.toString() ?? '',
@@ -847,7 +887,12 @@ class CronJob {
       deliver: j['deliver']?.toString(),
       repeatTimes: times is num ? times.toInt() : null,
       repeatCompleted: (repeat?['completed'] as num?)?.toInt() ?? 0,
-      running: j['live_execution'] != null,
+      running: live != null,
+      profile: profile,
+      executionId: valid ? execution : null,
+      startedAt: _date(live?['started_at'] ?? live?['claimed_at']),
+      latestId: latest?['id']?.toString(),
+      latestStatus: latest?['status']?.toString(),
     );
   }
 }
@@ -862,6 +907,8 @@ class CronRun {
     this.endReason,
     this.toolCalls = 0,
     this.active = false,
+    this.outcome,
+    this.executionId,
   });
 
   final String id;
@@ -870,24 +917,51 @@ class CronRun {
   final String? endReason;
   final int toolCalls;
   final bool active;
+  final String? outcome;
+  final String? executionId;
+
+  bool get stopped => outcome == 'cancelled' || endReason == 'cancelled';
 
   Duration? get duration => startedAt != null && endedAt != null
       ? endedAt!.difference(startedAt!)
       : null;
 
-  /// Ended some other way than finishing its work.
   bool get failed =>
       !active &&
-      endReason != null &&
-      endReason != 'cron_complete' &&
-      endReason != 'completed';
+      !stopped &&
+      (outcome != null
+          ? outcome == 'failed' || outcome == 'missed'
+          : endReason != null &&
+                endReason != 'cron_complete' &&
+                endReason != 'completed');
 
-  factory CronRun.fromJson(Map<String, dynamic> j) => CronRun(
-    id: j['id']?.toString() ?? '',
-    startedAt: CronJob._date(j['started_at']),
-    endedAt: CronJob._date(j['ended_at']),
-    endReason: j['end_reason']?.toString(),
-    toolCalls: (j['tool_call_count'] as num?)?.toInt() ?? 0,
-    active: j['is_active'] == true || (j['ended_at'] == null),
-  );
+  factory CronRun.fromJson(Map<String, dynamic> j) {
+    // Hermes 1.0.8 has structured verdicts for sessions. Script-only
+    // ledger rows carry the verdict in their server-generated title.
+    final outcome =
+        CronJob._object(j['execution_outcome'])?['status']?.toString() ??
+        (j['source'] == 'cron_output'
+            ? switch (j['title']?.toString().split(' · ').first) {
+                'CANCELLED' => 'cancelled',
+                'FAILED' => 'failed',
+                'MISSED' => 'missed',
+                'COMPLETED' => 'completed',
+                _ => null,
+              }
+            : null);
+    return CronRun(
+      id: j['id']?.toString() ?? '',
+      executionId: j['cron_execution_id']?.toString(),
+      startedAt: CronJob._date(j['started_at']),
+      endedAt: CronJob._date(j['ended_at']),
+      endReason: j['end_reason']?.toString(),
+      outcome: outcome,
+      toolCalls: (j['tool_call_count'] as num?)?.toInt() ?? 0,
+      active:
+          outcome == null &&
+          j['end_reason'] == null &&
+          (j['is_active'] == true ||
+              (j['is_active'] == null && j['ended_at'] == null)),
+    );
+  }
 }
