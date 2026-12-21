@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../l10n/strings.dart';
 import 'placeholders.dart';
 import 'theme.dart';
+import 'prompt_time.dart';
 
 // The Unicode Bidi_Control property. Show these characters without applying
 // them to the surrounding command or dropping them from the review.
@@ -31,6 +32,7 @@ class PromptCard extends StatelessWidget {
     required this.icon,
     required this.title,
     this.subtitle,
+    this.deadline,
     this.body,
     this.command,
     required this.actions,
@@ -42,6 +44,7 @@ class PromptCard extends StatelessWidget {
   final IconData icon;
   final String title;
   final String? subtitle;
+  final DateTime? deadline;
 
   /// Free content between the header and the buttons (a description, a
   /// question with its choices).
@@ -150,7 +153,15 @@ class PromptCard extends StatelessWidget {
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
-                            if (subtitle != null)
+                            if (deadline case final end?)
+                              PromptTime(
+                                end: end,
+                                label: subtitle,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              )
+                            else if (subtitle != null)
                               Text(
                                 subtitle!,
                                 style: theme.textTheme.bodySmall?.copyWith(

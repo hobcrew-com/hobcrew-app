@@ -16,6 +16,8 @@ import '../state/voice_reply_buffer.dart';
 import '../state/composer_draft.dart';
 import 'placeholders.dart';
 import 'prompt_card.dart';
+import 'message_quote.dart';
+import 'prompt_time.dart';
 import 'prompt_completion.dart';
 import 'sheets.dart';
 import 'attachments_ui.dart';
@@ -52,7 +54,7 @@ class ChatScreen extends StatelessWidget {
       value: controller,
       child: ChangeNotifierProvider.value(
         value: app.draftFor(hob),
-        child: ChatView(embedded: embedded),
+        child: ChatView(key: ObjectKey(controller), embedded: embedded),
       ),
     );
   }
@@ -90,6 +92,35 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
   List<ChatMessage> _matches = const [];
   int _match = 0;
   final _matchKeys = Expando<GlobalKey>();
+  MessageQuote? _quote;
+  ChatMessage? _highlight;
+
+  void _selectQuote(ChatMessage message) {
+    if (!mounted || !message.canQuote) return;
+    HapticFeedback.selectionClick();
+    setState(() => _quote = message.asQuote());
+    _focus.requestFocus();
+  }
+
+  Future<void> _jumpToQuote(ChatController chat, MessageQuote quote) async {
+    final target = chat.messages.where(quote.matches).firstOrNull;
+    if (target == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(Strings.of(context).quoteUnavailable)),
+      );
+      return;
+    }
+    _focus.unfocus();
+    setState(() => _highlight = target);
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    await _reveal(target, older: true);
+    await Future<void>.delayed(const Duration(milliseconds: 1250));
+    if (mounted && identical(_highlight, target)) {
+      setState(() => _highlight = null);
+    }
+  }
+
   final _voiceMessages = Expando<bool>();
 
   void _openSearch() {
@@ -318,6 +349,7 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
     }
     if (text.trim().isEmpty && draft.isEmpty) return;
     HapticFeedback.lightImpact();
+    final quote = _quote;
     if (c.queueMode || steer) {
       final items = draft.items.toList();
       final history = c.promptHistory;
@@ -325,6 +357,7 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
         text,
         attachments: [for (final item in items) ?item.uploaded],
         steer: steer,
+        quote: quote,
       );
       if (!accepted) return;
       unawaited(history.remember(text));
@@ -332,10 +365,19 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
         draft.remove(item);
       }
       if (!mounted) return;
+      if (identical(_quote, quote)) setState(() => _quote = null);
       if (_input.text == text) _input.clear();
     } else {
       _input.clear();
-      unawaited(c.send(text, attachments: draft.take(), fromComposer: true));
+      setState(() => _quote = null);
+      unawaited(
+        c.send(
+          text,
+          attachments: draft.take(),
+          fromComposer: true,
+          quote: quote,
+        ),
+      );
     }
     _focus.requestFocus();
     if (_scroll.hasClients) _jumpToBottom();
@@ -648,6 +690,19 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
               ],
             ),
           ),
+          if (!readingSaved && c.promptOutcome != null)
+            ChatColumn(
+              child: InlineBanner(
+                icon: c.promptOutcome == PromptOutcome.expired
+                    ? Icons.timer_off_outlined
+                    : Icons.check_circle_outline,
+                message: c.promptOutcome == PromptOutcome.expired
+                    ? s.promptExpired
+                    : s.promptResolved,
+                actionLabel: MaterialLocalizations.of(context).closeButtonLabel,
+                onAction: c.dismissPromptOutcome,
+              ),
+            ),
           if (c.error != null && !readingSaved)
             Container(
               width: double.infinity,
@@ -668,10 +723,28 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
                 ],
               ),
             ),
-          if (!readingSaved && !inCall && c.approval != null)
-            _ApprovalCard(controller: c),
-          if (!readingSaved && !inCall && c.clarify != null)
-            _ClarifyCard(key: ObjectKey(c.clarify), controller: c),
+          if (!readingSaved && !inCall && request != null)
+            ChatColumn(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight:
+                      (MediaQuery.sizeOf(context).height -
+                          MediaQuery.viewInsetsOf(context).bottom) *
+                      0.46,
+                ),
+                child: SingleChildScrollView(
+                  primary: false,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (c.approval != null) _ApprovalCard(controller: c),
+                      if (c.clarify != null)
+                        _ClarifyCard(key: ObjectKey(c.clarify), controller: c),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           if (!readingSaved && !inCall && _mentionOpen)
             _MentionSuggestions(
               options: _mentionOptions,
@@ -698,6 +771,8 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
                   : const {},
               child: ChatComposerFooter(
                 child: _Composer(
+                  quote: _quote,
+                  onCancelQuote: () => setState(() => _quote = null),
                   completionEnabled:
                       !_mentionOpen && !chatVoice.dictating(this),
                   controller: _input,
@@ -905,10 +980,23 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
             i -= 1;
           }
           final m = items[i];
-          final hit = _matches.contains(m);
-          final current = hit && identical(_matches[_match], m);
+          final searchHit = _matches.contains(m);
+          final highlighted = identical(_highlight, m);
+          final hit = searchHit || highlighted;
+          final current =
+              highlighted || (searchHit && identical(_matches[_match], m));
+          final canQuote =
+              !offline &&
+              !c.showingSavedHistory &&
+              c.ready &&
+              !c.sendingFollowUp &&
+              call == null &&
+              !queued.contains(m) &&
+              m.canQuote;
           final row = _MessageRow(
             key: i == newestUser ? _lastUserKey : null,
+            onQuote: canQuote ? () => _selectQuote(m) : null,
+            onJump: m.quote == null ? null : () => _jumpToQuote(c, m.quote!),
             message: m,
             readButton: m.streaming
                 ? null
@@ -926,11 +1014,18 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
           );
           // Just written or just started: it slides in. Older rows built
           // again by scrolling stay put.
+          final interactive = canQuote
+              ? SwipeToQuote(
+                  key: ObjectKey(m),
+                  onQuote: () => _selectQuote(m),
+                  child: row,
+                )
+              : row;
           final fresh =
               _voiceMessages[m] != true &&
                   DateTime.now().difference(m.time) < const Duration(seconds: 2)
-              ? AppearIn(key: ValueKey(m), child: row)
-              : row;
+              ? AppearIn(key: ValueKey(m), child: interactive)
+              : interactive;
           // A search hit: keyed so the search can scroll to it, and lit
           // while it is the current one.
           final shown = !hit
@@ -1149,6 +1244,8 @@ class _MessageRow extends StatelessWidget {
     required this.message,
     required this.queued,
     required this.controller,
+    this.onQuote,
+    this.onJump,
     this.showTime = false,
     this.readButton,
   });
@@ -1157,6 +1254,8 @@ class _MessageRow extends StatelessWidget {
   final bool queued;
   final ChatController controller;
   final bool showTime;
+  final VoidCallback? onQuote;
+  final VoidCallback? onJump;
   final Widget? readButton;
 
   /// Announce the author while keeping each link and action accessible.
@@ -1197,7 +1296,19 @@ class _MessageRow extends StatelessWidget {
               builder: (context, box) => Align(
                 alignment: Alignment.centerRight,
                 child: MessageReadSide(
-                  button: readButton,
+                  button: onQuote == null
+                      ? readButton
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              onPressed: onQuote,
+                              tooltip: Strings.of(context).quoteMessage,
+                              icon: const Icon(Icons.reply_rounded, size: 19),
+                            ),
+                            ?readButton,
+                          ],
+                        ),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
                       maxWidth: (box.maxWidth * 0.78).clamp(0, 620),
@@ -1206,6 +1317,12 @@ class _MessageRow extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          if (message.quote case final quote?)
+                            QuoteStrip(
+                              quote: quote,
+                              hobName: controller.hob.displayName,
+                              onJump: onJump,
+                            ),
                           if (message.attachments.isNotEmpty)
                             Padding(
                               padding: EdgeInsets.only(
@@ -1272,6 +1389,7 @@ class _MessageRow extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 4),
                   child: MessageActionBar(
                     key: ObjectKey(message),
+                    onQuote: onQuote,
                     text: message.text,
                     readButton: readButton,
                     time: showTime ? message.time : null,
@@ -1779,6 +1897,8 @@ class _TypingRow extends StatelessWidget {
 class _Composer extends StatelessWidget {
   const _Composer({
     required this.controller,
+    required this.quote,
+    required this.onCancelQuote,
     required this.completionEnabled,
     required this.focusNode,
     required this.chat,
@@ -1788,6 +1908,8 @@ class _Composer extends StatelessWidget {
     required this.onSteer,
   });
 
+  final MessageQuote? quote;
+  final VoidCallback onCancelQuote;
   final bool completionEnabled;
   final TextEditingController controller;
   final FocusNode focusNode;
@@ -1828,6 +1950,12 @@ class _Composer extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (quote case final selected?)
+              QuoteStrip(
+                quote: selected,
+                hobName: chat.hob.displayName,
+                onCancel: onCancelQuote,
+              ),
             DraftStrip(draft: draft),
             ChatComposerFrame(
               focusNode: focusNode,
@@ -1887,8 +2015,10 @@ class _Composer extends StatelessWidget {
                     if (chat.queueMode)
                       _BusySendButton(
                         onSend: canSend ? onSend : null,
-                        onSteer: canSend && draft.isEmpty ? onSteer : null,
-                        showOptions: chat.canSteer,
+                        onSteer: canSend && draft.isEmpty && quote == null
+                            ? onSteer
+                            : null,
+                        showOptions: chat.canSteer && quote == null,
                         controller: controller,
                       )
                     else
@@ -2037,7 +2167,8 @@ class _ApprovalCard extends StatelessWidget {
       tone: PromptTone.approval,
       icon: Icons.shield_outlined,
       title: s.approvalTitle(a.toolName),
-      subtitle: s.approvalWaiting,
+      subtitle: a.deadline == null ? s.approvalWaiting : null,
+      deadline: a.deadline,
       body: a.description.isEmpty
           ? null
           : Text(a.description, style: Theme.of(context).textTheme.bodyMedium),
@@ -2092,8 +2223,8 @@ class _ClarifyCardState extends State<_ClarifyCard> {
     super.dispose();
   }
 
-  void _submit() {
-    final qs = widget.controller.clarify!;
+  void _submit(List<ClarifyQuestion> qs) {
+    if (!mounted || !identical(qs, widget.controller.clarify)) return;
     final out = <String, String?>{};
     for (final q in qs) {
       final typed = _text[q.qid]?.text.trim();
@@ -2114,11 +2245,23 @@ class _ClarifyCardState extends State<_ClarifyCard> {
       tone: PromptTone.question,
       icon: Icons.help_outline,
       title: s.hobAsks,
-      subtitle: s.clarifyWaiting,
+      subtitle: qs.length == 1 && qs.first.restored
+          ? s.restoredQuestion
+          : qs.length == 1 && qs.first.deadline != null
+          ? null
+          : s.clarifyWaiting,
+      deadline: qs.length == 1 ? qs.first.deadline : null,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final q in qs) ...[
+            if (qs.length > 1 && q.deadline != null)
+              PromptTime(
+                end: q.deadline!,
+                label: q.restored ? s.restoredQuestion : null,
+              )
+            else if (qs.length > 1 && q.restored)
+              Text(s.restoredQuestion),
             Text(q.question, style: theme.textTheme.bodyLarge),
             const SizedBox(height: 8),
             if (q.choices != null && q.choices!.isNotEmpty) ...[
@@ -2147,6 +2290,7 @@ class _ClarifyCardState extends State<_ClarifyCard> {
             ],
             TextField(
               controller: _text.putIfAbsent(q.qid, TextEditingController.new),
+              onChanged: (_) => setState(() {}),
               minLines: 1,
               maxLines: 4,
               textCapitalization: TextCapitalization.sentences,
@@ -2164,12 +2308,23 @@ class _ClarifyCardState extends State<_ClarifyCard> {
       actions: [
         OutlinedButton(
           style: promptButtonStyle(),
-          onPressed: () => widget.controller.answerClarify(null),
+          onPressed: () {
+            if (mounted && identical(qs, widget.controller.clarify)) {
+              widget.controller.answerClarify(null);
+            }
+          },
           child: Text(s.skip),
         ),
         FilledButton(
           style: promptButtonStyle(),
-          onPressed: _submit,
+          onPressed:
+              qs.every(
+                (q) =>
+                    _answers[q.qid] != null ||
+                    (_text[q.qid]?.text.trim().isNotEmpty ?? false),
+              )
+              ? () => _submit(qs)
+              : null,
           child: Text(s.answer),
         ),
       ],

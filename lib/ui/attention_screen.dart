@@ -8,6 +8,7 @@ import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import 'flow_layout.dart';
 import 'hob_avatar.dart';
+import 'prompt_time.dart';
 
 class AttentionScreen extends StatelessWidget {
   const AttentionScreen({
@@ -30,7 +31,12 @@ class AttentionScreen extends StatelessWidget {
           _hobTile(
             hob,
             request.detail,
-            request.isQuestion ? s.attentionQuestion : s.attentionApproval,
+            request.restored
+                ? s.restoredQuestion
+                : request.isQuestion
+                ? s.attentionQuestion
+                : s.attentionApproval,
+            deadline: request.deadline,
           )
         else
           _roomTile(
@@ -83,13 +89,15 @@ class AttentionScreen extends StatelessWidget {
     );
   }
 
-  Widget _hobTile(Hob hob, String detail, String type) => _AttentionTile(
-    leading: HobAvatar(hob: hob, size: 36),
-    title: hob.displayName,
-    type: type,
-    detail: detail.trim(),
-    onTap: () => onOpenHob(hob),
-  );
+  Widget _hobTile(Hob hob, String detail, String type, {DateTime? deadline}) =>
+      _AttentionTile(
+        deadline: deadline,
+        leading: HobAvatar(hob: hob, size: 36),
+        title: hob.displayName,
+        type: type,
+        detail: detail.trim(),
+        onTap: () => onOpenHob(hob),
+      );
 
   Widget _roomTile(GroupRoom room, String type, {String detail = ''}) =>
       _AttentionTile(
@@ -179,12 +187,14 @@ class _AttentionTile extends StatelessWidget {
     required this.type,
     required this.onTap,
     this.detail = '',
+    this.deadline,
   });
 
   final Widget leading;
   final String title;
   final String type;
   final String detail;
+  final DateTime? deadline;
   final VoidCallback onTap;
 
   @override
@@ -195,7 +205,10 @@ class _AttentionTile extends StatelessWidget {
     subtitle: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(type),
+        if (deadline case final end?)
+          PromptTime(end: end, label: type)
+        else
+          Text(type),
         if (detail.isNotEmpty)
           Text(detail, maxLines: 2, overflow: TextOverflow.ellipsis),
       ],

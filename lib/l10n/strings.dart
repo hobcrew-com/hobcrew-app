@@ -413,6 +413,14 @@ abstract class Strings {
   String get allowAlways;
   String get deny;
   String get hobAsks;
+  String get quoteMessage;
+  String get removeQuote;
+  String get showQuoted;
+  String get quoteUnavailable;
+  String get restoredQuestion;
+  String timeLeft(String time);
+  String get promptExpired;
+  String get promptResolved;
   String get approvalWaiting;
   String get clarifyWaiting;
   String get orOwnAnswer;

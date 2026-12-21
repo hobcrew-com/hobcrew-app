@@ -1176,7 +1176,7 @@ void main() {
         final actionButtons = tester.widgetList<IconButton>(
           find.descendant(of: actions, matching: find.byType(IconButton)),
         );
-        expect(actionButtons, hasLength(2));
+        expect(actionButtons, hasLength(3));
         for (final button in actionButtons) {
           final style = button.style!;
           for (final states in [
@@ -1207,7 +1207,15 @@ void main() {
         expect(copyRect.size, const Size(48, 48));
         expect(copyRect.center.dy, readRect.center.dy);
         expect(copyRect.left, readRect.right);
-        expect(tester.getRect(time).left, copyRect.right + 6);
+        final quoteRect = tester.getRect(
+          find.descendant(
+            of: actions,
+            matching: find.byTooltip(s.quoteMessage),
+          ),
+        );
+        expect(quoteRect.size, const Size(48, 48));
+        expect(quoteRect.left, copyRect.right);
+        expect(tester.getRect(time).left, quoteRect.right + 6);
         final actionColors = Theme.of(tester.element(actions)).colorScheme;
         final background = find.descendant(
           of: actions,
@@ -1228,8 +1236,8 @@ void main() {
           Rect.fromLTRB(
             readRect.left,
             readRect.top + 8,
-            copyRect.right,
-            copyRect.bottom - 8,
+            quoteRect.right,
+            quoteRect.bottom - 8,
           ),
         );
         await capture('message-actions-${platform.name}');

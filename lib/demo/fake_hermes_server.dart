@@ -26,6 +26,8 @@ class FakeHermesServer {
   /// Speak the canonical session-authority dialect (gateway Webapp): strict
   /// params, prompts as events, generation-fenced controls.
   bool canonical = false;
+  bool supportsQuotes = true;
+  bool alreadyResolved = false;
   // Null emulates a gateway predating prompt.history.
   Map<String, List<String>>? promptHistory;
   bool simulateBusyInput = false;
@@ -86,6 +88,7 @@ class FakeHermesServer {
       'input_id',
       'queued',
       'attachments',
+      'reply_to',
     },
     'session.steer': {'profile', 'session_id', 'text', 'execution_generation'},
     'file.attach': {
@@ -97,6 +100,13 @@ class FakeHermesServer {
       'staged_upload',
     },
     'session.interrupt': {'profile', 'session_id', 'execution_generation'},
+    'clarify.respond': {
+      'profile',
+      'session_id',
+      'execution_generation',
+      'prompt_id',
+      'answer',
+    },
     'approval.respond': {
       'profile',
       'session_id',
@@ -253,6 +263,22 @@ class FakeHermesServer {
   final List<String> groupStateCalls = [];
   static const _modelConfirmToken = 'confirm-expensive-1';
   final List<WebSocket> _sockets = [];
+
+  /// The owner publishes this when an answer from another client wins.
+  void settleQuestion(String storedId, String promptId, int generation) {
+    for (final entry in _storedOf.entries) {
+      if (entry.value != storedId) continue;
+      _sessionSockets[entry.key]?.call({
+        'method': 'event',
+        'params': {
+          'type': 'clarify.settled',
+          'session_id': entry.key,
+          'execution_generation': generation,
+          'payload': {'prompt_id': promptId},
+        },
+      });
+    }
+  }
 
   /// Closes every open socket, like a network drop (the client reconnects).
   Future<void> dropConnections() async {
@@ -839,10 +865,16 @@ class FakeHermesServer {
       final allowed = canonical ? _canonicalParams[method] : null;
       if (allowed != null) {
         final bad = params.keys.where((k) => !allowed.contains(k)).toList();
+        if (!supportsQuotes &&
+            method == 'prompt.submit' &&
+            params.containsKey('reply_to')) {
+          bad.add('reply_to');
+        }
         final missing = switch (method) {
           'prompt.submit' => params['submission_id'] == null,
           'session.interrupt' ||
           'session.steer' ||
+          'clarify.respond' ||
           'approval.respond' => params['execution_generation'] == null,
           _ => false,
         };
@@ -894,13 +926,16 @@ class FakeHermesServer {
               'result': {'ok': true},
             });
           }
-        case 'approval.respond':
-          if (!approvalAnswer.isCompleted) {
+        case 'approval.respond' || 'clarify.respond':
+          if (method == 'approval.respond' && !approvalAnswer.isCompleted) {
             approvalAnswer.complete({'choice': params['choice']});
           }
           send({
             'id': id,
-            'result': {'status': 'resolved', 'prompt_id': params['prompt_id']},
+            'result': {
+              'status': alreadyResolved ? 'already_resolved' : 'resolved',
+              'prompt_id': params['prompt_id'],
+            },
           });
         case 'session.interrupt':
           if (simulateBusyInput) {

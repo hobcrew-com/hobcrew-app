@@ -815,6 +815,22 @@ class StringsCs extends Strings {
   @override
   String get hobAsks => 'Hobík se ptá';
   @override
+  String get quoteMessage => 'Citovat zprávu';
+  @override
+  String get removeQuote => 'Zrušit citaci';
+  @override
+  String get showQuoted => 'Přejít na původní zprávu';
+  @override
+  String get quoteUnavailable => 'Původní zpráva není v načtené historii.';
+  @override
+  String get restoredQuestion => 'Obnovená otázka';
+  @override
+  String timeLeft(String time) => 'Zbývá $time';
+  @override
+  String get promptExpired => 'Čas na odpověď vypršel.';
+  @override
+  String get promptResolved => 'Požadavek už byl vyřízen.';
+  @override
   String get approvalWaiting => 'Čeká na tvé schválení';
   @override
   String get clarifyWaiting => 'Odpověz a bude pokračovat';

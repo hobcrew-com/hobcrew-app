@@ -367,6 +367,204 @@ void main() {
 
   group('canonical dialect (gateway Webapp)', () {
     setUp(() => server.canonical = true);
+    Future<ChatController> openChat() async {
+      final http = await signedIn();
+      final rpc = HermesRpc(http);
+      final chat = ChatController(rpc: rpc, hob: (await roster(rpc)).first);
+      addTearDown(() async {
+        chat.dispose();
+        await rpc.dispose();
+        http.close();
+      });
+      await chat.start();
+      return chat;
+    }
+
+    test('a quoted message is structured, survives resume and stays out of the typed text', () async {
+      server.history.lastWhere((row) => row['role'] == 'assistant')['row_id'] =
+          42;
+      final chat = await openChat();
+      final target = chat.messages.last;
+      final quote = target.asQuote();
+      await chat.send('Why?', quote: quote);
+      await waitFor(() => !chat.busy);
+      final params =
+          server.calls.singleWhere(
+                (c) => c['method'] == 'prompt.submit',
+              )['params']
+              as Map;
+      expect(params['reply_to'], {
+        'row_id': 42,
+        'author': 'assistant',
+        'message_id': target.messageId,
+        'excerpt': target.text,
+      });
+      expect(params['text'], 'Why?');
+      expect(
+        chat.messages.where((m) => m.text == 'Why?').single.quote,
+        same(quote),
+      );
+      server.history.add({
+        'role': 'user',
+        'text': 'Why?',
+        'display_metadata': {'reply_to': params['reply_to']},
+      });
+      await chat.reload();
+      expect(chat.messages.last.quote!.matches(chat.messages[2]), isTrue);
+    });
+
+    test(
+      'old server refuses the parameter before a single plain quote retry',
+      () async {
+        server.supportsQuotes = false;
+        final chat = await openChat();
+        final quote = chat.messages.first.asQuote();
+        await chat.send('Explain', quote: quote);
+        await waitFor(() => !chat.busy);
+        final submitted = server.calls
+            .where((c) => c['method'] == 'prompt.submit')
+            .map((c) => c['params'] as Map)
+            .toList();
+        expect(submitted, hasLength(2));
+        expect(
+          submitted.last['submission_id'],
+          submitted.first['submission_id'],
+        );
+        expect(submitted.last.containsKey('reply_to'), isFalse);
+        expect(submitted.last['text'], '> ${quote.excerpt}\n\nExplain');
+      },
+    );
+
+    test('queued quote preserves the target and cannot be steered', () async {
+      server.simulateBusyInput = true;
+      server.replyDelay = const Duration(milliseconds: 200);
+      final chat = await openChat();
+      final quote = chat.messages.last.asQuote();
+      await chat.send('First');
+      expect(
+        await chat.sendFollowUp('Why?', quote: quote, steer: true),
+        isFalse,
+      );
+      expect(await chat.sendFollowUp('Why?', quote: quote), isTrue);
+      final last = server.calls.lastWhere(
+        (c) => c['method'] == 'prompt.submit',
+      )['params'];
+      expect(last['queued'], true);
+      expect(last['reply_to'], quote.toJson());
+      await waitFor(() => !chat.queueMode);
+      expect(
+        chat.messages.singleWhere((m) => m.text == 'Why?').quote,
+        same(quote),
+      );
+    });
+
+    test(
+      'expired approval disappears, rechecks once and refuses a late tap',
+      () async {
+        server.pendingPrompts = [
+          {
+            'kind': 'approval',
+            'prompt_id': 'a',
+            'execution_generation': 3,
+            'choices': ['once', 'deny'],
+            'deadline_at': DateTime.now().millisecondsSinceEpoch / 1000 + 0.6,
+          },
+        ];
+        final chat = await openChat();
+        final ref = chat.approvalRef!;
+        await waitFor(
+          () =>
+              chat.approval == null &&
+              server.resumed.length == 2 &&
+              !chat.loadingHistory,
+        );
+        expect(chat.answerApprovalFor(ref, 'once'), false);
+        expect(server.approvalAnswer.isCompleted, false);
+        expect(chat.promptOutcome, PromptOutcome.expired);
+      },
+    );
+
+    test('reconnect restores an earlier question and accepts its matching settlement', () async {
+      server.pendingPrompts = [
+        {
+          'kind': 'approval',
+          'prompt_id': 'a',
+          'command': 'ls',
+          'execution_generation': 3,
+        },
+      ];
+      final chat = await openChat();
+      final old = chat.approvalRef!;
+      server.pendingPrompts = [
+        {
+          'kind': 'clarify',
+          'prompt_id': 'q',
+          'execution_generation': 2,
+          'restored': true,
+          'question': 'Which device?',
+          'remaining_s': 25,
+        },
+      ];
+      await server.dropConnections();
+      await waitFor(() => chat.ready && chat.clarify != null);
+      expect(chat.answerApprovalFor(old, 'once'), false);
+      expect(chat.clarify!.single.restored, true);
+      expect(
+        chat.clarify!.single.deadline!.difference(DateTime.now()).inSeconds,
+        inInclusiveRange(20, 25),
+      );
+      server.settleQuestion('botchat-tip', 'q', 2);
+      await waitFor(() => chat.clarify == null);
+      expect(
+        server.calls.where((c) => c['method'] == 'clarify.respond'),
+        isEmpty,
+      );
+      expect(server.approvalAnswer.isCompleted, false);
+    });
+
+    test('restored questions retain their generation and an old approval is never replayed', () async {
+      final chat = await openChat();
+      server.pendingPrompts = [
+        {
+          'kind': 'approval',
+          'prompt_id': 'old',
+          'execution_generation': 1,
+          'restored': true,
+        },
+        {'kind': 'clarify', 'prompt_id': 'gone', 'remaining_s': 0},
+        {
+          'kind': 'clarify',
+          'prompt_id': 'q',
+          'question': 'Where?',
+          'choices': ['Test', 'Live'],
+          'execution_generation': 2,
+          'remaining_s': 60,
+          'restored': true,
+        },
+      ];
+      await chat.reload();
+      expect(chat.approval, isNull);
+      final q = chat.clarify!.single;
+      expect(q.restored, true);
+      expect(q.choices, ['Test', 'Live']);
+      expect(q.deadline, isNotNull);
+      server.alreadyResolved = true;
+      chat.answerClarify({'q': 'Test'});
+      chat.answerClarify({'q': 'Live'});
+      await waitFor(() => chat.promptOutcome != null);
+      expect(chat.promptOutcome, PromptOutcome.resolved);
+      final call = server.calls.singleWhere(
+        (c) => c['method'] == 'clarify.respond',
+      );
+      expect(call['params'], {
+        'session_id': isA<String>(),
+        'profile': 'cto',
+        'execution_generation': 2,
+        'prompt_id': 'q',
+        'answer': 'Test',
+      });
+      expect(chat.clarify, isNull);
+    });
 
     for (final mode in ['supported', 'missing', 'denied']) {
       test('profile prompt history with $mode RPC', () async {

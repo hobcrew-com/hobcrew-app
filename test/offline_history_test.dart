@@ -22,6 +22,25 @@ void main() {
 
   tearDown(() => directory.delete(recursive: true));
 
+  test('quoted messages link back to the same offline row', () async {
+    final original = ChatMessage(
+      role: ChatRole.assistant,
+      text: 'Earlier answer',
+    );
+    await open().saveChat('one', 'cto', [
+      original,
+      ChatMessage(
+        role: ChatRole.user,
+        text: 'Which one?',
+        quote: original.asQuote(),
+      ),
+    ]);
+    final saved = await open().chat('one', 'cto');
+    expect(saved.last.quote!.matches(saved.first), isTrue);
+    expect(saved.last.quote!.excerpt, 'Earlier answer');
+    expect(await open().chat('two', 'cto'), isEmpty);
+  });
+
   test(
     'retains recent text, accounts are isolated, and disk requires the key',
     () async {
