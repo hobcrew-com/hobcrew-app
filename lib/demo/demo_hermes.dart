@@ -215,6 +215,43 @@ FakeHermesServer seedDemo(
     },
   ];
 
+  // The search and chat views show the same conversation for each demo Hob.
+  for (final profile in server.roster) {
+    final name = profile['name'] as String;
+    if (name == 'research') continue;
+    final session = profile['canonical_session'] as Map;
+    server.restHistoryByProfile[name] = [
+      if (name == 'mail') ...[
+        {
+          'role': 'user',
+          'text': 'Any invoices in my inbox?',
+          'timestamp': now - 1020,
+        },
+        {
+          'role': 'assistant',
+          'text': 'Two invoices arrived today. Both are due next week.',
+          'timestamp': now - 1000,
+        },
+      ],
+      if (name == 'analyst') ...[
+        {
+          'role': 'user',
+          'text': 'Are the late invoices included in Q3?',
+          'timestamp': now - 11400,
+        },
+        {
+          'role': 'assistant',
+          'text': 'Yes. Both invoices are in the revised report.',
+          'timestamp': now - 11340,
+        },
+      ],
+      {
+        'role': 'assistant',
+        'text': session['preview'],
+        'timestamp': session['last_active'],
+      },
+    ];
+  }
   final today = DateTime.now();
   String at(int days, int hour) => DateTime(
     today.year,

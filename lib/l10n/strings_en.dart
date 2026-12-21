@@ -218,7 +218,33 @@ class StringsEn extends Strings {
   @override
   String get dragToReorder => 'Drag to reorder';
   @override
-  String get searchHobs => 'Search Hobs';
+  String get searchEverything => 'All';
+  @override
+  String get searchMessages => 'Messages';
+  @override
+  String get inMessages => 'In messages';
+  @override
+  String get findingMessages => 'Searching messages…';
+  @override
+  String get nothingFound => 'No results';
+  @override
+  String get searchHint => 'Try a shorter phrase or a different word.';
+  @override
+  String get searchMissing =>
+      'This message is missing from the loaded history.';
+  @override
+  String get searchOlderMessages => 'Load older messages';
+  @override
+  String get searchLoadFailed => 'Could not load messages.';
+  @override
+  String get searchChat => 'Open chat';
+  @override
+  String get searchUnavailable => 'Some chats could not be searched.';
+  @override
+  String searchOneFailed(String name) =>
+      'Could not search the chat with $name.';
+  @override
+  String get searchHobs => 'Search Hobs and messages';
   @override
   String get clearSearch => 'Clear search';
   @override

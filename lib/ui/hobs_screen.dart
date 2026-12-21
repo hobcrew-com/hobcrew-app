@@ -10,9 +10,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/group_models.dart';
 import '../api/hermes_rpc.dart';
+import '../api/hermes_http.dart';
 import '../api/models.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
+import '../state/global_search.dart';
+import 'global_search.dart';
 import '../state/credentials_store.dart';
 import '../state/share_inbox.dart';
 import 'accounts_ui.dart';
@@ -183,10 +186,49 @@ class _HobsScreenState extends State<HobsScreen> {
     if (mounted) unawaited(_open(hob, _wide));
   }
 
+  ConversationHit? _preview;
+  HermesHttp? _previewOwner;
+
+  Future<void> _showResult(ConversationHit hit) async {
+    final app = context.read<AppState>();
+    final http = app.http;
+    if (http == null || app.locked || !hit.stillVisible(app.hobs)) return;
+    _searchFocus.unfocus();
+    if (_wide) {
+      setState(() {
+        _previewOwner = http;
+        _preview = hit;
+        _selected = null;
+        _selectedGroup = null;
+      });
+      _syncOpenChat();
+      return;
+    }
+    final open = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (context) => ConversationPreview(
+          hit: hit,
+          http: http,
+          embedded: false,
+          close: () => Navigator.pop(context),
+          open: () => Navigator.pop(context, true),
+        ),
+      ),
+    );
+    if (mounted &&
+        open == true &&
+        http == app.http &&
+        !app.locked &&
+        hit.stillVisible(app.hobs)) {
+      await _open(app.hobNamed(hit.hob.name)!, _wide);
+    }
+  }
+
   Future<void> _open(Hob hob, bool wide) async {
     final app = context.read<AppState>();
     if (wide) {
       setState(() {
+        _preview = null;
         _selected = hob.name;
         _selectedGroup = null;
       });
@@ -235,6 +277,7 @@ class _HobsScreenState extends State<HobsScreen> {
     final app = context.read<AppState>();
     if (wide) {
       setState(() {
+        _preview = null;
         _selectedGroup = room.roomId;
         _selected = null;
       });
@@ -325,7 +368,20 @@ class _HobsScreenState extends State<HobsScreen> {
           _paneMin,
           (c.maxWidth - 360).clamp(_paneMin, _paneMax),
         );
+        final preview = _preview;
+        final showPreview =
+            preview != null &&
+            app.http == _previewOwner &&
+            app.http != null &&
+            !app.locked &&
+            preview.query == app.query.trim() &&
+            preview.stillVisible(app.hobs);
         final list = _HobList(
+          previewName: showPreview ? preview.hob.name : null,
+          onPreview: _showResult,
+          closePreview: () {
+            if (_preview != null) setState(() => _preview = null);
+          },
           width: wide ? pane : c.maxWidth,
           onAttention: () => _openAttention(app),
           key: _rosterKey,
@@ -372,7 +428,17 @@ class _HobsScreenState extends State<HobsScreen> {
                   onDone: _savePaneWidth,
                 ),
                 Expanded(
-                  child: group != null
+                  child: showPreview
+                      ? ConversationPreview(
+                          key: ObjectKey(preview),
+                          hit: preview,
+                          http: app.http!,
+                          embedded: true,
+                          close: () => setState(() => _preview = null),
+                          open: () =>
+                              _open(app.hobNamed(preview.hob.name)!, true),
+                        )
+                      : group != null
                       ? GroupChatScreen(
                           key: ValueKey('group:${group.roomId}'),
                           room: group,
@@ -662,6 +728,9 @@ class _HobList extends StatefulWidget {
     required this.onOpen,
     required this.onOpenGroup,
     required this.width,
+    required this.onPreview,
+    required this.previewName,
+    required this.closePreview,
     required this.onAttention,
     required this.onDiscover,
     required this.onNewHob,
@@ -679,6 +748,9 @@ class _HobList extends StatefulWidget {
   /// list, never beside it.
   final bool heroes;
 
+  final ValueChanged<ConversationHit> onPreview;
+  final String? previewName;
+  final VoidCallback closePreview;
   final void Function(Hob hob) onOpen;
 
   /// After [hob] was deleted on the server.
@@ -697,6 +769,17 @@ class _HobList extends StatefulWidget {
 
 class _HobListState extends State<_HobList> {
   final _search = TextEditingController();
+  final _results = GlobalKey<GlobalResultsState>();
+  void _changeSearch(String query) {
+    widget.closePreview();
+    context.read<AppState>().setQuery(query);
+  }
+
+  void _clear() {
+    _search.clear();
+    _changeSearch('');
+    widget.searchFocus?.requestFocus();
+  }
 
   /// The list sits under the bar: a hairline marks where the bar ends.
   bool _scrolled = false;
@@ -816,7 +899,8 @@ class _HobListState extends State<_HobList> {
                   child: TextField(
                     controller: _search,
                     focusNode: widget.searchFocus,
-                    onChanged: app.setQuery,
+                    onChanged: _changeSearch,
+                    onSubmitted: (_) => _results.currentState?.openFirst(),
                     textInputAction: TextInputAction.search,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       fontSize: 15,
@@ -835,10 +919,7 @@ class _HobListState extends State<_HobList> {
                           : IconButton(
                               tooltip: s.clearSearch,
                               icon: const Icon(Icons.close, size: 18),
-                              onPressed: () {
-                                _search.clear();
-                                app.setQuery('');
-                              },
+                              onPressed: _clear,
                             ),
                       isDense: true,
                       filled: true,
@@ -882,22 +963,42 @@ class _HobListState extends State<_HobList> {
             ),
           ),
         ),
-        body: NotificationListener<ScrollNotification>(
-          onNotification: (n) {
-            if (n.depth == 0 && n.metrics.axis == Axis.vertical) {
-              final scrolled = n.metrics.pixels > 0.5;
-              if (scrolled != _scrolled) setState(() => _scrolled = scrolled);
-            }
-            return false;
-          },
-          child: RefreshIndicator(
-            onRefresh: () {
-              HapticFeedback.selectionClick();
-              return app.refreshHobs();
-            },
-            child: _buildBody(app, theme, s, sections),
-          ),
-        ),
+        body: app.query.trim().isNotEmpty && !app.locked
+            ? GlobalResults(
+                key: _results,
+                query: app.query.trim(),
+                http: app.http,
+                roster: app.hobs,
+                matches: sections.expand((section) => section.hobs).toList(),
+                onOpen: widget.onOpen,
+                onPreview: widget.onPreview,
+                clear: _clear,
+                selected: widget.previewName,
+                groups: app.visibleGroups.isEmpty
+                    ? null
+                    : _groups(app, app.visibleGroups),
+                hidden: app.hiddenHobs.isEmpty
+                    ? null
+                    : _hiddenGroup(app, app.hiddenHobs),
+              )
+            : NotificationListener<ScrollNotification>(
+                onNotification: (n) {
+                  if (n.depth == 0 && n.metrics.axis == Axis.vertical) {
+                    final scrolled = n.metrics.pixels > 0.5;
+                    if (scrolled != _scrolled) {
+                      setState(() => _scrolled = scrolled);
+                    }
+                  }
+                  return false;
+                },
+                child: RefreshIndicator(
+                  onRefresh: () {
+                    HapticFeedback.selectionClick();
+                    return app.refreshHobs();
+                  },
+                  child: _buildBody(app, theme, s, sections),
+                ),
+              ),
       ),
     );
   }

@@ -336,8 +336,15 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(NavigationBar), findsOneWidget);
         await tester.enterText(find.byType(TextField), 'unmatched search');
+        await tester.pump();
+        expect(find.text(s.findingMessages), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 360));
+        await tester.runAsync(() async {
+          await waitFor(() => server.searches.isNotEmpty);
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        });
         await tester.pumpAndSettle();
-        expect(find.text(s.noMatches), findsOneWidget);
+        expect(find.text(s.nothingFound), findsOneWidget);
         await tester.tap(find.byTooltip(s.newGroupChat));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('pick-cto')));
