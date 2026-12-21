@@ -95,10 +95,27 @@ class _HobsScreenState extends State<HobsScreen> {
   /// The search field, for the keyboard shortcut that jumps into it.
   final _searchFocus = FocusNode();
   final _rosterKey = GlobalKey<_HobListState>();
+  static const _macSearch = MethodChannel('hobcrew/search');
+  MaterialPageRoute<_PreviewAction>? _previewRoute;
+
+  Future<void> _onMacSearch(MethodCall call) async {
+    if (!mounted || call.method != 'focusSearch') return;
+    final app = context.read<AppState>();
+    if (app.locked || app.phase != AuthPhase.signedIn) return;
+    // Leave dialogs, other routes and their text fields alone.
+    if (_previewRoute?.isCurrent == true) {
+      Navigator.pop(context, _PreviewAction.search);
+    } else if (ModalRoute.isCurrentOf(context) == true) {
+      _jumpToSearch();
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    if (defaultTargetPlatform == TargetPlatform.macOS) {
+      _macSearch.setMethodCallHandler(_onMacSearch);
+    }
     SharedPreferences.getInstance().then((p) {
       final w = p.getDouble(_paneKey);
       if (w != null && mounted) {
@@ -109,6 +126,9 @@ class _HobsScreenState extends State<HobsScreen> {
 
   @override
   void dispose() {
+    if (defaultTargetPlatform == TargetPlatform.macOS) {
+      _macSearch.setMethodCallHandler(null);
+    }
     _searchFocus.dispose();
     super.dispose();
   }
@@ -206,23 +226,24 @@ class _HobsScreenState extends State<HobsScreen> {
       _syncOpenChat();
       return;
     }
-    final action = await Navigator.of(context).push<_PreviewAction>(
-      MaterialPageRoute(
-        builder: (context) => CallbackShortcuts(
-          bindings: {
-            _shortcut(LogicalKeyboardKey.keyK): () =>
-                Navigator.pop(context, _PreviewAction.search),
-          },
-          child: ConversationPreview(
-            hit: hit,
-            http: http,
-            embedded: false,
-            close: () => Navigator.pop(context),
-            open: () => Navigator.pop(context, _PreviewAction.openChat),
-          ),
+    final route = MaterialPageRoute<_PreviewAction>(
+      builder: (context) => CallbackShortcuts(
+        bindings: {
+          _shortcut(LogicalKeyboardKey.keyK): () =>
+              Navigator.pop(context, _PreviewAction.search),
+        },
+        child: ConversationPreview(
+          hit: hit,
+          http: http,
+          embedded: false,
+          close: () => Navigator.pop(context),
+          open: () => Navigator.pop(context, _PreviewAction.openChat),
         ),
       ),
     );
+    _previewRoute = route;
+    final action = await Navigator.of(context).push(route);
+    if (_previewRoute == route) _previewRoute = null;
     if (!mounted || http != app.http || app.locked) return;
     if (action == _PreviewAction.search) {
       _jumpToSearch();

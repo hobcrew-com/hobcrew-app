@@ -165,6 +165,19 @@ void main() {
       ),
     );
     await t.pumpAndSettle();
+    Future<void> nativeSearch() async {
+      await t.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'hobcrew/search',
+        const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('focusSearch'),
+        ),
+        null,
+      );
+      await t.pumpAndSettle();
+    }
+
+    await nativeSearch();
+    expect(find.text(s.welcomeTitle), findsOneWidget);
     await t.tap(find.text(s.welcomeStart));
     await t.pumpAndSettle();
     final field = find.byType(TextField).first;
@@ -187,6 +200,14 @@ void main() {
     await t.pumpAndSettle();
     expect(focus.hasFocus, isFalse);
     await jump();
+    focus.unfocus();
+    await t.pumpAndSettle();
+    app.locked = true;
+    await nativeSearch();
+    expect(focus.hasFocus, isFalse);
+    app.locked = false;
+    await nativeSearch();
+    expect(focus.hasPrimaryFocus, isTrue);
     final controller = t.widget<TextField>(field).controller!;
     expect(controller.selection.textInside(controller.text), 'invoices');
     await t.pumpWidget(const SizedBox());
