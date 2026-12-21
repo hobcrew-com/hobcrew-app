@@ -736,6 +736,24 @@ class ClarifyQuestion {
   final bool multiSelect;
 }
 
+/// A positive delivery signal is independent of the run's success. A silent
+/// or local run, and an older server without a verdict, have no delivery UI.
+enum CronDelivery {
+  delivered,
+  queued,
+  failed;
+
+  static CronDelivery? parse(Map? verdict) {
+    if (verdict?['status'] != 'completed') return null;
+    return switch (verdict?['delivery_outcome']) {
+      'delivered' => delivered,
+      'queued' => queued,
+      'failed' => failed,
+      _ => null,
+    };
+  }
+}
+
 /// A scheduled (cron) job, as `GET /api/cron/jobs` reports it (the richer
 /// shape) or `cron.manage {action: "list"}` (older servers).
 class CronJob {
@@ -759,6 +777,8 @@ class CronJob {
     this.startedAt,
     this.latestId,
     this.latestStatus,
+    this._delivery,
+    this.latestStartedAt,
   });
 
   final String id;
@@ -791,6 +811,18 @@ class CronJob {
   final DateTime? startedAt;
   final String? latestId;
   final String? latestStatus;
+  final DateTime? latestStartedAt;
+  final CronDelivery? _delivery;
+
+  bool get sendsToChat =>
+      deliverHob?.trim().isNotEmpty == true || deliver == 'bot-chat';
+  CronDelivery? get delivery =>
+      sendsToChat && !running && !stopped && !failed ? _delivery : null;
+  bool get completed =>
+      delivery != null ||
+      lastStatus == 'ok' ||
+      lastStatus == 'delivery_failed' ||
+      lastStatus == 'delivery_queued';
 
   // A refused Run Now can leave a newer failed row over a still-live run.
   // Stop targets live_execution, never latest_execution or a chat session.
@@ -861,6 +893,11 @@ class CronJob {
     final live = _object(j['live_execution']);
     final latest = _object(j['latest_execution']);
     final id = j['job_id']?.toString() ?? j['id']?.toString() ?? '';
+    final latestId = latest?['id'];
+    final matches =
+        latestId is String &&
+        latestId.trim().isNotEmpty &&
+        (latest?['job_id'] == null || latest?['job_id'] == id);
     final execution = live?['id'];
     final valid =
         execution is String &&
@@ -891,7 +928,9 @@ class CronJob {
       profile: profile,
       executionId: valid ? execution : null,
       startedAt: _date(live?['started_at'] ?? live?['claimed_at']),
-      latestId: latest?['id']?.toString(),
+      latestId: latestId?.toString(),
+      delivery: matches ? CronDelivery.parse(latest) : null,
+      latestStartedAt: matches ? _date(latest?['claimed_at']) : null,
       latestStatus: latest?['status']?.toString(),
     );
   }
@@ -908,6 +947,7 @@ class CronRun {
     this.toolCalls = 0,
     this.active = false,
     this.outcome,
+    this.delivery,
     this.executionId,
   });
 
@@ -918,6 +958,7 @@ class CronRun {
   final int toolCalls;
   final bool active;
   final String? outcome;
+  final CronDelivery? delivery;
   final String? executionId;
 
   bool get stopped => outcome == 'cancelled' || endReason == 'cancelled';
@@ -938,8 +979,10 @@ class CronRun {
   factory CronRun.fromJson(Map<String, dynamic> j) {
     // Hermes 1.0.8 has structured verdicts for sessions. Script-only
     // ledger rows carry the verdict in their server-generated title.
+    final verdict = CronJob._object(j['execution_outcome']);
+    final execution = j['cron_execution_id'];
     final outcome =
-        CronJob._object(j['execution_outcome'])?['status']?.toString() ??
+        verdict?['status']?.toString() ??
         (j['source'] == 'cron_output'
             ? switch (j['title']?.toString().split(' · ').first) {
                 'CANCELLED' => 'cancelled',
@@ -951,7 +994,14 @@ class CronRun {
             : null);
     return CronRun(
       id: j['id']?.toString() ?? '',
-      executionId: j['cron_execution_id']?.toString(),
+      executionId: execution?.toString(),
+      delivery:
+          execution is String &&
+              execution.trim().isNotEmpty &&
+              j['end_reason'] != 'cancelled' &&
+              j['is_active'] != true
+          ? CronDelivery.parse(verdict)
+          : null,
       startedAt: CronJob._date(j['started_at']),
       endedAt: CronJob._date(j['ended_at']),
       endReason: j['end_reason']?.toString(),
