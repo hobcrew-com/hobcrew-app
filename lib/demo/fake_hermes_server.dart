@@ -346,6 +346,11 @@ class FakeHermesServer {
   /// REST calls that changed a job: "pause j1", "trigger j1", "delete j1".
   final List<String> cronActions = [];
 
+  /// Give people time to try Stop in the demo. Other fixtures run instantly.
+  Duration cronDuration = Duration.zero;
+  final _cronTimers = <String, Timer>{};
+  int? cancelError;
+
   String? vibeeProfile;
   int vibeeStatusRequests = 0;
 
@@ -493,7 +498,12 @@ class FakeHermesServer {
     _server.listen(_handle);
   }
 
-  Future<void> stop() => _server.close(force: true);
+  Future<void> stop() {
+    for (final timer in _cronTimers.values) {
+      timer.cancel();
+    }
+    return _server.close(force: true);
+  }
 
   bool _authed(HttpRequest r) =>
       (r.headers.value(HttpHeaders.cookieHeader) ?? '').contains(
@@ -727,6 +737,25 @@ class FakeHermesServer {
     return _json(r, 404, {'detail': 'not found'});
   }
 
+  void _finishRun(Map<String, dynamic> job, {required bool cancelled}) {
+    final id = job['id'] as String;
+    final live = job['live_execution'] as Map;
+    final now = DateTime.now();
+    final status = cancelled ? 'cancelled' : 'completed';
+    job['latest_execution'] = {...live, 'status': status};
+    job['live_execution'] = null;
+    job['last_run_at'] = now.toIso8601String();
+    job['last_status'] = cancelled ? 'cancelled' : 'ok';
+    for (final row in cronRuns[id] ?? const <Map<String, dynamic>>[]) {
+      if (row['cron_execution_id'] == live['id']) {
+        row['execution_outcome'] = {'status': status};
+        row['ended_at'] = now.millisecondsSinceEpoch / 1000;
+        row['is_active'] = false;
+      }
+    }
+    _cronTimers.remove(id)?.cancel();
+  }
+
   /// The dashboard's cron routes: list, pause, resume, trigger, delete and
   /// a job's runs.
   Future<void> _cron(HttpRequest r, String path) async {
@@ -740,7 +769,12 @@ class FakeHermesServer {
     final rest = path.substring('/api/cron/jobs/'.length).split('/');
     final id = Uri.decodeComponent(rest.first);
     final action = rest.length > 1 ? rest[1] : '';
-    final job = cronJobs.where((j) => j['id'] == id).firstOrNull;
+    final profile = r.uri.queryParameters['profile'];
+    final job = cronJobs
+        .where(
+          (j) => j['id'] == id && (profile == null || profile == j['profile']),
+        )
+        .firstOrNull;
     if (job == null) return _json(r, 404, {'detail': 'Job not found'});
     switch ((r.method, action)) {
       case ('GET', 'runs'):
@@ -754,8 +788,57 @@ class FakeHermesServer {
         job['next_run_at'] ??= DateTime.now()
             .add(const Duration(days: 1))
             .toIso8601String();
+      case ('POST', 'cancel'):
+        if (profile == null) {
+          return _json(r, 400, {'detail': 'Missing profile'});
+        }
+        if (cancelError != null) return _json(r, cancelError!, {});
+        final live = job['live_execution'] as Map?;
+        cronActions.add('cancel $id');
+        if (live != null) {
+          _cronTimers.remove(id)?.cancel();
+          if (cronDuration == Duration.zero) {
+            _finishRun(job, cancelled: true);
+          } else {
+            _cronTimers[id] = Timer(
+              const Duration(milliseconds: 1250),
+              () => _finishRun(job, cancelled: true),
+            );
+          }
+        }
+        return _json(r, 200, {
+          'job_id': id,
+          'profile': profile,
+          'success': true,
+          'cancelled': live != null,
+          'execution_id': live?['id'],
+        });
       case ('POST', 'trigger'):
         final now = DateTime.now();
+        if (cronDuration != Duration.zero) {
+          if (job['live_execution'] != null) return _json(r, 409, {});
+          final execution = 'run-${cronActions.length}';
+          job['live_execution'] = {
+            'id': execution,
+            'job_id': id,
+            'status': 'running',
+            'started_at': now.toIso8601String(),
+          };
+          cronRuns[id] = [
+            {
+              'id': execution,
+              'cron_execution_id': execution,
+              'started_at': now.millisecondsSinceEpoch / 1000,
+              'is_active': true,
+            },
+            ...?cronRuns[id],
+          ];
+          _cronTimers[id] = Timer(
+            cronDuration,
+            () => _finishRun(job, cancelled: false),
+          );
+          break;
+        }
         job['last_run_at'] = now.toIso8601String();
         job['last_status'] = 'ok';
         final secs = now.millisecondsSinceEpoch / 1000;
@@ -771,6 +854,7 @@ class FakeHermesServer {
           ...?cronRuns[id],
         ];
       case ('DELETE', ''):
+        _cronTimers.remove(id)?.cancel();
         cronJobs.remove(job);
       default:
         return _json(r, 405, {'detail': 'Method not allowed'});

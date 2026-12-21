@@ -35,6 +35,7 @@ class DemoHermes {
         ..groupMembershipUpdatesEnabled = true
         ..canonical = true
         ..simulateBusyInput = true
+        ..cronDuration = const Duration(minutes: 1)
         ..replyDelay = const Duration(seconds: 3),
       findMarketplaceHob: catalog.cachedProfile,
     );

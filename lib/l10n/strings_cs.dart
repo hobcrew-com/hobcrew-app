@@ -1167,6 +1167,43 @@ class StringsCs extends Strings {
   @override
   String get runningNow => 'Právě běží';
   @override
+  String get stopRun => 'Zastavit běh';
+  @override
+  String get stopRunTitle => 'Zastavit tento běh?';
+  @override
+  String stopRunMessage(String name) =>
+      'Zastavíš jen aktuální běh úlohy „$name“.';
+  @override
+  String get keepRunning => 'Nechat běžet';
+  @override
+  String runSince(String time) => 'Od $time';
+  @override
+  String get cronStopping => 'Zastavuji…';
+  @override
+  String get cronSent => 'Žádost odeslána';
+  @override
+  String get cronWaiting => 'Zastavení může chvíli trvat.';
+  @override
+  String get cronStopped => 'Běh zastaven';
+  @override
+  String get cronStoppedTag => 'Zastaveno';
+  @override
+  String get cronFinished => 'Běh dokončen';
+  @override
+  String get cronFinishedTag => 'Dokončeno';
+  @override
+  String get cronFailed => 'Běh se nezdařil';
+  @override
+  String get cronUnknown => 'Stav se nepodařilo ověřit';
+  @override
+  String get cronCheck => 'Ověřit stav';
+  @override
+  String get cronUnsupported => 'Tento server nepodporuje zastavení běhu.';
+  @override
+  String get cronChanged => 'Původní běh už není aktivní.';
+  @override
+  String cronNext(String when) => 'Další spuštění $when';
+  @override
   String get jobOn => 'Zapnuto';
   @override
   String jobUpdateFailed(Object? e) => 'Úlohu se nepodařilo změnit: $e';
@@ -1207,7 +1244,7 @@ class StringsCs extends Strings {
   @override
   String get noRuns => 'Úloha ještě neběžela.';
   @override
-  String runsLoadFailed(Object? e) => 'Historii se nepodařilo načíst: $e';
+  String get runsLoadFailed => 'Historii se nepodařilo načíst.';
   @override
   String runDuration(String d) => 'trvalo $d';
   @override

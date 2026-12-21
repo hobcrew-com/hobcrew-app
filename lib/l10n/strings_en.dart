@@ -1118,6 +1118,43 @@ class StringsEn extends Strings {
   @override
   String get runningNow => 'Running now';
   @override
+  String get stopRun => 'Stop run';
+  @override
+  String get stopRunTitle => 'Stop this run?';
+  @override
+  String stopRunMessage(String name) =>
+      'Only the current run of “$name” will stop.';
+  @override
+  String get keepRunning => 'Keep running';
+  @override
+  String runSince(String time) => 'Since $time';
+  @override
+  String get cronStopping => 'Stopping…';
+  @override
+  String get cronSent => 'Request sent';
+  @override
+  String get cronWaiting => 'Stopping may take a moment.';
+  @override
+  String get cronStopped => 'Run stopped';
+  @override
+  String get cronStoppedTag => 'Stopped';
+  @override
+  String get cronFinished => 'Run complete';
+  @override
+  String get cronFinishedTag => 'Completed';
+  @override
+  String get cronFailed => 'Run failed';
+  @override
+  String get cronUnknown => 'Could not verify the run status';
+  @override
+  String get cronCheck => 'Check status';
+  @override
+  String get cronUnsupported => 'This server does not support stopping runs.';
+  @override
+  String get cronChanged => 'The original run is no longer active.';
+  @override
+  String cronNext(String when) => 'Next run $when';
+  @override
   String get jobOn => 'On';
   @override
   String jobUpdateFailed(Object? e) => 'Couldn\'t change the job: $e';
@@ -1158,7 +1195,7 @@ class StringsEn extends Strings {
   @override
   String get noRuns => 'This job hasn\'t run yet.';
   @override
-  String runsLoadFailed(Object? e) => 'Couldn\'t load the history: $e';
+  String get runsLoadFailed => 'Could not load the run history.';
   @override
   String runDuration(String d) => 'took $d';
   @override

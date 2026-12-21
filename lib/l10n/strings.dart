@@ -561,6 +561,24 @@ abstract class Strings {
   String get runNow;
   String get runStarted;
   String get runningNow;
+  String get stopRun;
+  String get stopRunTitle;
+  String stopRunMessage(String name);
+  String get keepRunning;
+  String runSince(String time);
+  String get cronStopping;
+  String get cronSent;
+  String get cronWaiting;
+  String get cronStopped;
+  String get cronStoppedTag;
+  String get cronFinished;
+  String get cronFinishedTag;
+  String get cronFailed;
+  String get cronUnknown;
+  String get cronCheck;
+  String get cronUnsupported;
+  String get cronChanged;
+  String cronNext(String when);
   String get jobOn;
   String jobUpdateFailed(Object? e);
   String get deleteJob;
@@ -580,7 +598,7 @@ abstract class Strings {
   String get showLess;
   String get runHistory;
   String get noRuns;
-  String runsLoadFailed(Object? e);
+  String get runsLoadFailed;
   String runDuration(String d);
   String toolCallCount(int n);
 

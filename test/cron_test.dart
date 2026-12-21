@@ -113,6 +113,72 @@ void main() {
     });
   });
 
+  test(
+    'only an identified live execution on a scoped REST profile can stop',
+    () {
+      for (final live in [
+        null,
+        {},
+        {'id': ''},
+        {'id': 'x', 'job_id': 'other'},
+        {'id': 'x', 'status': 'completed'},
+      ]) {
+        expect(
+          CronJob.fromJson({
+            'id': 'j1',
+            'live_execution': live,
+          }, profile: 'cto').canStop,
+          isFalse,
+        );
+      }
+      expect(
+        CronJob.fromJson({
+          'live_execution': {'id': 'x'},
+        }).canStop,
+        isFalse,
+      );
+      final job = CronJob.fromJson({
+        'live_execution': {'id': 'live', 'claimed_at': '2026-01-01T10:00:00Z'},
+        'latest_execution': {'id': 'later', 'status': 'failed'},
+        'repeat': {'times': 1, 'completed': 0},
+        'next_run_at': '2030-01-01T10:00:00Z',
+      }, profile: 'cto');
+      expect(job.executionId, 'live');
+      expect(job.startedAt?.toUtc().hour, 10);
+      expect(job.hasNextRun, isFalse);
+    },
+  );
+
+  test('terminal session and script outcomes are distinct from failures', () {
+    for (final row in [
+      {
+        'execution_outcome': {'status': 'cancelled'},
+        'is_active': true,
+        'end_reason': 'interrupted',
+      },
+      {
+        'source': 'cron_output',
+        'title': 'CANCELLED · cancelled on request (Stop)',
+      },
+    ]) {
+      final run = CronRun.fromJson(row);
+      expect(run.active, isFalse);
+      expect(run.failed, isFalse);
+      expect(run.stopped, isTrue);
+    }
+    expect(
+      CronRun.fromJson({'source': 'cron', 'title': 'CANCELLED · example'})
+          .stopped,
+      isFalse,
+    );
+    expect(
+      CronRun.fromJson({
+        'execution_outcome': {'status': 'failed'},
+      }).failed,
+      isTrue,
+    );
+  });
+
   group('output in the chat', () {
     const header =
         '[Cronjob "Vibee – poptávky CZ/SK" output — scheduled job, not the '
@@ -236,6 +302,145 @@ void main() {
         isEmpty,
       );
     });
+
+    void makeLive() {
+      server.cronJobs.single['live_execution'] = {
+        'id': 'first',
+        'status': 'running',
+        'job_id': 'j1',
+        'started_at': DateTime.now().toIso8601String(),
+      };
+      server.cronRuns['j1'] = [
+        {'id': 'session', 'cron_execution_id': 'first', 'is_active': true},
+      ];
+    }
+
+    test(
+      'refuses stale, locked and cross-account or cross-profile stops',
+      () async {
+        makeLive();
+        final job = (await app.cronJobs(hob)).single;
+        final other = Hob(name: 'mail', displayName: 'Mail');
+        await expectLater(
+          app.stopCron(other, job, accountId: app.activeId),
+          throwsStateError,
+        );
+        await expectLater(
+          app.stopCron(hob, job, accountId: 'other'),
+          throwsStateError,
+        );
+        app.locked = true;
+        await expectLater(
+          app.stopCron(hob, job, accountId: app.activeId),
+          throwsStateError,
+        );
+        app.locked = false;
+        server.cronJobs.single['live_execution'] = {'id': 'replacement'};
+        expect(await app.stopCron(hob, job, accountId: app.activeId), isFalse);
+        server.cronJobs.single['live_execution'] = null;
+        expect(await app.stopCron(hob, job, accountId: app.activeId), isFalse);
+        expect(server.cronActions, isEmpty);
+      },
+    );
+
+    test(
+      'stop is scoped even with matching job IDs and preserves the schedule',
+      () async {
+        makeLive();
+        final other = {...server.cronJobs.single, 'profile': 'mail'};
+        server.cronJobs.insert(0, other);
+        final job = (await app.cronJobs(hob)).single;
+        expect(await app.stopCron(hob, job, accountId: app.activeId), isTrue);
+        final fresh = (await app.cronJobs(hob)).single;
+        expect(other['live_execution'], isNotNull);
+        expect(fresh.stopped, isTrue);
+        expect(fresh.latestId, job.executionId);
+        expect(fresh.nextRun, job.nextRun);
+        expect(fresh.paused, isFalse);
+        expect((await app.cronRuns(job)).single.stopped, isTrue);
+        expect(server.cronActions, ['cancel j1']);
+      },
+    );
+
+    for (final (width, error) in [
+      (320.0, null),
+      (390.0, 503),
+      (430.0, 405),
+      (1280.0, null),
+    ]) {
+      testWidgets('stop dialog, dismissal and result at $width', (
+        tester,
+      ) async {
+        makeLive();
+        server.cancelError = error;
+        tester.view.physicalSize = Size(width, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          ChangeNotifierProvider.value(
+            value: app,
+            child: MaterialApp(
+              home: Scaffold(
+                body: CronSheet(app: app, hob: hob),
+              ),
+            ),
+          ),
+        );
+        Future<void> io() async {
+          for (var i = 0; i < 10; i++) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 20)),
+            );
+            await tester.pump(const Duration(milliseconds: 60));
+          }
+        }
+
+        await io();
+        await tester.tap(find.text('Vibee poptavky'));
+        await io();
+        await tester.tap(find.text('Zastavit běh'));
+        await io();
+        await tester.tap(find.text('Nechat běžet'));
+        await io();
+        expect(server.cronActions, isEmpty);
+        await tester.tap(find.text('Zastavit běh'));
+        await io();
+        await tester.tap(find.text('Zastavit běh').last);
+        await io();
+        expect(find.text('Běh zastaven'), findsNothing);
+        if (error == 405) {
+          expect(
+            find.text('Tento server nepodporuje zastavení běhu.'),
+            findsOneWidget,
+          );
+          expect(find.text('Zastavit běh'), findsNothing);
+          expect(server.cronActions, isEmpty);
+        } else if (error != null) {
+          expect(find.text('Ověřit stav'), findsOneWidget);
+          server.cronJobs.single.addAll({
+            'live_execution': null,
+            'last_status': 'ok',
+            'latest_execution': {'id': 'first', 'status': 'completed'},
+          });
+          server.cronRuns['j1'] = [];
+          await tester.tap(find.text('Ověřit stav'));
+          await io();
+          expect(find.text('Běh dokončen'), findsOneWidget);
+          expect(server.cronActions, isEmpty);
+        } else {
+          expect(find.text('Zastavuji…'), findsOneWidget);
+          await tester.pump(const Duration(seconds: 1));
+          await io();
+          expect(find.text('Běh zastaven'), findsOneWidget);
+          expect(find.text('Zastaveno'), findsOneWidget);
+          expect(server.cronActions, ['cancel j1']);
+        }
+        if (error != 405) expect(find.text('Spustit teď'), findsOneWidget);
+        expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 31));
+      });
+    }
 
     test('pause, resume, run, history and delete', () async {
       final job = (await app.cronJobs(hob)).single;

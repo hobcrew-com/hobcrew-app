@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../api/hermes_http.dart';
 import '../api/models.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
@@ -36,7 +39,114 @@ class CronSheet extends StatefulWidget {
   State<CronSheet> createState() => _CronSheetState();
 }
 
+enum _Stop { sending, waiting, unknown, unsupported }
+
 class _CronSheetState extends State<CronSheet> {
+  late final String _account;
+
+  @override
+  void initState() {
+    super.initState();
+    _account = widget.app.activeId;
+  }
+
+  final _stops = <String, _Stop>{};
+  bool get _current => mounted && widget.app.activeId == _account;
+
+  Future<void> _stop(CronJob job) async {
+    if (!_current || _stops.containsKey(job.id)) return;
+    final s = Strings.of(context);
+    final next = job.nextRun;
+    final confirmed = await showConfirmSheet(
+      context,
+      title: s.stopRunTitle,
+      message: [
+        s.stopRunMessage(job.name),
+        if (job.hasNextRun && next != null && next.isAfter(DateTime.now()))
+          s.cronNext(dayTime(next)),
+      ].join('\n'),
+      confirmLabel: s.stopRun,
+      cancelLabel: s.keepRunning,
+      destructive: true,
+    );
+    if (!confirmed || !_current || _stops.containsKey(job.id)) return;
+    setState(() => _stops[job.id] = _Stop.sending);
+    try {
+      final accepted = await widget.app.stopCron(
+        widget.hob,
+        job,
+        accountId: _account,
+      );
+      if (!_current) return;
+      if (!accepted) {
+        setState(() => _stops.remove(job.id));
+        if (mounted) {
+          showToast(context, s.cronChanged, icon: Icons.info_outline);
+        }
+        _reload();
+        return;
+      }
+    } catch (e) {
+      if (_current) {
+        setState(
+          () => _stops[job.id] =
+              e is HermesHttpException &&
+                  (e.statusCode == 404 || e.statusCode == 405)
+              ? _Stop.unsupported
+              : _Stop.unknown,
+        );
+      }
+      return;
+    }
+    await _verify(job);
+  }
+
+  /// Keep the detail on screen during polling. Rechecking an ambiguous
+  /// response only reads state and cannot cancel a subsequent execution.
+  Future<void> _verify(CronJob job, {bool retry = false}) async {
+    setState(() => _stops[job.id] = _Stop.waiting);
+    try {
+      for (var i = 0; i < (retry ? 1 : 12); i++) {
+        if (!retry) {
+          await Future<void>.delayed(
+            Duration(milliseconds: i < 3 ? 800 : 2000),
+          );
+        }
+        if (!_current) return;
+        final jobs = await widget.app.cronJobs(widget.hob);
+        if (!_current) return;
+        final fresh = jobs.where((j) => j.id == job.id).firstOrNull;
+        // A refused second trigger can obscure this execution in the
+        // latest row. In that case consult the exact session verdict.
+        final changed =
+            fresh == null ||
+            fresh.running && fresh.executionId != job.executionId;
+        var finished =
+            fresh != null && fresh.finishedExecution(job.executionId);
+        if (!changed &&
+            !finished &&
+            !fresh.running &&
+            fresh.latestId != job.executionId) {
+          final runs = await widget.app.cronRuns(fresh);
+          if (!_current) return;
+          finished = runs.any(
+            (r) => r.executionId == job.executionId && r.outcome != null,
+          );
+        }
+        if (changed || finished || retry && fresh.running) {
+          setState(() {
+            _stops.remove(job.id);
+            _jobs = Future.value(jobs);
+          });
+          return;
+        }
+      }
+    } catch (_) {
+      // The server may have received the stop even when our read failed.
+    }
+    if (_current) setState(() => _stops[job.id] = _Stop.unknown);
+  }
+
   late Future<List<CronJob>> _jobs = widget.app.cronJobs(widget.hob);
 
   /// The job whose detail is open, by id.
@@ -47,6 +157,11 @@ class _CronSheetState extends State<CronSheet> {
 
   /// Jobs a manual run was just asked for, by id.
   final Set<String> _triggering = {};
+
+  bool _pending(CronJob job) => switch (_stops[job.id]) {
+    _Stop.sending || _Stop.waiting || _Stop.unknown => true,
+    _ => false,
+  };
 
   void _reload() {
     final jobs = widget.app.cronJobs(widget.hob);
@@ -149,6 +264,11 @@ class _CronSheetState extends State<CronSheet> {
       repeatTimes: job.repeatTimes,
       repeatCompleted: job.repeatCompleted,
       running: job.running,
+      profile: job.profile,
+      executionId: job.executionId,
+      startedAt: job.startedAt,
+      latestId: job.latestId,
+      latestStatus: job.latestStatus,
     );
   }
 
@@ -207,7 +327,12 @@ class _CronSheetState extends State<CronSheet> {
                       ),
                       IconButton(
                         tooltip: s.refresh,
-                        onPressed: _reload,
+                        onPressed:
+                            open != null && _stops[open.id] == _Stop.unknown
+                            ? () => _verify(open, retry: true)
+                            : open != null && _pending(open)
+                            ? null
+                            : _reload,
                         icon: const Icon(Icons.refresh),
                       ),
                     ],
@@ -255,10 +380,24 @@ class _CronSheetState extends State<CronSheet> {
         key: ValueKey('job-${job.id}'),
         app: widget.app,
         job: job,
-        switching: _switching.containsKey(job.id),
+        switching: _switching.containsKey(job.id) || _pending(job),
         triggering: _triggering.contains(job.id),
         onEnabled: (on) => _setEnabled(open, on),
         onTrigger: () => _trigger(open),
+        stop: _stops[job.id],
+        onStop: () => _stop(open),
+        onCheck: () => _verify(open, retry: true),
+        onRefresh: () async {
+          final previous = _jobs;
+          final jobs = await widget.app.cronJobs(widget.hob);
+          if (!_current ||
+              !identical(previous, _jobs) ||
+              _pending(open) ||
+              _switching.containsKey(open.id)) {
+            return;
+          }
+          setState(() => _jobs = Future.value(jobs));
+        },
         onDelete: () => _delete(open),
       );
     }
@@ -278,7 +417,7 @@ class _CronSheetState extends State<CronSheet> {
         return _JobCard(
           job: job,
           destination: _deliverText(s, widget.app, job),
-          switching: _switching.containsKey(job.id),
+          switching: _switching.containsKey(job.id) || _pending(job),
           onTap: () => setState(() => _open = job.id),
           onEnabled: (on) => _setEnabled(jobs[i], on),
         );
@@ -526,6 +665,10 @@ class _JobDetail extends StatefulWidget {
     required this.triggering,
     required this.onEnabled,
     required this.onTrigger,
+    required this.stop,
+    required this.onStop,
+    required this.onCheck,
+    required this.onRefresh,
     required this.onDelete,
   });
 
@@ -535,6 +678,10 @@ class _JobDetail extends StatefulWidget {
   final bool triggering;
   final ValueChanged<bool> onEnabled;
   final VoidCallback onTrigger;
+  final _Stop? stop;
+  final VoidCallback onStop;
+  final VoidCallback onCheck;
+  final Future<void> Function() onRefresh;
   final VoidCallback onDelete;
 
   @override
@@ -544,14 +691,43 @@ class _JobDetail extends StatefulWidget {
 class _JobDetailState extends State<_JobDetail> {
   late Future<List<CronRun>> _runs = widget.app.cronRuns(widget.job);
   bool _fullPrompt = false;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _watchLiveRun();
+  }
+
+  void _watchLiveRun() {
+    _timer?.cancel();
+    if (!widget.job.running || widget.stop != null || widget.switching) return;
+    _timer = Timer(const Duration(seconds: 5), () async {
+      try {
+        await widget.onRefresh();
+      } catch (_) {
+        // Keep the last known detail. A stop always revalidates it.
+      }
+      if (mounted) _watchLiveRun();
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
 
   @override
   void didUpdateWidget(_JobDetail old) {
     super.didUpdateWidget(old);
+    _watchLiveRun();
     // A reload after a run or a switch: the history may have grown.
     if (!identical(old.job, widget.job) &&
         (old.job.lastRun != widget.job.lastRun ||
-            old.job.running != widget.job.running)) {
+            old.job.executionId != widget.job.executionId ||
+            old.job.running != widget.job.running ||
+            old.job.latestStatus != widget.job.latestStatus)) {
       _runs = widget.app.cronRuns(widget.job);
     }
   }
@@ -562,10 +738,42 @@ class _JobDetailState extends State<_JobDetail> {
     final cs = theme.colorScheme;
     final s = Strings.of(context);
     final job = widget.job;
-    final (badgeBg, badgeFg, icon) = _badge(cs, job);
-    final label = theme.textTheme.labelLarge?.copyWith(
-      color: cs.onSurfaceVariant,
-    );
+    final stop = widget.stop;
+    final waiting = stop == _Stop.waiting || stop == _Stop.sending;
+    final check = stop == _Stop.unknown;
+    final running = job.running;
+    final next = !job.paused && job.nextRun != null
+        ? s.cronNext(dayTime(job.nextRun!))
+        : null;
+    final title = switch (stop) {
+      _Stop.unknown => s.cronUnknown,
+      _Stop.waiting => s.cronSent,
+      _ when running => s.runningNow,
+      _ when job.stopped => s.cronStopped,
+      _ when job.failed => s.cronFailed,
+      _ when job.lastStatus == 'ok' => s.cronFinished,
+      _ => _statusLine(s, job),
+    };
+    final subtitle = switch (stop) {
+      _Stop.waiting => s.cronWaiting,
+      _Stop.unsupported when running => s.cronUnsupported,
+      _ when running =>
+        job.startedAt == null ? null : s.runSince(clockTime(job.startedAt!)),
+      _ when job.stopped || job.failed || job.lastStatus == 'ok' =>
+        job.paused ? s.paused : next,
+      _ => null,
+    };
+    final warning = check || (!running && job.failed);
+    final icon = warning
+        ? Icons.error_outline
+        : running
+        ? Icons.graphic_eq
+        : job.stopped
+        ? Icons.stop_circle_outlined
+        : job.paused
+        ? Icons.pause
+        : Icons.schedule;
+    final label = theme.textTheme.titleSmall;
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: cs.onSurfaceVariant,
     );
@@ -587,101 +795,157 @@ class _JobDetailState extends State<_JobDetail> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
       children: [
-        Row(
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(color: badgeBg, shape: BoxShape.circle),
-              child: Icon(icon, size: 18, color: badgeFg),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                _statusLine(s, job),
-                style: theme.textTheme.titleSmall?.copyWith(
-                  color: job.paused ? cs.onSurfaceVariant : cs.primary,
-                ),
-              ),
-            ),
-            Text(s.jobOn, style: muted),
-            const SizedBox(width: 4),
-            Switch(
-              value: job.enabled && job.state != 'paused',
-              onChanged: widget.switching ? null : widget.onEnabled,
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: FilledButton.tonalIcon(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(48),
-                ),
-                onPressed: widget.triggering || job.running
-                    ? null
-                    : widget.onTrigger,
-                icon: widget.triggering
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.play_arrow),
-                label: Text(s.runNow),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(48),
-                  foregroundColor: cs.error,
-                ),
-                onPressed: widget.onDelete,
-                icon: const Icon(Icons.delete_outline),
-                label: Text(s.deleteJob),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
-        fact(
-          s.scheduleLabel,
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
+        FlowCard(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(schedule, style: theme.textTheme.bodyMedium),
-              if (schedule == s.jobCustomSchedule && job.schedule != '?')
-                _ScheduleChip(job.schedule),
-              if (job.repeatTimes != null)
-                Text(
-                  s.repeatProgress(job.repeatCompleted, job.repeatTimes!),
-                  style: muted,
+              Row(
+                children: [
+                  CircleAvatar(
+                    radius: 21,
+                    backgroundColor: warning
+                        ? cs.errorContainer
+                        : running
+                        ? cs.tertiaryContainer
+                        : cs.primaryContainer,
+                    foregroundColor: warning
+                        ? cs.onErrorContainer
+                        : running
+                        ? cs.onTertiaryContainer
+                        : cs.onPrimaryContainer,
+                    child: Icon(icon, size: 23),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              color: warning
+                                  ? cs.error
+                                  : running
+                                  ? cs.primary
+                                  : cs.onSurface,
+                            ),
+                          ),
+                          if (subtitle != null) Text(subtitle, style: muted),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (!running ||
+                  check ||
+                  job.canStop && stop != _Stop.unsupported) ...[
+                const SizedBox(height: 14),
+                FilledButton.tonalIcon(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                    backgroundColor: running && !check
+                        ? cs.secondaryContainer
+                        : Color.alphaBlend(
+                            cs.primary.withValues(alpha: 0.15),
+                            flowSurface(cs),
+                          ),
+                    foregroundColor: running && !check
+                        ? cs.onSecondaryContainer
+                        : cs.primary,
+                    disabledForegroundColor: cs.onSurfaceVariant,
+                  ),
+                  onPressed: waiting || widget.triggering
+                      ? null
+                      : check
+                      ? widget.onCheck
+                      : widget.switching
+                      ? null
+                      : running
+                      ? widget.onStop
+                      : widget.onTrigger,
+                  icon: waiting || widget.triggering
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Icon(
+                          check
+                              ? Icons.refresh
+                              : running
+                              ? Icons.stop_rounded
+                              : Icons.play_arrow,
+                        ),
+                  label: Text(
+                    waiting
+                        ? s.cronStopping
+                        : check
+                        ? s.cronCheck
+                        : running
+                        ? s.stopRun
+                        : s.runNow,
+                  ),
                 ),
+              ],
             ],
           ),
         ),
-        fact(
-          s.resultLabel,
-          Text(
-            _deliverText(s, widget.app, job),
-            style: theme.textTheme.bodyMedium,
-          ),
-        ),
-        if (job.lastRun != null)
-          fact(
-            s.lastRunLabel,
-            Text(
-              '${dayTime(job.lastRun!)}${job.failed ? ', ${s.failedTag}' : ''}',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: job.failed ? cs.error : null,
+        const SizedBox(height: 18),
+        Row(
+          children: [
+            Icon(Icons.calendar_today_outlined, size: 20, color: cs.primary),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(s.scheduleLabel, style: theme.textTheme.titleSmall),
+                  Text(schedule, style: muted),
+                  if (schedule == s.jobCustomSchedule && job.schedule != '?')
+                    _ScheduleChip(job.schedule),
+                  if (job.repeatTimes != null)
+                    Text(
+                      s.repeatProgress(job.repeatCompleted, job.repeatTimes!),
+                      style: muted,
+                    ),
+                ],
               ),
             ),
-          ),
+            Semantics(
+              label: s.jobOn,
+              child: Switch(
+                value: !job.paused,
+                trackColor: widget.switching && !job.paused
+                    ? WidgetStatePropertyAll(cs.primary.withValues(alpha: .72))
+                    : null,
+                thumbColor: widget.switching && !job.paused
+                    ? WidgetStatePropertyAll(cs.onPrimary)
+                    : null,
+                onChanged: widget.switching ? null : widget.onEnabled,
+              ),
+            ),
+          ],
+        ),
+        const Divider(height: 24),
+        Row(
+          children: [
+            Icon(Icons.chat_bubble_outline, size: 20, color: cs.primary),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(s.resultLabel, style: theme.textTheme.titleSmall),
+                  Text(_deliverText(s, widget.app, job), style: muted),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 22),
         if (job.lastError != null)
           fact(
             s.lastErrorLabel,
@@ -734,15 +998,58 @@ class _JobDetailState extends State<_JobDetail> {
               );
             }
             if (snap.hasError) {
-              return Text(
-                s.runsLoadFailed(AppState.describeError(snap.error!)),
-                style: muted?.copyWith(color: cs.error),
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    s.runsLoadFailed,
+                    style: muted?.copyWith(color: cs.error),
+                  ),
+                  TextButton.icon(
+                    onPressed: () =>
+                        setState(() => _runs = widget.app.cronRuns(job)),
+                    icon: const Icon(Icons.refresh),
+                    label: Text(s.retry),
+                  ),
+                ],
               );
             }
             final runs = snap.data!;
-            if (runs.isEmpty) return Text(s.noRuns, style: muted);
-            return Column(children: [for (final r in runs) _RunRow(run: r)]);
+            final addLive =
+                running &&
+                !runs.any(
+                  (r) =>
+                      r.active &&
+                      (r.executionId == null ||
+                          r.executionId == job.executionId),
+                );
+            if (!addLive && runs.isEmpty) return Text(s.noRuns, style: muted);
+            return Column(
+              children: [
+                if (addLive)
+                  _RunRow(
+                    run: CronRun(
+                      id: job.executionId ?? '',
+                      startedAt: job.startedAt,
+                      active: true,
+                    ),
+                  ),
+                for (final r in runs) _RunRow(run: r),
+              ],
+            );
           },
+        ),
+        const SizedBox(height: 14),
+        TextButton.icon(
+          style: TextButton.styleFrom(
+            foregroundColor: cs.error,
+            minimumSize: const Size.fromHeight(48),
+          ),
+          onPressed: widget.switching || widget.triggering
+              ? null
+              : widget.onDelete,
+          icon: const Icon(Icons.delete_outline, size: 19),
+          label: Text(s.deleteJob),
         ),
       ],
     );
@@ -759,24 +1066,26 @@ class _RunRow extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final s = Strings.of(context);
-    final (color, icon) = run.active
-        ? (cs.tertiary, Icons.play_circle_outline)
+    final (color, icon, status) = run.active
+        ? (cs.primary, Icons.play_circle_outline, s.runningNow)
+        : run.stopped
+        ? (cs.secondary, Icons.stop_circle_outlined, s.cronStoppedTag)
         : run.failed
-        ? (cs.error, Icons.error_outline)
-        : (cs.primary, Icons.check_circle_outline);
+        ? (cs.error, Icons.error_outline, s.failedTag)
+        : (cs.onSurfaceVariant, Icons.check_circle_outline, s.cronFinishedTag);
     final details = [
-      if (run.active) s.runningNow,
-      if (run.duration != null) s.runDuration(_duration(run.duration!)),
+      if (run.duration != null && run.duration! > Duration.zero)
+        s.runDuration(_duration(run.duration!)),
       if (run.toolCalls > 0) s.toolCallCount(run.toolCalls),
-      if (run.failed) s.failedTag,
     ].join(' · ');
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 9),
       child: Row(
         children: [
-          Icon(icon, size: 20, color: color),
-          const SizedBox(width: 12),
+          Icon(icon, size: 19, color: color),
+          const SizedBox(width: 10),
           Expanded(
+            flex: 2,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -788,10 +1097,18 @@ class _RunRow extends StatelessWidget {
                   Text(
                     details,
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: run.failed ? cs.error : cs.onSurfaceVariant,
+                      color: cs.onSurfaceVariant,
                     ),
                   ),
               ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              status,
+              textAlign: TextAlign.end,
+              style: theme.textTheme.labelMedium?.copyWith(color: color),
             ),
           ),
         ],

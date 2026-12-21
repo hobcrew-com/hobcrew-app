@@ -2638,7 +2638,13 @@ class AppState extends ChangeNotifier {
       if (rows is List) {
         return rows
             .whereType<Map>()
-            .map((j) => CronJob.fromJson(Map<String, dynamic>.from(j)))
+            .where((j) => j['profile'] == null || j['profile'] == hob.name)
+            .map(
+              (j) => CronJob.fromJson(
+                Map<String, dynamic>.from(j),
+                profile: hob.name,
+              ),
+            )
             .toList();
       }
     } on HermesHttpException catch (e) {
@@ -2671,11 +2677,68 @@ class AppState extends ChangeNotifier {
   String _cronPath(CronJob job, [String action = '']) =>
       '/api/cron/jobs/${Uri.encodeComponent(job.id)}$action';
 
+  /// True means the request was accepted. Only a later ledger read can
+  /// confirm cancellation. Never retry this POST: Hermes targets the job's
+  /// current execution, which may have changed since the confirmation.
+  Future<bool> stopCron(
+    Hob hob,
+    CronJob job, {
+    required String accountId,
+  }) async {
+    final http = _http;
+    bool validSession() =>
+        !_disposed &&
+        !locked &&
+        phase == AuthPhase.signedIn &&
+        identical(http, _http) &&
+        activeId == accountId;
+    if (http == null ||
+        !validSession() ||
+        !job.canStop ||
+        job.profile != hob.name ||
+        hob.name.trim().isEmpty ||
+        hob.name.toLowerCase() == 'all' ||
+        job.id.isEmpty ||
+        job.id == '.' ||
+        job.id == '..') {
+      throw StateError(Strings.current.chatNotReady);
+    }
+    final jobs = await cronJobs(hob);
+    if (!validSession()) throw StateError(Strings.current.chatNotReady);
+    final current = jobs.where((j) => j.id == job.id).singleOrNull;
+    if (current == null ||
+        !current.canStop ||
+        current.executionId != job.executionId) {
+      return false;
+    }
+    final result = await http.postJson(
+      _cronPath(job, '/cancel'),
+      null,
+      query: {'profile': hob.name},
+      timeout: const Duration(seconds: 10),
+    );
+    if (!validSession() ||
+        result is! Map ||
+        result['success'] != true ||
+        result['job_id'] != job.id ||
+        result['cancelled'] is! bool ||
+        (result['profile'] != null && result['profile'] != hob.name) ||
+        (result['cancelled'] == true &&
+            result['execution_id'] != job.executionId)) {
+      throw StateError(Strings.current.cronUnknown);
+    }
+    return result['cancelled'] == true;
+  }
+
   /// Pauses a job or lets it run on its schedule again.
   Future<void> setCronEnabled(CronJob job, bool enabled) async {
     final http = _http;
     if (http == null) throw StateError(Strings.current.chatNotReady);
-    await http.postJson(_cronPath(job, enabled ? '/resume' : '/pause'), null);
+    await http.postJson(
+      _cronPath(job, enabled ? '/resume' : '/pause'),
+      null,
+      query: {'profile': ?job.profile},
+    );
   }
 
   /// Runs a job now, besides its schedule. The server answers only once the
@@ -2688,6 +2751,7 @@ class AppState extends ChangeNotifier {
     final run = http.postJson(
       _cronPath(job, '/trigger'),
       null,
+      query: {'profile': ?job.profile},
       timeout: const Duration(hours: 24),
     );
     final quick = await Future.any<Object?>([
@@ -2705,7 +2769,7 @@ class AppState extends ChangeNotifier {
   Future<void> deleteCron(CronJob job) async {
     final http = _http;
     if (http == null) throw StateError(Strings.current.chatNotReady);
-    await http.deleteJson(_cronPath(job));
+    await http.deleteJson(_cronPath(job), query: {'profile': ?job.profile});
   }
 
   /// The job's latest runs, newest first.
@@ -2714,7 +2778,7 @@ class AppState extends ChangeNotifier {
     if (http == null) return [];
     final res = await http.getJson(
       _cronPath(job, '/runs'),
-      query: {'limit': '$limit'},
+      query: {'limit': '$limit', 'profile': ?job.profile},
     );
     final rows = res is Map ? res['runs'] : res;
     if (rows is! List) return [];
