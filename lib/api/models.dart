@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../l10n/strings.dart';
 import 'attachments.dart';
+import 'hermes_rpc.dart' show uuidV4;
 
 /// Summary of a session row as `profiles.list {include_sessions: true}` reports it.
 class SessionSummary {
@@ -549,6 +550,79 @@ class ToolActivity {
   ToolState state;
 }
 
+/// A renderer id works immediately, even before Hermes assigns a durable row.
+class MessageQuote {
+  const MessageQuote._(this.author, this.excerpt, this.messageId, this.rowId);
+  final ChatRole author;
+  final String excerpt;
+  final String? messageId;
+  final int? rowId;
+
+  static MessageQuote? fromJson(Object? value) {
+    if (value is! Map) return null;
+    final author = switch (value['author']) {
+      'user' => ChatRole.user,
+      'assistant' => ChatRole.assistant,
+      _ => null,
+    };
+    final text = value['excerpt'];
+    final id = value['message_id'];
+    final row = value['row_id'];
+    final messageId = id is String && id.isNotEmpty && id.length <= 256
+        ? id
+        : null;
+    final rowId = row is int && row > 0 ? row : null;
+    if (author == null ||
+        text is! String ||
+        text.trim().isEmpty ||
+        (messageId == null && rowId == null)) {
+      return null;
+    }
+    return MessageQuote._(
+      author,
+      String.fromCharCodes(text.trim().runes.take(2000)),
+      messageId,
+      rowId,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'author': author.name,
+    'excerpt': excerpt,
+    'message_id': ?messageId,
+    'row_id': ?rowId,
+  };
+
+  bool matches(ChatMessage message) =>
+      author == message.role &&
+      (rowId != null && message.rowId != null
+          ? rowId == message.rowId
+          : messageId == message.messageId);
+}
+
+/// The gateway sends epoch seconds on live events and the owner's actual
+/// remaining time on reconnect. A snapshot never starts a fresh timeout.
+DateTime? promptDeadline(Map data, {DateTime? now}) {
+  final left = data['remaining_s'];
+  final end = data['deadline_at'];
+  final current = now ?? DateTime.now();
+  if (left == null && end == null) return null;
+  final seconds = left ?? end;
+  if (seconds is! num ||
+      !seconds.isFinite ||
+      seconds < 0 ||
+      seconds > 8640000000000) {
+    return current;
+  }
+  final ms = (seconds * 1000).floor();
+  if (left != null && ms > 8640000000000000 - current.millisecondsSinceEpoch) {
+    return current;
+  }
+  return left != null
+      ? current.add(Duration(milliseconds: ms))
+      : DateTime.fromMillisecondsSinceEpoch(ms);
+}
+
 /// One row of the transcript. `activity` rows group consecutive tool calls
 /// into the single collapsible line the dashboard shows between replies.
 class ChatMessage {
@@ -556,8 +630,32 @@ class ChatMessage {
     required this.role,
     this.text = '',
     this.streaming = false,
+    this.rowId,
+    this.quote,
+    String? messageId,
     DateTime? time,
-  }) : time = time ?? DateTime.now();
+  }) : _id = messageId,
+       time = time ?? DateTime.now();
+
+  String? _id;
+  String get messageId => _id ??= uuidV4();
+  int? rowId;
+  final MessageQuote? quote;
+
+  bool get canQuote =>
+      !streaming &&
+      system == null &&
+      scheduledJob == null &&
+      (role == ChatRole.user || role == ChatRole.assistant) &&
+      text.trim().isNotEmpty;
+
+  MessageQuote asQuote() {
+    final line = text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final excerpt = line.runes.length > 240
+        ? '${String.fromCharCodes(line.runes.take(239))}…'
+        : line;
+    return MessageQuote._(role, excerpt, messageId, rowId);
+  }
 
   final ChatRole role;
   String text;
@@ -608,7 +706,10 @@ class PendingApproval {
     required this.description,
     required this.choices,
     this.toolName,
+    this.deadline,
   });
+
+  final DateTime? deadline;
 
   final String command;
   final String description;
@@ -622,7 +723,12 @@ class ClarifyQuestion {
     required this.question,
     this.choices,
     this.multiSelect = false,
+    this.deadline,
+    this.restored = false,
   });
+
+  final DateTime? deadline;
+  final bool restored;
 
   final String qid;
   final String question;

@@ -12,6 +12,8 @@ import 'prompt_history.dart';
 
 enum ExternalTurn { other, hob, scheduled }
 
+enum PromptOutcome { expired, resolved }
+
 enum ChatPhase { starting, idle, running, failed }
 
 /// The hob's forever-chat ("Bot Chat"), as the Hermes dashboard uses it.
@@ -55,7 +57,10 @@ class ChatController extends ChangeNotifier {
       }
     });
     _statusSub = rpc.statusStream.listen((status) {
-      if (status != ConnectionStatus.connected) promptHistory.reset();
+      if (status != ConnectionStatus.connected) {
+        promptHistory.reset();
+        _clearPrompts();
+      }
       if (status == ConnectionStatus.connected &&
           !_watchOnly &&
           _sessionId == null &&
@@ -387,6 +392,7 @@ class ChatController extends ChangeNotifier {
           Map<String, dynamic>.from(pr),
           (pr['execution_generation'] as num?)?.toInt(),
           alert: _attached,
+          fromResume: true,
         );
       }
     }
@@ -416,6 +422,7 @@ class ChatController extends ChangeNotifier {
                 ..putIfAbsent('session_id', () => _sessionId),
             ),
             alert: _attached,
+            fromResume: true,
           );
         }
       }
@@ -533,6 +540,13 @@ class ChatController extends ChangeNotifier {
     ChatMessage? answering;
     for (final r in rows.whereType<Map>()) {
       final role = r['role']?.toString();
+      final rowId = r['row_id'] is int && r['row_id'] > 0
+          ? r['row_id'] as int
+          : null;
+      final messageId = r['message_id'] is String
+          ? r['message_id'] as String
+          : null;
+      final meta = r['display_metadata'];
       final time = epochToDate(r['timestamp']);
       final text = (r['text'] ?? r['content'])?.toString() ?? '';
       if (role == 'user') answering = null;
@@ -590,13 +604,27 @@ class ChatController extends ChangeNotifier {
           final typed = Mentions.stripNote(parsed.text);
           if (typed.trim().isEmpty && parsed.attachments.isEmpty) continue;
           out.add(
-            ChatMessage(role: ChatRole.user, text: typed, time: time)
-              ..attachments.addAll(parsed.attachments),
+            ChatMessage(
+              role: ChatRole.user,
+              text: typed,
+              time: time,
+              rowId: rowId,
+              messageId: messageId,
+              quote: MessageQuote.fromJson(
+                meta is Map ? meta['reply_to'] : null,
+              ),
+            )..attachments.addAll(parsed.attachments),
           );
         case 'assistant':
           if (text.trim().isEmpty) continue;
           out.add(
-            ChatMessage(role: ChatRole.assistant, text: text, time: time),
+            ChatMessage(
+              role: ChatRole.assistant,
+              text: text,
+              time: time,
+              rowId: rowId,
+              messageId: messageId,
+            ),
           );
         case 'tool':
           final last = out.isNotEmpty ? out.last : null;
@@ -625,6 +653,7 @@ class ChatController extends ChangeNotifier {
   Future<void> send(
     String text, {
     bool fromComposer = false,
+    MessageQuote? quote,
     List<ChatAttachment> attachments = const [],
   }) async {
     final trimmed = text.trim();
@@ -640,12 +669,13 @@ class ChatController extends ChangeNotifier {
       return;
     }
     if (queueMode) {
-      await sendFollowUp(trimmed, attachments: attachments);
+      await sendFollowUp(trimmed, attachments: attachments, quote: quote);
       return;
     }
     await _sendTurn(
       trimmed,
       attachments,
+      quote: quote,
       history: fromComposer ? promptHistory : null,
     );
   }
@@ -654,13 +684,14 @@ class ChatController extends ChangeNotifier {
     String trimmed,
     List<ChatAttachment> attachments, {
     PromptHistory? history,
+    MessageQuote? quote,
     bool fromLegacyQueue = false,
   }) async {
     final submitting = _submittingTurn = Completer<void>();
     final submissionId = _directSubmissionId = uuidV4();
     _turnStart = messages.length;
     messages.add(
-      ChatMessage(role: ChatRole.user, text: trimmed)
+      ChatMessage(role: ChatRole.user, text: trimmed, quote: quote)
         ..attachments.addAll(attachments),
     );
     // Tagged Hobs get an identification note, like on the dashboard; the
@@ -671,6 +702,7 @@ class ChatController extends ChangeNotifier {
       _hob.name,
     );
     phase = ChatPhase.running;
+    promptOutcome = null;
     _ownTurn = true;
     error = null;
     statusText = null;
@@ -682,6 +714,7 @@ class ChatController extends ChangeNotifier {
         attachments,
         submissionId: submissionId,
         queued: fromLegacyQueue,
+        quote: quote,
       );
       unawaited(history?.remember(trimmed));
     } on RpcException catch (e) {
@@ -693,6 +726,7 @@ class ChatController extends ChangeNotifier {
             attachments,
             submissionId: submissionId,
             queued: fromLegacyQueue,
+            quote: quote,
           );
           unawaited(history?.remember(trimmed));
           return;
@@ -727,39 +761,61 @@ class ChatController extends ChangeNotifier {
     String text,
     List<ChatAttachment> attachments, {
     required String submissionId,
+    MessageQuote? quote,
     bool queued = false,
   }) async {
     final turn = await _prepare(text, attachments);
-    await _submitPrepared(turn, submissionId: submissionId, queued: queued);
+    await _submitPrepared(
+      turn,
+      submissionId: submissionId,
+      queued: queued,
+      quote: quote,
+    );
   }
 
   Future<dynamic> _submitPrepared(
     PreparedTurn turn, {
     required String submissionId,
+    MessageQuote? quote,
     bool queued = false,
-  }) => rpc.requestWith(
-    'prompt.submit',
-    _scoped({
-      'session_id': _sessionId,
-      'text': turn.text,
-      if (turn.images.isNotEmpty) 'attachments': turn.images,
-      // The canonical owner admits identified input only.
-      if (rpc.canonical) 'submission_id': submissionId,
-      if (queued) 'queued': true,
-    }),
-    timeout: queued ? const Duration(seconds: 15) : const Duration(minutes: 5),
-  );
+  }) async {
+    Future<dynamic> submit({required bool structured}) => rpc.requestWith(
+      'prompt.submit',
+      _scoped({
+        'session_id': _sessionId,
+        'text': !structured && quote != null
+            ? '> ${quote.excerpt}\n\n${turn.text}'
+            : turn.text,
+        if (structured && quote != null) 'reply_to': quote.toJson(),
+        if (turn.images.isNotEmpty) 'attachments': turn.images,
+        if (rpc.canonical) 'submission_id': submissionId,
+        if (queued) 'queued': true,
+      }),
+      timeout: queued
+          ? const Duration(seconds: 15)
+          : const Duration(minutes: 5),
+    );
+    try {
+      return await submit(structured: rpc.canonical);
+    } on RpcException catch (e) {
+      // Only a definitive parameter refusal is safe to retry. Keep the same
+      // submission id and the quoted context on pre-1.0.8 servers.
+      if (quote == null || !rpc.canonical || !e.isInvalidParams) rethrow;
+      return submit(structured: false);
+    }
+  }
 
   Future<bool> sendFollowUp(
     String text, {
     List<ChatAttachment> attachments = const [],
     bool steer = false,
+    MessageQuote? quote,
   }) async {
     final body = text.trim();
     if (!ready || sendingFollowUp || (body.isEmpty && attachments.isEmpty)) {
       return false;
     }
-    if (steer && (!canSteer || attachments.isNotEmpty)) {
+    if (steer && (!canSteer || quote != null || attachments.isNotEmpty)) {
       error = Strings.current.steerUnavailable;
       _notify();
       return false;
@@ -778,7 +834,7 @@ class ChatController extends ChangeNotifier {
         return false;
       }
       if (generation != null) return await _steer(body, generation);
-      final message = ChatMessage(role: ChatRole.user, text: body)
+      final message = ChatMessage(role: ChatRole.user, text: body, quote: quote)
         ..attachments.addAll(attachments);
       if (!rpc.canonical) {
         _legacyQueue.add(message);
@@ -792,12 +848,14 @@ class ChatController extends ChangeNotifier {
           previous != null &&
               previous.session == target &&
               previous.text == body &&
+              previous.quote == quote &&
               listEquals(previous.attachments, attachments)
           ? previous
           : _FollowUpSubmission(
               target,
               body,
               List.of(attachments),
+              quote,
               uuidV4(),
               await _prepare(
                 Mentions.annotate(body, roster?.call() ?? const [], _hob.name),
@@ -813,6 +871,7 @@ class ChatController extends ChangeNotifier {
       final reply = await _submitPrepared(
         submission.turn,
         submissionId: submission.id,
+        quote: submission.quote,
         queued: true,
       );
       if (reply is! Map ||
@@ -888,8 +947,11 @@ class ChatController extends ChangeNotifier {
       if (id is! String || text is! String) continue;
       final local = _followUp;
       if (local != null && item['input_id'] == local.id) {
-        rows[id] = ChatMessage(role: ChatRole.user, text: local.text)
-          ..attachments.addAll(local.attachments);
+        rows[id] = ChatMessage(
+          role: ChatRole.user,
+          text: local.text,
+          quote: local.quote,
+        )..attachments.addAll(local.attachments);
       } else {
         final parsed = parseAttachmentRefs(text);
         rows[id] =
@@ -897,6 +959,7 @@ class ChatController extends ChangeNotifier {
             (ChatMessage(
               role: ChatRole.user,
               text: Mentions.stripNote(parsed.text),
+              quote: MessageQuote.fromJson(item['reply_to']),
             )..attachments.addAll(parsed.attachments));
       }
     }
@@ -910,7 +973,14 @@ class ChatController extends ChangeNotifier {
       return;
     }
     final next = _legacyQueue.removeAt(0);
-    unawaited(_sendTurn(next.text, next.attachments, fromLegacyQueue: true));
+    unawaited(
+      _sendTurn(
+        next.text,
+        next.attachments,
+        fromLegacyQueue: true,
+        quote: next.quote,
+      ),
+    );
   }
 
   /// Canonical dialect: the gateway routes every frame by its `profile` to
@@ -1193,24 +1263,121 @@ class ChatController extends ChangeNotifier {
 
   // --- approvals / clarify -------------------------------------------------
 
+  PromptOutcome? promptOutcome;
+
+  void dismissPromptOutcome() {
+    promptOutcome = null;
+    _notify();
+  }
+
+  Timer? _expiry;
+  bool _checkingPrompts = false;
+
+  bool _expired(DateTime? end) => end != null && !end.isAfter(DateTime.now());
+
+  void _scheduleExpiry() {
+    _expiry?.cancel();
+    final dates = [
+      ?approval?.deadline,
+      for (final question in clarify ?? const <ClarifyQuestion>[])
+        ?question.deadline,
+    ]..sort();
+    if (dates.isNotEmpty && !_disposed) {
+      _expiry = Timer(
+        dates.first.difference(DateTime.now()),
+        checkPromptExpiry,
+      );
+    }
+  }
+
+  /// Also called on foregrounding, when the OS may have suspended our timer.
+  void checkPromptExpiry() {
+    if (_disposed) return;
+    final expired = [
+      if (_expired(approval?.deadline)) ?_approvalPromptId,
+      for (final q in clarify ?? const <ClarifyQuestion>[])
+        if (_expired(q.deadline)) q.qid,
+    ];
+    for (final id in expired) {
+      _onPromptSettled(id);
+    }
+    _scheduleExpiry();
+    if (expired.isNotEmpty) {
+      promptOutcome = PromptOutcome.expired;
+      _notify();
+      unawaited(_checkPrompts());
+    }
+  }
+
+  Future<void> _checkPrompts() async {
+    if (_disposed ||
+        !ready ||
+        _checkingPrompts ||
+        loadingHistory ||
+        _submittingTurn != null) {
+      return;
+    }
+    _checkingPrompts = true;
+    try {
+      await _reattach();
+    } finally {
+      _checkingPrompts = false;
+    }
+  }
+
+  Future<void> _respond(
+    String method,
+    String id,
+    int generation,
+    Map<String, String> answer,
+  ) async {
+    final session = _sessionId;
+    try {
+      final result = await rpc.request(
+        method,
+        _scoped({
+          'session_id': session,
+          'execution_generation': generation,
+          'prompt_id': id,
+          ...answer,
+        }),
+      );
+      if (_disposed || session != _sessionId) return;
+      if (result is Map && result['status'] == 'already_resolved') {
+        promptOutcome = PromptOutcome.resolved;
+        _notify();
+      }
+    } catch (e) {
+      if (_disposed || session != _sessionId) return;
+      final data = e is RpcException ? e.data : null;
+      if (data is Map && data['field'] == 'deadline_at') {
+        promptOutcome = PromptOutcome.expired;
+      } else {
+        error = method == 'approval.respond'
+            ? Strings.current.approvalAnswerFailed(e)
+            : Strings.current.clarifyAnswerFailed(e);
+      }
+      _notify();
+      // Re-read the authoritative requests. Never replay a decision.
+      await _checkPrompts();
+    }
+  }
+
   void answerApproval(String choice) {
+    if (!ready || approval == null || _expired(approval?.deadline)) {
+      checkPromptExpiry();
+      return;
+    }
     final promptId = _approvalPromptId;
-    if (promptId != null && _sessionId != null) {
-      rpc
-          .request(
-            'approval.respond',
-            _scoped({
-              'session_id': _sessionId,
-              'execution_generation': _approvalGeneration ?? _generation ?? 0,
-              'prompt_id': promptId,
-              'choice': choice,
-            }),
-          )
-          .catchError((Object e) {
-            error = Strings.current.approvalAnswerFailed(e);
-            _notify();
-            return null;
-          });
+    if (promptId != null) {
+      unawaited(
+        _respond(
+          'approval.respond',
+          promptId,
+          _approvalGeneration ?? _generation ?? 0,
+          {'choice': choice},
+        ),
+      );
     }
     final answered = _approvalRequest;
     answered?.respond({'choice': choice});
@@ -1218,32 +1385,24 @@ class ChatController extends ChangeNotifier {
     _approvalRequest = null;
     _approvalPromptId = null;
     approval = null;
+    _scheduleExpiry();
     _notify();
   }
 
   void answerClarify(Map<String, String?>? answers) {
-    if (_clarifyPrompts.isNotEmpty && _sessionId != null) {
-      // Canonical: one `clarify.respond` per question prompt; an empty
-      // answer skips it.
-      for (final e in _clarifyPrompts.entries) {
-        rpc
-            .request(
-              'clarify.respond',
-              _scoped({
-                'session_id': _sessionId,
-                'execution_generation': e.value,
-                'prompt_id': e.key,
-                'answer': answers?[e.key] ?? '',
-              }),
-            )
-            .catchError((Object err) {
-              error = Strings.current.clarifyAnswerFailed(err);
-              _notify();
-              return null;
-            });
-      }
-      _clarifyPrompts.clear();
+    if (!ready || clarify == null) return;
+    if (clarify!.any((q) => _expired(q.deadline))) {
+      checkPromptExpiry();
+      return;
     }
+    for (final e in _clarifyPrompts.entries) {
+      unawaited(
+        _respond('clarify.respond', e.key, e.value, {
+          'answer': answers?[e.key] ?? '',
+        }),
+      );
+    }
+    _clarifyPrompts.clear();
     final req = _clarifyRequest;
     if (req != null) {
       _alerted.remove('request:${req.id}');
@@ -1253,10 +1412,12 @@ class ChatController extends ChangeNotifier {
     }
     _clarifyRequest = null;
     clarify = null;
+    _scheduleExpiry();
     _notify();
   }
 
   void _clearPrompts() {
+    _expiry?.cancel();
     _approvalRequest = null;
     _approvalPromptId = null;
     approval = null;
@@ -1286,9 +1447,16 @@ class ChatController extends ChangeNotifier {
     Map<String, dynamic> p,
     int? generation, {
     required bool alert,
+    bool fromResume = false,
   }) {
     final promptId = p['prompt_id']?.toString();
-    if (promptId == null) return;
+    if (promptId == null || promptId.isEmpty) return;
+    final deadline = promptDeadline(p);
+    if (_expired(deadline) ||
+        (p['restored'] == true && type != 'clarify.request')) {
+      _onPromptSettled(promptId);
+      return;
+    }
     final kind = switch (type) {
       'approval.request' => AlertKind.approval,
       'clarify.request' => AlertKind.clarify,
@@ -1306,6 +1474,7 @@ class ChatController extends ChangeNotifier {
         live: alert,
       );
     }
+    promptOutcome = null;
     final gen = generation ?? _generation ?? 0;
     final choices =
         (p['choices'] as List?)?.map((e) => e.toString()).toList() ?? const [];
@@ -1316,6 +1485,7 @@ class ChatController extends ChangeNotifier {
         command: p['command']?.toString() ?? '',
         description: p['description']?.toString() ?? '',
         choices: choices.isEmpty ? const ['once', 'deny'] : choices,
+        deadline: deadline,
         toolName: p['tool_name']?.toString(),
       );
     } else if (type == 'clarify.request') {
@@ -1324,6 +1494,10 @@ class ChatController extends ChangeNotifier {
       list.add(
         ClarifyQuestion(
           qid: promptId,
+          deadline: deadline,
+          // Hermes marks server recovery. A client restart also restores
+          // pending questions, even when the owner never restarted.
+          restored: fromResume || p['restored'] == true,
           question: p['question']?.toString() ?? '',
           choices: choices.isEmpty ? null : choices,
           multiSelect: p['multi_select'] == true,
@@ -1331,6 +1505,7 @@ class ChatController extends ChangeNotifier {
       );
       clarify = list;
     }
+    _scheduleExpiry();
   }
 
   void _onPromptSettled(String promptId) {
@@ -1342,9 +1517,14 @@ class ChatController extends ChangeNotifier {
       final list = [...?clarify]..removeWhere((q) => q.qid == promptId);
       clarify = list.isEmpty ? null : list;
     }
+    _scheduleExpiry();
   }
 
-  void _onServerRequest(ServerRequest req, {bool alert = true}) {
+  void _onServerRequest(
+    ServerRequest req, {
+    bool alert = true,
+    bool fromResume = false,
+  }) {
     if (req.sessionId == null || req.sessionId != _sessionId) return;
     final p = req.params;
     switch (req.method) {
@@ -1377,6 +1557,7 @@ class ChatController extends ChangeNotifier {
           for (final q in qs.whereType<Map>())
             ClarifyQuestion(
               qid: q['qid']?.toString() ?? '',
+              restored: fromResume || q['restored'] == true,
               question: q['question']?.toString() ?? '',
               choices: (q['choices'] as List?)
                   ?.map((e) => e.toString())
@@ -1420,6 +1601,17 @@ class ChatController extends ChangeNotifier {
     if (ev.sessionId == null || ev.sessionId != _sessionId) return;
     final p = ev.payload;
     final gen = ev.generation;
+    // A rehydrated question can belong to a turn older than the active one.
+    // Accept its settlement only for the exact generation currently shown.
+    if (ev.type == 'clarify.settled') {
+      final id = p['prompt_id']?.toString();
+      final owner = _clarifyPrompts[id];
+      if (id != null && owner != null && (gen == null || owner == gen)) {
+        _onPromptSettled(id);
+        _notify();
+      }
+      return;
+    }
     if (gen != null) {
       // Generation fence: a frame from an older turn is stale.
       if (_generation != null && gen < _generation!) return;
@@ -1431,7 +1623,7 @@ class ChatController extends ChangeNotifier {
     switch (ev.type) {
       case 'approval.request' || 'clarify.request':
         _onCanonicalPrompt(ev.type, p, gen, alert: true);
-      case 'approval.settled' || 'clarify.settled':
+      case 'approval.settled':
         final id = p['prompt_id']?.toString();
         if (id != null) _onPromptSettled(id);
       case 'message.start':
@@ -1608,6 +1800,23 @@ class ChatController extends ChangeNotifier {
         (m ?? _newAssistant()).text = finalText;
       }
     }
+    final receipt = p['persisted_turn'];
+    if (receipt is Map && receipt['complete'] == true) {
+      final userId = receipt['user_row_id'];
+      final assistantId = receipt['final_assistant_row_id'];
+      final start = _turnStart;
+      if (_ownTurn &&
+          start != null &&
+          start < messages.length &&
+          messages[start].role == ChatRole.user &&
+          userId is int &&
+          userId > 0) {
+        messages[start].rowId = userId;
+      }
+      if (_current != null && assistantId is int && assistantId > 0) {
+        _current!.rowId = assistantId;
+      }
+    }
     if (status == 'interrupted') {
       final target = _current ?? m;
       if (target != null) {
@@ -1750,7 +1959,12 @@ class ChatController extends ChangeNotifier {
   /// Answers the approval [ref] names, if it is still the one waiting: a
   /// button on an old notification never answers a newer request.
   bool answerApprovalFor(String ref, String choice) {
-    if (approval == null || approvalRef != ref) return false;
+    if (!ready ||
+        approval == null ||
+        approvalRef != ref ||
+        _expired(approval?.deadline)) {
+      return false;
+    }
     if (choice != 'deny' && !(approval?.choices.contains(choice) ?? false)) {
       return false;
     }
@@ -1827,6 +2041,7 @@ class ChatController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _expiry?.cancel();
     _disposed = true;
     promptHistory.dispose();
     _eventSub.cancel();
@@ -1844,6 +2059,7 @@ class _FollowUpSubmission {
     this.session,
     this.text,
     this.attachments,
+    this.quote,
     this.id,
     this.turn,
   );
@@ -1851,6 +2067,7 @@ class _FollowUpSubmission {
   final String? session;
   final String text;
   final List<ChatAttachment> attachments;
+  final MessageQuote? quote;
   final String id;
   final PreparedTurn turn;
 }

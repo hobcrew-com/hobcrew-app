@@ -1411,7 +1411,12 @@ class _ActionCard extends StatelessWidget {
       subtitle: approval ? s.approvalWaiting : null,
       body: action.description.isEmpty
           ? null
-          : Text(action.description, style: theme.textTheme.bodyMedium),
+          : Text(
+              approval
+                  ? s.approvalRisk(action.description)
+                  : action.description,
+              style: theme.textTheme.bodyMedium,
+            ),
       command: action.command,
       actions: approval
           ? [

@@ -314,10 +314,12 @@ class MessageActionBar extends StatelessWidget {
   const MessageActionBar({
     super.key,
     required this.text,
+    this.onQuote,
     this.readButton,
     this.time,
   });
 
+  final VoidCallback? onQuote;
   final String text;
   final Widget? readButton;
   final DateTime? time;
@@ -351,6 +353,16 @@ class MessageActionBar extends StatelessWidget {
                 children: [
                   ?readButton,
                   _MessageCopyButton(text: text),
+                  if (onQuote != null)
+                    IconButton(
+                      style: _messageActionStyle(
+                        colors.onSurfaceVariant,
+                        colors.primary,
+                      ),
+                      onPressed: onQuote,
+                      tooltip: Strings.of(context).quoteMessage,
+                      icon: const Icon(Icons.reply_rounded, size: 20),
+                    ),
                 ],
               ),
             ],

@@ -44,19 +44,28 @@ typedef _UnreadVersion = ({
 /// One decision, not one conversation. Several questions from the same
 /// Hob must still take the user to the overview.
 class AttentionRequest {
-  AttentionRequest.forHob(Hob source, this.detail, {this.isQuestion = false})
-    : hob = source,
-      room = null;
+  AttentionRequest.forHob(
+    Hob source,
+    this.detail, {
+    this.isQuestion = false,
+    this.restored = false,
+    this.deadline,
+  }) : hob = source,
+       room = null;
 
   AttentionRequest.forGroup(GroupRoom source, this.detail)
     : hob = null,
       room = source,
+      restored = false,
+      deadline = null,
       isQuestion = false;
 
   final Hob? hob;
   final GroupRoom? room;
   final String detail;
   final bool isQuestion;
+  final bool restored;
+  final DateTime? deadline;
 }
 
 /// One collapsible folder of the hob list.
@@ -1069,10 +1078,20 @@ class AppState extends ChangeNotifier {
     if (phase != AuthPhase.signedIn) return;
     final current = attentionFor(hob);
     if (current.approval case final approval?) {
-      yield AttentionRequest.forHob(hob, approval.description);
+      yield AttentionRequest.forHob(
+        hob,
+        approval.description,
+        deadline: approval.deadline,
+      );
     }
     for (final question in current.questions) {
-      yield AttentionRequest.forHob(hob, question.question, isQuestion: true);
+      yield AttentionRequest.forHob(
+        hob,
+        question.question,
+        isQuestion: true,
+        restored: question.restored,
+        deadline: question.deadline,
+      );
     }
   }
 
@@ -2764,6 +2783,9 @@ class AppState extends ChangeNotifier {
   /// Reconnects the socket now (skipping its backoff) and refreshes the
   /// lists: after the app returns to the screen or the network comes back.
   void reconnect() {
+    for (final chat in _chats.values) {
+      chat.checkPromptExpiry();
+    }
     _rpc?.reconnectNow();
     if (phase == AuthPhase.signedIn) unawaited(refreshHobs(silent: true));
     for (final c in _groupChats.values) {

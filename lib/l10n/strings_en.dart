@@ -798,6 +798,23 @@ class StringsEn extends Strings {
   @override
   String get hobAsks => 'The Hob has a question';
   @override
+  String get quoteMessage => 'Reply to message';
+  @override
+  String get removeQuote => 'Remove quote';
+  @override
+  String get showQuoted => 'Go to original message';
+  @override
+  String get quoteUnavailable =>
+      'The original message is outside the loaded history.';
+  @override
+  String get restoredQuestion => 'Restored question';
+  @override
+  String timeLeft(String time) => '$time left';
+  @override
+  String get promptExpired => 'Time to respond has run out.';
+  @override
+  String get promptResolved => 'This request was already handled.';
+  @override
   String get approvalWaiting => 'Waiting for your approval';
   @override
   String get clarifyWaiting => 'Answer and it carries on';

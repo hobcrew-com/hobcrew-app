@@ -405,6 +405,11 @@ abstract class Strings {
   String approvalModeLabel(String mode);
   String approvalModeHint(String mode);
   String approvalTitle(String? tool);
+
+  /// Display only. The server identifies an answer by its original text.
+  String questionChoice(String choice) => choice;
+  String approvalRisk(String description) => description;
+
   String get approvalFullCommand;
   String get approvalShowFullCommand;
   String get approvalCommandHiddenCharacters;
@@ -413,6 +418,14 @@ abstract class Strings {
   String get allowAlways;
   String get deny;
   String get hobAsks;
+  String get quoteMessage;
+  String get removeQuote;
+  String get showQuoted;
+  String get quoteUnavailable;
+  String get restoredQuestion;
+  String timeLeft(String time);
+  String get promptExpired;
+  String get promptResolved;
   String get approvalWaiting;
   String get clarifyWaiting;
   String get orOwnAnswer;

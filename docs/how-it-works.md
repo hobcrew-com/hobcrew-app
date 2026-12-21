@@ -68,6 +68,23 @@ biometric once. Then:
 This is an app-level gate (`local_auth`). The password itself stays in the
 keychain/keystore as before; it is not bound to the biometric.
 
+## Replies and timed requests in a direct chat
+
+Swipe a text message to the right or use the reply arrow. The composer
+shows a short excerpt. Closing the excerpt keeps the draft. Tap a sent
+quote to jump back when its original is in the loaded conversation.
+A quote uses up to 240 characters. Hermes 1.0.8 stores the excerpt in
+`display_metadata.reply_to`. Older servers that reject the extra parameter
+receive the excerpt as plain quoted text with the same submission ID.
+An ambiguous network failure never triggers that fallback.
+
+When Hermes supplies a deadline, the chat and **Needs you** show the
+remaining time. After a reconnect, Hermes supplies the remaining seconds.
+The app removes expired choices and checks the time again before sending
+an answer. Only the server can restore a pending question. A restored
+question keeps its choices and original execution generation. Answering
+it sends one response to Hermes. The app never replays a previous approval.
+
 ## Notifications
 
 For participating crews, Firebase delivers generic alerts for approvals

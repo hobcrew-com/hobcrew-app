@@ -231,6 +231,9 @@ class OfflineHistory {
               'role': m.role.name,
               'text': m.text,
               'time': m.time.millisecondsSinceEpoch,
+              'message_id': m.messageId,
+              'row_id': ?m.rowId,
+              'reply_to': ?m.quote?.toJson(),
               'interrupted': m.interrupted,
               'job': ?m.scheduledJob,
               if (m.scheduledJob != null || m.reply != null) 'reply': m.reply,
@@ -301,6 +304,9 @@ class OfflineHistory {
         ChatMessage(
             role: ChatRole.values.byName(row['role'] as String),
             text: row['text'] as String,
+            messageId: row['message_id'] as String?,
+            rowId: row['row_id'] as int?,
+            quote: MessageQuote.fromJson(row['reply_to']),
             time: DateTime.fromMillisecondsSinceEpoch(row['time'] as int),
           )
           ..interrupted = row['interrupted'] == true

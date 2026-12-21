@@ -798,6 +798,36 @@ class StringsCs extends Strings {
   String approvalTitle(String? tool) =>
       'Hobík žádá o schválení${tool != null ? ' ($tool)' : ''}';
   @override
+  String questionChoice(String choice) =>
+      choice.replaceFirst(_recommendedSuffix, ' (doporučeno)');
+
+  static final _recommendedSuffix = RegExp(
+    r'\s+\(recommended\)\s*$',
+    caseSensitive: false,
+  );
+
+  // Match whole Hermes reasons only. Never hide additional server warnings.
+  @override
+  String approvalRisk(String description) => switch (description.trim()) {
+    'world/other-writable permissions' =>
+      'Příkaz může povolit zápis všem uživatelům.',
+    'recursive world/other-writable (long flag)' =>
+      'Příkaz může všem povolit zápis i do souborů v podsložkách.',
+    'recursive delete' ||
+    'recursive delete (long flag)' ||
+    'recursive delete (flags after operands)' =>
+      'Příkaz může smazat složku i s celým obsahem.',
+    'overwrite system config' => 'Příkaz může přepsat nastavení systému.',
+    'stop/restart system service' =>
+      'Příkaz může zastavit nebo restartovat systémovou službu.',
+    'pipe remote content to shell' =>
+      'Příkaz může rovnou spustit kód stažený z internetu.',
+    'SQL DELETE without WHERE' ||
+    'SQL TRUNCATE' => 'Příkaz může smazat všechny řádky v tabulce.',
+    _ => description,
+  };
+
+  @override
   String get approvalFullCommand => 'Celý příkaz';
   @override
   String get approvalShowFullCommand => 'Zobrazit celý příkaz';
@@ -814,6 +844,22 @@ class StringsCs extends Strings {
   String get deny => 'Zamítnout';
   @override
   String get hobAsks => 'Hobík se ptá';
+  @override
+  String get quoteMessage => 'Citovat zprávu';
+  @override
+  String get removeQuote => 'Zrušit citaci';
+  @override
+  String get showQuoted => 'Přejít na původní zprávu';
+  @override
+  String get quoteUnavailable => 'Původní zpráva není v načtené historii.';
+  @override
+  String get restoredQuestion => 'Obnovená otázka';
+  @override
+  String timeLeft(String time) => 'Zbývá $time';
+  @override
+  String get promptExpired => 'Čas na odpověď vypršel.';
+  @override
+  String get promptResolved => 'Požadavek už byl vyřízen.';
   @override
   String get approvalWaiting => 'Čeká na tvé schválení';
   @override
