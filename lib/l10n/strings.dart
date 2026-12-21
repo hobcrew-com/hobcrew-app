@@ -573,6 +573,15 @@ abstract class Strings {
   String get cronStoppedTag;
   String get cronFinished;
   String get cronFinishedTag;
+  String get cronDelivered;
+  String get cronQueued;
+  String get cronDeliveryFailed;
+  String get cronDeliveredInfo;
+  String get cronQueuedInfo;
+  String get cronDeliveryFailedInfo;
+  String get cronRunAgainHint;
+  String get cronCheckHint;
+  String get cronGotIt;
   String get cronFailed;
   String get cronUnknown;
   String get cronCheck;

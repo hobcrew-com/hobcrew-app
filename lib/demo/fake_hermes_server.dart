@@ -742,13 +742,37 @@ class FakeHermesServer {
     final live = job['live_execution'] as Map;
     final now = DateTime.now();
     final status = cancelled ? 'cancelled' : 'completed';
-    job['latest_execution'] = {...live, 'status': status};
+    final profile = job['profile'];
+    final delivered =
+        !cancelled &&
+        profile is String &&
+        job['deliver'] == 'bot-chat:$profile';
+    if (delivered) {
+      final transcript = restHistoryByProfile.putIfAbsent(
+        profile,
+        () => [...history],
+      );
+      transcript.add({
+        'role': 'assistant',
+        'text': 'Demo · ${job["name"]} ✓',
+        'timestamp': now.millisecondsSinceEpoch / 1000,
+      });
+    }
+    final verdict = {
+      'status': status,
+      if (delivered) 'delivery_outcome': 'delivered',
+    };
+    job['latest_execution'] = {
+      ...live,
+      ...verdict,
+      'claimed_at': live['started_at'],
+    };
     job['live_execution'] = null;
     job['last_run_at'] = now.toIso8601String();
     job['last_status'] = cancelled ? 'cancelled' : 'ok';
     for (final row in cronRuns[id] ?? const <Map<String, dynamic>>[]) {
       if (row['cron_execution_id'] == live['id']) {
-        row['execution_outcome'] = {'status': status};
+        row['execution_outcome'] = verdict;
         row['ended_at'] = now.millisecondsSinceEpoch / 1000;
         row['is_active'] = false;
       }

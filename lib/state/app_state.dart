@@ -2784,6 +2784,13 @@ class AppState extends ChangeNotifier {
     if (rows is! List) return [];
     final runs = rows
         .whereType<Map>()
+        .where(
+          (r) =>
+              (job.profile == null ||
+                  r['profile'] == null ||
+                  r['profile'] == job.profile) &&
+              (r['cron_job_id'] == null || r['cron_job_id'] == job.id),
+        )
         .map((r) => CronRun.fromJson(Map<String, dynamic>.from(r)))
         .toList();
     runs.sort(

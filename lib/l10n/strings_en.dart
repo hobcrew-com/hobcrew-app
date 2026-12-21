@@ -1143,6 +1143,29 @@ class StringsEn extends Strings {
   @override
   String get cronFinishedTag => 'Completed';
   @override
+  String get cronDelivered => 'Delivered';
+  @override
+  String get cronQueued => 'Awaiting delivery';
+  @override
+  String get cronDeliveryFailed => 'Delivery failed';
+  @override
+  String get cronDeliveredInfo =>
+      'The task finished and the result reached the chat.';
+  @override
+  String get cronQueuedInfo =>
+      'The task finished. The result is waiting to be sent to the chat.';
+  @override
+  String get cronDeliveryFailedInfo =>
+      'The task finished, but the result could not be delivered to the chat.';
+  @override
+  String get cronRunAgainHint =>
+      '“Run now” runs the whole task again and prepares a new result.';
+  @override
+  String get cronCheckHint =>
+      'You can check the delivery status without running the task again.';
+  @override
+  String get cronGotIt => 'Got it';
+  @override
   String get cronFailed => 'Run failed';
   @override
   String get cronUnknown => 'Could not verify the run status';

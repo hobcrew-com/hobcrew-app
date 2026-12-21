@@ -179,6 +179,71 @@ void main() {
     );
   });
 
+  test('delivery needs an identified, completed chat run', () {
+    final latest = {
+      'id': 'first',
+      'job_id': 'job',
+      'status': 'completed',
+      'delivery_outcome': 'delivered',
+    };
+    final job = <String, dynamic>{
+      'id': 'job',
+      'deliver': 'bot-chat:cto',
+      'latest_execution': latest,
+    };
+    expect(CronJob.fromJson(job).delivery, CronDelivery.delivered);
+    for (final replacement in <Map<String, dynamic>>[
+      {'deliver': 'local'},
+      {'deliver': null},
+      {'last_status': 'cancelled'},
+      {
+        'live_execution': {'id': 'new'},
+      },
+      {
+        'latest_execution': {...latest, 'job_id': 'other'},
+      },
+      {
+        'latest_execution': {...latest, 'id': ''},
+      },
+      {
+        'latest_execution': {...latest, 'status': 'failed'},
+      },
+      for (final outcome in ['suppressed', 'not_configured', 'future', null])
+        {
+          'latest_execution': {...latest, 'delivery_outcome': outcome},
+        },
+      {'latest_execution': null, 'last_status': 'ok'},
+    ]) {
+      expect(CronJob.fromJson({...job, ...replacement}).delivery, isNull);
+    }
+    for (final change in <Map<String, dynamic>>[
+      {'is_active': true},
+      {'end_reason': 'cancelled'},
+      {'cron_execution_id': null},
+      for (final status in ['failed', 'missed', 'cancelled', 'running'])
+        {
+          'execution_outcome': {...latest, 'status': status},
+        },
+    ]) {
+      expect(
+        CronRun.fromJson({
+          'cron_execution_id': 'first',
+          'execution_outcome': latest,
+          ...change,
+        }).delivery,
+        isNull,
+      );
+    }
+    final failed = CronJob.fromJson({
+      ...job,
+      'last_status': 'delivery_failed',
+      'latest_execution': {...latest, 'delivery_outcome': 'failed'},
+    });
+    expect(failed.failed, isFalse);
+    expect(failed.completed, isTrue);
+    expect(failed.delivery, CronDelivery.failed);
+  });
+
   group('output in the chat', () {
     const header =
         '[Cronjob "Vibee – poptávky CZ/SK" output — scheduled job, not the '
@@ -361,6 +426,111 @@ void main() {
         expect(server.cronActions, ['cancel j1']);
       },
     );
+
+    test('history excludes a different job or profile', () async {
+      final job = (await app.cronJobs(hob)).single;
+      server.cronRuns['j1'] = [
+        {'id': 'here', 'profile': 'cto', 'cron_job_id': 'j1'},
+        {'id': 'elsewhere', 'profile': 'mail', 'cron_job_id': 'j1'},
+        {'id': 'other', 'profile': 'cto', 'cron_job_id': 'j2'},
+      ];
+      expect((await app.cronRuns(job)).single.id, 'here');
+    });
+
+    for (final width in [320.0, 1280.0]) {
+      testWidgets('delivery detail and read-only refresh at $width', (
+        tester,
+      ) async {
+        tester.view.physicalSize = Size(width, 850);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final current = {
+          'id': 'current',
+          'status': 'completed',
+          'delivery_outcome': 'queued',
+        };
+        final job = server.cronJobs.single;
+        job.addAll({
+          'latest_execution': current,
+          'last_status': 'delivery_queued',
+          'last_run_at': '2026-12-21T08:00:00Z',
+        });
+        server.cronRuns['j1'] = [
+          {
+            'id': 'now',
+            'cron_execution_id': 'current',
+            'started_at': 11200,
+            'ended_at': 11212,
+            'execution_outcome': current,
+          },
+          {
+            'id': 'old',
+            'cron_execution_id': 'previous',
+            'started_at': 5200,
+            'ended_at': 5215,
+            'execution_outcome': {
+              'status': 'completed',
+              'delivery_outcome': 'failed',
+            },
+          },
+        ];
+        await tester.pumpWidget(
+          ChangeNotifierProvider.value(
+            value: app,
+            child: MaterialApp(
+              home: Scaffold(
+                body: CronSheet(app: app, hob: hob),
+              ),
+            ),
+          ),
+        );
+        Future<void> settleIo() async {
+          for (var i = 0; i < 10; i++) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 20)),
+            );
+            await tester.pump(const Duration(milliseconds: 60));
+          }
+        }
+
+        await settleIo();
+        expect(find.text('Čeká na doručení'), findsOneWidget);
+        await tester.tap(find.text('Vibee poptavky'));
+        await settleIo();
+        expect(find.text('Čeká na doručení'), findsNWidgets(2));
+        expect(find.text('Běh dokončen'), findsOneWidget);
+        await tester.ensureVisible(find.text('Doručení selhalo'));
+        await tester.tap(find.text('Doručení selhalo'));
+        await settleIo();
+        expect(
+          find.text(const StringsCs().cronDeliveryFailedInfo),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Rozumím'));
+        await settleIo();
+        await tester.tap(find.text('Čeká na doručení').last);
+        await settleIo();
+        current['delivery_outcome'] = 'delivered';
+        await tester.tap(find.text('Ověřit stav'));
+        await settleIo();
+        expect(find.text('Doručeno'), findsNWidgets(2));
+        expect(find.text('Doručení selhalo'), findsOneWidget);
+        expect(find.text('Čeká na doručení'), findsNothing);
+        expect(server.cronActions, isEmpty);
+        job['deliver'] = 'local';
+        await tester.tap(find.byIcon(Icons.refresh));
+        await settleIo();
+        expect(find.text('Doručeno'), findsNothing);
+        expect(find.text('Doručení selhalo'), findsNothing);
+        expect(find.text('Dokončeno'), findsNWidgets(2));
+        server.cronRuns.clear();
+        await tester.tap(find.byIcon(Icons.refresh));
+        await settleIo();
+        expect(find.text('Úloha ještě neběžela.'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 31));
+      });
+    }
 
     for (final (width, error) in [
       (320.0, null),

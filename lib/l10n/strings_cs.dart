@@ -1192,6 +1192,29 @@ class StringsCs extends Strings {
   @override
   String get cronFinishedTag => 'Dokončeno';
   @override
+  String get cronDelivered => 'Doručeno';
+  @override
+  String get cronQueued => 'Čeká na doručení';
+  @override
+  String get cronDeliveryFailed => 'Doručení selhalo';
+  @override
+  String get cronDeliveredInfo =>
+      'Úloha se dokončila a výsledek dorazil do chatu.';
+  @override
+  String get cronQueuedInfo =>
+      'Úloha se dokončila. Výsledek čeká na odeslání do chatu.';
+  @override
+  String get cronDeliveryFailedInfo =>
+      'Úloha se dokončila, ale výsledek se nepodařilo doručit do chatu.';
+  @override
+  String get cronRunAgainHint =>
+      '„Spustit teď“ zopakuje celou úlohu včetně přípravy výsledku.';
+  @override
+  String get cronCheckHint =>
+      'Stav můžeš ověřit bez opětovného spuštění úlohy.';
+  @override
+  String get cronGotIt => 'Rozumím';
+  @override
   String get cronFailed => 'Běh se nezdařil';
   @override
   String get cronUnknown => 'Stav se nepodařilo ověřit';
