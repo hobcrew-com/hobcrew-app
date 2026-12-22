@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../api/models.dart';
@@ -82,7 +83,8 @@ class QuoteStrip extends StatelessWidget {
   }
 }
 
-/// Leave long press and vertical drags to text selection and scrolling.
+/// Leave long press, vertical drags and the mouse to text selection and
+/// scrolling. With a mouse, the reply button quotes.
 class SwipeToQuote extends StatefulWidget {
   const SwipeToQuote({super.key, required this.child, required this.onQuote});
   final Widget child;
@@ -92,11 +94,17 @@ class SwipeToQuote extends StatefulWidget {
 }
 
 class _SwipeToQuoteState extends State<SwipeToQuote> {
+  static final _devices = {
+    for (final kind in PointerDeviceKind.values)
+      if (kind != PointerDeviceKind.mouse) kind,
+  };
+
   double _drag = 0;
   void _reset() => setState(() => _drag = 0);
   @override
   Widget build(BuildContext context) => GestureDetector(
     behavior: HitTestBehavior.translucent,
+    supportedDevices: _devices,
     onHorizontalDragUpdate: (event) =>
         setState(() => _drag = (_drag + event.delta.dx).clamp(0, 68)),
     onHorizontalDragCancel: _reset,

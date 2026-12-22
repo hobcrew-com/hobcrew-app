@@ -11,6 +11,7 @@ import 'package:hobs/state/chat_controller.dart';
 import 'package:hobs/state/cron_schedule.dart';
 import 'package:hobs/ui/cron_editor.dart';
 import 'package:hobs/ui/cron_sheet.dart';
+import 'package:hobs/ui/placeholders.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -610,6 +611,67 @@ void main() {
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(seconds: 31));
       });
+    }
+
+    for (final unsupported in [false, true]) {
+      testWidgets(
+        'polling a live run keeps its history on screen and follows the run '
+        'to its end (stop unsupported: $unsupported)',
+        (tester) async {
+          makeLive();
+          if (unsupported) server.cancelError = 405;
+          await tester.pumpWidget(
+            ChangeNotifierProvider.value(
+              value: app,
+              child: MaterialApp(
+                home: Scaffold(
+                  body: CronSheet(app: app, hob: hob),
+                ),
+              ),
+            ),
+          );
+          var skeletons = 0;
+          Future<void> io() async {
+            for (var i = 0; i < 10; i++) {
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 20)),
+              );
+              await tester.pump(const Duration(milliseconds: 60));
+              skeletons += find.byType(SkeletonBox).evaluate().length;
+            }
+          }
+
+          await io();
+          await tester.tap(find.text('Vibee poptavky'));
+          await io();
+          if (unsupported) {
+            await tester.tap(find.text('Zastavit běh'));
+            await io();
+            await tester.tap(find.text('Zastavit běh').last);
+            await io();
+            expect(
+              find.text('Tento server nepodporuje zastavení běhu.'),
+              findsOneWidget,
+            );
+          }
+
+          skeletons = 0;
+          await tester.pump(const Duration(seconds: 5));
+          await io();
+          expect(skeletons, 0);
+
+          server.cronJobs.single.addAll({
+            'live_execution': null,
+            'last_status': 'ok',
+            'latest_execution': {'id': 'first', 'status': 'completed'},
+          });
+          await tester.pump(const Duration(seconds: 5));
+          await io();
+          expect(find.text('Běh dokončen'), findsOneWidget);
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump(const Duration(seconds: 31));
+        },
+      );
     }
 
     test('pause, resume, run, history and delete', () async {

@@ -1456,6 +1456,11 @@ class ChatController extends ChangeNotifier {
     if (_expired(deadline) ||
         (p['restored'] == true && type != 'clarify.request')) {
       _onPromptSettled(promptId);
+      // A live event carries only an absolute deadline, so a clock that runs
+      // ahead sees a fresh prompt as expired. A resume has the seconds left.
+      if (!fromResume && p['restored'] != true && p['remaining_s'] == null) {
+        unawaited(_checkPrompts());
+      }
       return;
     }
     final kind = switch (type) {

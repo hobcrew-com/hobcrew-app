@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hobs/api/group_models.dart';
 import 'package:hobs/api/hermes_http.dart';
 import 'package:hobs/api/hermes_rpc.dart';
 import 'package:hobs/api/models.dart';
@@ -114,6 +115,19 @@ void main() {
       http.close();
     },
   );
+
+  test('group search ignores accents like the Hob search', () {
+    final app = AppState()
+      ..groups = const [
+        GroupRoom(roomId: 'a', name: 'Schůzka týmu', members: []),
+        GroupRoom(roomId: 'b', name: 'Finance', members: []),
+      ];
+    addTearDown(app.dispose);
+    for (final query in ['schuzka', 'SCHŮZKA', ' tymu ']) {
+      app.setQuery(query);
+      expect(app.visibleGroups.single.roomId, 'a', reason: query);
+    }
+  });
 
   test('sections: folders sorted, unassigned last, pinned first', () {
     final app = AppState();
@@ -481,6 +495,37 @@ void main() {
         expect(chat.answerApprovalFor(ref, 'once'), false);
         expect(server.approvalAnswer.isCompleted, false);
         expect(chat.promptOutcome, PromptOutcome.expired);
+      },
+    );
+
+    test(
+      'a live prompt that looks expired is checked with the server first',
+      () async {
+        final chat = await openChat();
+        // The phone's clock runs ahead of the server's.
+        final behind = DateTime.now().millisecondsSinceEpoch / 1000 - 60;
+        final prompt = {
+          'kind': 'clarify',
+          'prompt_id': 'q',
+          'execution_generation': 3,
+          'question': 'Which device?',
+          'deadline_at': behind,
+        };
+        server.pendingPrompts = [
+          {...prompt, 'remaining_s': 45},
+        ];
+        server.sendPrompt('botchat-tip', prompt);
+        await waitFor(() => chat.clarify != null && !chat.loadingHistory);
+        expect(chat.clarify!.single.question, 'Which device?');
+        expect(server.resumed, hasLength(2));
+
+        // Really over: the server lists nothing, and one check is enough.
+        server.pendingPrompts = [];
+        server.sendPrompt('botchat-tip', {...prompt, 'prompt_id': 'late'});
+        await waitFor(() => server.resumed.length == 3 && !chat.loadingHistory);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(chat.clarify, isNull);
+        expect(server.resumed, hasLength(3));
       },
     );
 

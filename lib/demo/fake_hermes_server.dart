@@ -266,6 +266,22 @@ class FakeHermesServer {
   static const _modelConfirmToken = 'confirm-expensive-1';
   final List<WebSocket> _sockets = [];
 
+  /// A live prompt event, `{kind, prompt_id, …}` as a resume lists it.
+  void sendPrompt(String storedId, Map<String, dynamic> prompt) {
+    for (final entry in _storedOf.entries) {
+      if (entry.value != storedId) continue;
+      _sessionSockets[entry.key]?.call({
+        'method': 'event',
+        'params': {
+          'type': '${prompt['kind']}.request',
+          'session_id': entry.key,
+          'execution_generation': prompt['execution_generation'],
+          'payload': prompt,
+        },
+      });
+    }
+  }
+
   /// The owner publishes this when an answer from another client wins.
   void settleQuestion(String storedId, String promptId, int generation) {
     for (final entry in _storedOf.entries) {

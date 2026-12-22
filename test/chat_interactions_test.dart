@@ -1,6 +1,8 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show SelectedContent;
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -67,6 +69,46 @@ void main() {
       expect(promptDeadline({'remaining_s': double.nan}, now: now), now);
     },
   );
+
+  testWidgets('a mouse drag selects message text, a touch drag quotes it', (
+    tester,
+  ) async {
+    var quotes = 0;
+    SelectedContent? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SelectionArea(
+            onSelectionChanged: (content) => selected = content,
+            child: Center(
+              child: SwipeToQuote(
+                onQuote: () => quotes++,
+                child: const Text('Alpha beta gamma delta'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<void> drag(PointerDeviceKind kind) async {
+      final gesture = await tester.startGesture(
+        tester.getRect(find.byType(Text)).centerLeft + const Offset(2, 0),
+        kind: kind,
+      );
+      for (var i = 0; i < 15; i++) {
+        await gesture.moveBy(const Offset(8, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    await drag(PointerDeviceKind.mouse);
+    expect(quotes, 0);
+    expect(selected?.plainText, startsWith('Alpha'));
+    await drag(PointerDeviceKind.touch);
+    expect(quotes, 1);
+  });
 
   for (final size in const [Size(320, 640), Size(375, 812), Size(1280, 800)]) {
     testWidgets(
