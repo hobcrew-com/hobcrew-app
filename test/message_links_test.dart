@@ -149,6 +149,54 @@ void main() {
     },
   );
 
+  for (final platform in [
+    TargetPlatform.android,
+    TargetPlatform.iOS,
+    TargetPlatform.macOS,
+  ]) {
+    testWidgets('wide table clears the scrollbar on $platform', (tester) async {
+      final desktop = platform == TargetPlatform.macOS;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: HobsTheme.darkTheme().copyWith(platform: platform),
+          home: MediaQuery(
+            data: MediaQueryData(
+              padding: EdgeInsets.only(bottom: desktop ? 0 : 24),
+            ),
+            child: const Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 280,
+                child: MessageMarkdown(
+                  data: '| Pro koho | Dárek | Stav |\n|---|---|---|\n| Pavla | Fialový čaj | Objednáno |',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final bar = find.descendant(
+        of: find.byType(Scrollbar),
+        matching: find.byWidgetPredicate(
+          (w) => w is CustomPaint && w.foregroundPainter is ScrollbarPainter,
+        ),
+      );
+      final painter =
+          tester.widget<CustomPaint>(bar).foregroundPainter!
+              as ScrollbarPainter;
+      final trackTop =
+          tester.getBottomLeft(bar).dy -
+          painter.padding.resolve(TextDirection.ltr).bottom -
+          painter.thickness -
+          2 * painter.crossAxisMargin;
+      expect(
+        trackTop,
+        greaterThan(tester.getBottomLeft(find.byType(Table)).dy),
+      );
+    });
+  }
+
   testWidgets('code backgrounds leave the selection highlight visible', (
     tester,
   ) async {
