@@ -179,6 +179,8 @@ class MessageMarkdown extends StatelessWidget {
       blockSpacing: blockSpacing,
       tableColumnWidth: const _ChatColumnWidth(),
       tableScrollbarThumbVisibility: true,
+      // Leave space below the border even when the thumb expands on drag.
+      tablePadding: const EdgeInsets.only(bottom: 16),
       // Flutter paints selection before the text. Keep the background on
       // the block decoration so it cannot cover the selection highlight.
       code: theme.textTheme.bodySmall?.copyWith(
@@ -190,17 +192,23 @@ class MessageMarkdown extends StatelessWidget {
         borderRadius: BorderRadius.circular(8),
       ),
     );
-    return MarkdownBody(
-      data: data,
-      imageBuilder: (uri, _, alt) {
-        final source = messageLinkUri(uri.toString());
-        return source == null
-            ? Text(alt ?? '')
-            : _RemoteImageButton(source: source, alt: alt);
-      },
-      extensionSet: _chatMarkdown,
-      styleSheet: sheet,
-      onTapLink: (_, href, _) => openMessageLink(context, href),
+    // The chat handles the system inset. Applying it again would lift
+    // horizontal scrollbars into the last row of each table.
+    return MediaQuery.removePadding(
+      context: context,
+      removeBottom: true,
+      child: MarkdownBody(
+        data: data,
+        imageBuilder: (uri, _, alt) {
+          final source = messageLinkUri(uri.toString());
+          return source == null
+              ? Text(alt ?? '')
+              : _RemoteImageButton(source: source, alt: alt);
+        },
+        extensionSet: _chatMarkdown,
+        styleSheet: sheet,
+        onTapLink: (_, href, _) => openMessageLink(context, href),
+      ),
     );
   }
 }
