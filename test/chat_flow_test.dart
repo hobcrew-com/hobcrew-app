@@ -498,6 +498,37 @@ void main() {
       },
     );
 
+    test('a live approval is rechecked after a pending submission', () async {
+      final chat = await openChat();
+      final receipt = server.submitHold = Completer<void>();
+      final reply = server.replyStartHold = Completer<void>();
+      addTearDown(() {
+        if (!receipt.isCompleted) receipt.complete();
+        reply.complete();
+      });
+      final sending = chat.send('Check');
+      await waitFor(
+        () => server.calls.any((c) => c['method'] == 'prompt.submit'),
+      );
+      final prompt = {
+        'kind': 'approval',
+        'prompt_id': 'a',
+        'execution_generation': 3,
+        'command': 'ls',
+        'deadline_at': DateTime.now().millisecondsSinceEpoch / 1000 - 60,
+      };
+      server.pendingPrompts = [
+        {...prompt, 'remaining_s': 45},
+      ];
+      server.sendPrompt('botchat-tip', prompt);
+      receipt.complete();
+      await sending;
+      await waitFor(() => chat.approval != null && !chat.loadingHistory);
+      expect(chat.approval!.command, 'ls');
+      expect(server.resumed, hasLength(2));
+      expect(server.approvalAnswer.isCompleted, isFalse);
+    });
+
     test(
       'a live prompt that looks expired is checked with the server first',
       () async {

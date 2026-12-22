@@ -492,6 +492,7 @@ class FakeHermesServer {
 
   /// Pause between `message.start` and the rest of a turn (manual runs).
   Duration replyDelay = Duration.zero;
+  Completer<void>? submitHold;
   Completer<void>? replyStartHold;
   Completer<void>? replyStreamHold;
 
@@ -1880,6 +1881,7 @@ class FakeHermesServer {
           send({'id': id, 'result': receipt});
           if (!_runningTurns.containsKey(stored)) unawaited(drainTurns(stored));
         case 'prompt.submit':
+          await submitHold?.future;
           final sid = params['session_id'] as String;
           send({
             'id': id,

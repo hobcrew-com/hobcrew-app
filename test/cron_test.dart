@@ -496,7 +496,15 @@ void main() {
 
         await settleIo();
         expect(find.text('Čeká na doručení'), findsOneWidget);
+        // Fail just the history lookup, then retry without reopening the job.
+        server.cronJobs = [];
         await tester.tap(find.text('Vibee poptavky'));
+        await settleIo();
+        expect(find.text(const StringsCs().runsLoadFailed), findsOneWidget);
+        server.cronJobs = [job];
+        final retry = find.text(const StringsCs().retry);
+        await tester.ensureVisible(retry);
+        await tester.tap(retry);
         await settleIo();
         expect(find.text('Čeká na doručení'), findsNWidgets(2));
         expect(find.text('Běh dokončen'), findsOneWidget);
