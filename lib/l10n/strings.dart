@@ -301,6 +301,16 @@ abstract class Strings {
   String a11yUnreadMessages(int count);
   String messageFrom(String who);
   String get toolsUsed;
+  String get timeline;
+  String get timelineSubtitle;
+  String get timelineEmpty;
+  String get timelineEmptyHint;
+  String get timelineBack;
+  String get timelineFailed;
+  String get timelineMissing;
+  String get timelineUnavailable;
+  String get timelineRefresh;
+  String get timelineMore;
   String get searchInChat;
   String get searchNone;
   String searchCount(int at, int of);
