@@ -167,8 +167,9 @@ class ChatController extends ChangeNotifier {
   final List<ChatMessage> messages = [];
   final _serverQueue = <String, ChatMessage>{};
   final _legacyQueue = <ChatMessage>[];
-  Iterable<ChatMessage> get queuedMessages =>
-      rpc.canonical ? _serverQueue.values : _legacyQueue;
+  Iterable<ChatMessage> get queuedMessages => rpc.canonical
+      ? _serverQueue.values.where((m) => m.scheduledJob == null)
+      : _legacyQueue;
 
   bool sendingFollowUp = false;
   bool get queueMode => busy || queuedMessages.isNotEmpty || _followUp != null;
@@ -531,6 +532,14 @@ class ChatController extends ChangeNotifier {
     }
   }
 
+  static ChatMessage? _scheduledMessage(Object? text, {DateTime? time}) {
+    if (text is! String) return null;
+    final scheduled = ScheduledOutput.parse(text);
+    if (scheduled == null) return null;
+    return ChatMessage(role: ChatRole.user, text: scheduled.output, time: time)
+      ..scheduledJob = scheduled.job;
+  }
+
   /// Maps `session.resume` / `session.history` rows to transcript rows.
   /// Tool calls share an activity line. Scheduled output and messages from
   /// other Hobs keep the response up to the next user turn in the same row.
@@ -589,13 +598,9 @@ class ChatController extends ChangeNotifier {
             }
             continue;
           }
-          final scheduled = ScheduledOutput.parse(text);
+          final scheduled = _scheduledMessage(text, time: time);
           if (scheduled != null) {
-            answering = ChatMessage(
-              role: ChatRole.user,
-              text: scheduled.output,
-              time: time,
-            )..scheduledJob = scheduled.job;
+            answering = scheduled;
             out.add(answering);
             continue;
           }
@@ -954,6 +959,13 @@ class ChatController extends ChangeNotifier {
           quote: local.quote,
         )..attachments.addAll(local.attachments);
       } else {
+        // A cron delivery can arrive here before a start with no text.
+        // Keep its source by admission, outside the visible user queue.
+        final scheduled = _scheduledMessage(text);
+        if (scheduled != null) {
+          rows[id] = scheduled;
+          continue;
+        }
         final parsed = parseAttachmentRefs(text);
         rows[id] =
             _serverQueue[id] ??
@@ -1642,10 +1654,11 @@ class ChatController extends ChangeNotifier {
         if (id != null) _onPromptSettled(id);
       case 'message.start':
         final processNotice = SystemTurn.processNotice(p);
+        final admission = ev.admissionId;
+        final queued = _serverQueue[admission];
         final scheduled =
-            p['display_kind'] == 'internal_notification' && p['text'] is String
-            ? ScheduledOutput.parse(p['text'] as String)
-            : null;
+            _scheduledMessage(p['text']) ??
+            (queued?.scheduledJob != null ? queued : null);
         final turnId = p['turn_id'];
         final Object? noticeId =
             ev.admissionId ?? (turnId is String ? turnId : null) ?? gen;
@@ -1656,20 +1669,16 @@ class ChatController extends ChangeNotifier {
         }
         _startedGeneration = gen;
         _turnStart ??= messages.length;
-        final admission = ev.admissionId;
         if (admission != null && admission != _lastStartedAdmission) {
           _lastStartedAdmission = admission;
-          final queued = _serverQueue.remove(admission);
-          if (queued != null) {
+          _serverQueue.remove(admission);
+          if (queued != null && scheduled == null) {
             messages.add(queued);
             _ownTurn = true;
           }
         }
         if (scheduled != null) {
-          _scheduledSource = ChatMessage(
-            role: ChatRole.user,
-            text: scheduled.output,
-          )..scheduledJob = scheduled.job;
+          _scheduledSource = scheduled;
         } else if (processNotice != null) {
           messages.add(
             ChatMessage(role: ChatRole.user, text: processNotice.body)

@@ -171,6 +171,29 @@ void main() {
     expect(find.byType(MessageMarkdown), findsNWidgets(2));
   }, variant: const TargetPlatformVariant({TargetPlatform.macOS}));
 
+  for (final size in const [Size(390, 844), Size(1280, 800)]) {
+    testWidgets('expanded job hides internal instructions at ${size.width}', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      await pumpCard(tester);
+      await tester.tap(find.text(s.originalJobOutput));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widgetList<MessageMarkdown>(find.byType(MessageMarkdown))
+            .map((widget) => widget.data),
+        unorderedEquals([defaultReply, output]),
+      );
+      expect(find.textContaining('[Cronjob', findRichText: true), findsNothing);
+      expect(find.textContaining('[bot:', findRichText: true), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('without a reply the source is the primary message', (
     tester,
   ) async {
