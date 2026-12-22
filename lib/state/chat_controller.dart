@@ -252,6 +252,7 @@ class ChatController extends ChangeNotifier {
   bool _attached = false;
 
   Hob get hob => _hob;
+  String? get timelineSession => _storedId ?? _hob.canonical?.resumeId;
   ConnectionStatus get connection => rpc.status;
   bool get busy => phase == ChatPhase.running;
   bool get loadingHistory =>

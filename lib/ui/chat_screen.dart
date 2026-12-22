@@ -11,6 +11,8 @@ import '../api/marketplace_hobs.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import '../state/chat_controller.dart';
+import '../state/chat_timeline.dart';
+import 'chat_timeline.dart';
 import '../state/chat_voice.dart';
 import '../state/voice_call.dart';
 import '../state/voice_reply_buffer.dart';
@@ -96,6 +98,126 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
   MessageQuote? _quote;
   ChatMessage? _highlight;
 
+  TimelinePage? _timeline;
+  TimelineScope? _unsupported;
+
+  TimelineScope? _scope(AppState? app, ChatController c) {
+    final session = c.timelineSession;
+    final http = app?.http;
+    if (http == null ||
+        app!.locked ||
+        session == null ||
+        session.isEmpty ||
+        c.showingSavedHistory) {
+      return null;
+    }
+    return (http: http, profile: c.hob.name, session: session);
+  }
+
+  Future<void> _openTimeline(
+    BuildContext host,
+    ChatController c,
+    TimelineScope scope,
+  ) async {
+    _focus.unfocus();
+    stopVoice();
+    final app = host.read<AppState>();
+    bool active() =>
+        mounted &&
+        _scope(app, c) == scope &&
+        !isOffline(context, listen: false);
+    if (!active()) return;
+    final page = await showModalBottomSheet<TimelinePage>(
+      context: host,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: Theme.of(host).colorScheme.surface,
+      constraints: const BoxConstraints(maxWidth: 580),
+      builder: (context) => FractionallySizedBox(
+        heightFactor: .84,
+        child: TimelineSheet(
+          scope: scope,
+          active: active,
+          changes: Listenable.merge([app, c]),
+          previous: _timeline,
+          onUnsupported: () {
+            if (active()) setState(() => _unsupported = scope);
+          },
+        ),
+      ),
+    );
+    if (page == null || !active()) return;
+    setState(() {
+      _timeline = page;
+      _awayFromBottom = false;
+      _promptOffscreen = false;
+    });
+  }
+
+  void _leaveTimeline() {
+    if (_timeline == null) return;
+    setState(() => _timeline = null);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
+    });
+  }
+
+  Widget _timelineMessages(TimelinePage page, ChatController c, Strings s) {
+    final items = page.messages;
+    return ChatColumn(
+      child: SelectionArea(
+        child: ListView.builder(
+          key: ObjectKey(page),
+          primary: false,
+          padding: chatHistoryPadding.copyWith(top: 0),
+          itemCount: items.length + (page.more ? 1 : 0),
+          itemBuilder: (context, index) {
+            if (index == items.length) {
+              return TextButton(
+                onPressed: () => _openTimeline(context, c, page.scope),
+                child: Text(s.timelineMore),
+              );
+            }
+            final m = items[index];
+            final row = _MessageRow(
+              controller: c,
+              message: m,
+              queued: false,
+              selected: index == 0,
+              onQuote: c.ready && !c.sendingFollowUp && m.canQuote
+                  ? () => _selectQuote(m)
+                  : null,
+              showTime:
+                  m.role == ChatRole.assistant &&
+                  (index + 1 == items.length ||
+                      items[index + 1].role == ChatRole.user),
+              readButton: messageReadButton(
+                m,
+                m.displayedText,
+                profile: m.role == ChatRole.assistant ? c.hob.name : null,
+              ),
+            );
+            if (index != 0 && sameDay(items[index - 1].time, m.time)) {
+              return row;
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DaySeparator(
+                  label: index == 0
+                      ? '${dayLabel(m.time)} · ${clockTime(m.time)}'
+                      : dayLabel(m.time),
+                ),
+                row,
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   void _selectQuote(ChatMessage message) {
     if (!mounted || !message.canQuote) return;
     HapticFeedback.selectionClick();
@@ -125,6 +247,7 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
   final _voiceMessages = Expando<bool>();
 
   void _openSearch() {
+    _leaveTimeline();
     stopVoice();
     setState(() {
       _searching = true;
@@ -380,6 +503,7 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
         ),
       );
     }
+    _leaveTimeline();
     _focus.requestFocus();
     if (_scroll.hasClients) _jumpToBottom();
   }
@@ -487,6 +611,11 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
       );
     }
 
+    final scope = readingSaved || inCall
+        ? null
+        : context.select<AppState?, TimelineScope?>((app) => _scope(app, c));
+    if (_timeline?.scope != scope) _timeline = null;
+    final page = _timeline;
     final requests = [
       if (c.approval != null)
         _ApprovalCard(controller: c, inlineReview: inCall),
@@ -568,6 +697,9 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
                         child: const ChatHeaderMenuIcon(),
                         onSelected: (v) {
                           if (v == 'search') _openSearch();
+                          if (v == 'timeline' && scope != null) {
+                            _openTimeline(context, c, scope);
+                          }
                           if (v == 'cron') showCronSheet(context, c.hob);
                           if (v == 'profile') {
                             HobDetailScreen.open(context, c.hob);
@@ -581,6 +713,14 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
                               label: s.searchInChat,
                             ),
                           ),
+                          if (scope != null && scope != _unsupported)
+                            PopupMenuItem(
+                              value: 'timeline',
+                              child: _MenuLine(
+                                icon: Icons.history,
+                                label: s.timeline,
+                              ),
+                            ),
                           if (!readingSaved)
                             PopupMenuItem(
                               value: 'profile',
@@ -614,6 +754,36 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
               actionLabel: s.reconnectNow,
               onAction: () => context.read<AppState>().onAppResumed(),
             ),
+          if (page != null)
+            Material(
+              color: colors.surfaceContainerLow,
+              child: ChatColumn(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Flexible(
+                        child: TextButton.icon(
+                          icon: const Icon(Icons.history, size: 18),
+                          label: Text(s.timeline),
+                          onPressed: () =>
+                              _openTimeline(context, c, page.scope),
+                        ),
+                      ),
+                      Flexible(
+                        child: TextButton.icon(
+                          icon: const Icon(Icons.arrow_downward, size: 18),
+                          iconAlignment: IconAlignment.end,
+                          label: Text(s.jumpToEnd),
+                          onPressed: _leaveTimeline,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           // The question this reply answers, once it scrolled away.
           AnimatedSize(
             duration: MediaQuery.disableAnimationsOf(context)
@@ -621,7 +791,7 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
                 : const Duration(milliseconds: 180),
             curve: Curves.easeOutCubic,
             alignment: Alignment.topCenter,
-            child: prompt != null && _promptOffscreen
+            child: page == null && prompt != null && _promptOffscreen
                 ? _PinnedPrompt(
                     text: prompt,
                     expanded: _promptExpanded,
@@ -643,56 +813,60 @@ class _ChatViewState extends State<ChatView> with ChatVoiceLifecycle<ChatView> {
                       ),
                     )
                   : null,
-              transcript: Stack(
-                children: [
-                  PullUpReload(
-                    onReload: c.reload,
-                    child: ChatColumn(
-                      child: ChatHistory(
-                        child:
-                            !offline &&
-                                c.phase == ChatPhase.starting &&
-                                c.messages.isEmpty
-                            ? null
-                            : _buildMessages(
-                                c,
-                                theme,
-                                offline: offline,
-                                call: callPanel?.call,
-                              ),
-                      ),
-                    ),
-                  ),
-                  if (_awayFromBottom)
-                    Positioned(
-                      bottom: 10,
-                      left: 0,
-                      right: 0,
-                      child: Center(
-                        child: AppearIn(
-                          child: FilledButton.tonalIcon(
-                            style: FilledButton.styleFrom(
-                              elevation: 3,
-                              shadowColor: theme.colorScheme.shadow.withValues(
-                                alpha: 0.3,
-                              ),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            onPressed: _jumpToBottom,
-                            icon: const Icon(Icons.arrow_downward, size: 18),
-                            label: Text(
-                              c.messages.length > _countWhenLeft
-                                  ? s.newMessages(
-                                      c.messages.length - _countWhenLeft,
-                                    )
-                                  : s.jumpToEnd,
+              transcript: page != null
+                  ? _timelineMessages(page, c, s)
+                  : Stack(
+                      children: [
+                        PullUpReload(
+                          onReload: c.reload,
+                          child: ChatColumn(
+                            child: ChatHistory(
+                              child:
+                                  !offline &&
+                                      c.phase == ChatPhase.starting &&
+                                      c.messages.isEmpty
+                                  ? null
+                                  : _buildMessages(
+                                      c,
+                                      theme,
+                                      offline: offline,
+                                      call: callPanel?.call,
+                                    ),
                             ),
                           ),
                         ),
-                      ),
+                        if (_awayFromBottom)
+                          Positioned(
+                            bottom: 10,
+                            left: 0,
+                            right: 0,
+                            child: Center(
+                              child: AppearIn(
+                                child: FilledButton.tonalIcon(
+                                  style: FilledButton.styleFrom(
+                                    elevation: 3,
+                                    shadowColor: theme.colorScheme.shadow
+                                        .withValues(alpha: 0.3),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  onPressed: _jumpToBottom,
+                                  icon: const Icon(
+                                    Icons.arrow_downward,
+                                    size: 18,
+                                  ),
+                                  label: Text(
+                                    c.messages.length > _countWhenLeft
+                                        ? s.newMessages(
+                                            c.messages.length - _countWhenLeft,
+                                          )
+                                        : s.jumpToEnd,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
-                ],
-              ),
             ),
           ),
           if (!readingSaved && c.promptOutcome != null)
@@ -1236,6 +1410,7 @@ class _MessageRow extends StatelessWidget {
     required this.controller,
     this.onQuote,
     this.onJump,
+    this.selected = false,
     this.showTime = false,
     this.readButton,
   });
@@ -1243,6 +1418,7 @@ class _MessageRow extends StatelessWidget {
   final ChatMessage message;
   final bool queued;
   final ChatController controller;
+  final bool selected;
   final bool showTime;
   final VoidCallback? onQuote;
   final VoidCallback? onJump;
@@ -1304,6 +1480,7 @@ class _MessageRow extends StatelessWidget {
                       maxWidth: (box.maxWidth * 0.78).clamp(0, 620),
                     ),
                     child: ChatOutgoingBubble(
+                      selected: selected,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [

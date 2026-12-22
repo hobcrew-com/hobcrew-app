@@ -544,6 +544,29 @@ class StringsCs extends Strings {
   @override
   String get toolsUsed => 'Použité nástroje';
   @override
+  String get timeline => 'Časová osa';
+  @override
+  String get timelineSubtitle => 'Tvoje zprávy v této konverzaci';
+  @override
+  String get timelineEmpty => 'Zatím tu nejsou žádné zprávy';
+  @override
+  String get timelineEmptyHint =>
+      'Až něco napíšeš, uvidíš tu své zprávy seřazené podle dnů.';
+  @override
+  String get timelineBack => 'Zpět do chatu';
+  @override
+  String get timelineFailed => 'Časovou osu se nepodařilo načíst.';
+  @override
+  String get timelineMissing =>
+      'Zprávu se nepodařilo otevřít. Obnov seznam a zkus to znovu.';
+  @override
+  String get timelineUnavailable =>
+      'Na tomto serveru není časová osa dostupná.';
+  @override
+  String get timelineRefresh => 'Obnovit seznam';
+  @override
+  String get timelineMore => 'Další zprávy najdeš na časové ose.';
+  @override
   String get searchInChat => 'Hledat v konverzaci';
   @override
   String get searchNone => 'Nic';

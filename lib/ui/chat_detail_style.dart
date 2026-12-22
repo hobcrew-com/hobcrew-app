@@ -88,6 +88,7 @@ class ChatHeaderMenuIcon extends StatelessWidget {
 
 class ChatOutgoingBubble extends StatelessWidget {
   const ChatOutgoingBubble({
+    this.selected = false,
     super.key,
     required this.child,
     this.pending = false,
@@ -95,6 +96,7 @@ class ChatOutgoingBubble extends StatelessWidget {
 
   final Widget child;
   final bool pending;
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
@@ -103,6 +105,17 @@ class ChatOutgoingBubble extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
         color: pending ? colors.primaryContainer : colors.primary,
+        boxShadow: selected
+            ? [
+                BoxShadow(
+                  color: colors.brightness == Brightness.dark
+                      ? colors.secondary
+                      : const Color(0xFFBD7719),
+                  spreadRadius: 5,
+                ),
+                BoxShadow(color: colors.surface, spreadRadius: 3),
+              ]
+            : null,
         borderRadius: const BorderRadiusDirectional.only(
           topStart: Radius.circular(20),
           topEnd: Radius.circular(20),

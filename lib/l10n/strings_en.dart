@@ -534,6 +534,28 @@ class StringsEn extends Strings {
   @override
   String get toolsUsed => 'Tools used';
   @override
+  String get timeline => 'Timeline';
+  @override
+  String get timelineSubtitle => 'Your messages in this chat';
+  @override
+  String get timelineEmpty => 'No messages yet';
+  @override
+  String get timelineEmptyHint =>
+      'Your messages will appear here, grouped by day.';
+  @override
+  String get timelineBack => 'Back to chat';
+  @override
+  String get timelineFailed => 'Could not load the timeline.';
+  @override
+  String get timelineMissing =>
+      'Could not open this message. Refresh the list and try again.';
+  @override
+  String get timelineUnavailable => 'Timeline is unavailable on this server.';
+  @override
+  String get timelineRefresh => 'Refresh list';
+  @override
+  String get timelineMore => 'Open the timeline to see more messages.';
+  @override
   String get searchInChat => 'Search this chat';
   @override
   String get searchNone => 'None';

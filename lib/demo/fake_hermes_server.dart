@@ -684,6 +684,51 @@ class FakeHermesServer {
       }
       return _json(r, 200, {'results': []});
     }
+    final timeline = RegExp(
+      r'^/api/sessions/([^/]+)/(timeline|messages/around)$',
+    ).firstMatch(path);
+    if (timeline != null && r.method == 'GET') {
+      final session = Uri.decodeComponent(timeline.group(1)!);
+      final params = r.uri.queryParameters;
+      final rows = restHistoryByProfile[profile] ?? history;
+      final base = {'session_id': session, 'profile': profile};
+      final limit = int.tryParse(params['limit'] ?? '') ?? 500;
+      if (timeline.group(2) == 'timeline') {
+        final after = int.tryParse(params['after_row_id'] ?? '') ?? 0;
+        final entries = [
+          for (final (i, row) in rows.indexed)
+            if (i + 1 > after &&
+                row['role'] == 'user' &&
+                row['display_kind'] != 'hidden')
+              {
+                'row_id': i + 1,
+                'preview': row['text'] ?? row['content'],
+                'timestamp': row['timestamp'],
+              },
+        ];
+        return _json(r, 200, {
+          ...base,
+          'entries': entries.take(limit).toList(),
+          'pagination': {
+            'has_more': entries.length > limit,
+            if (entries.length > limit)
+              'next_cursor': entries[limit - 1]['row_id'],
+          },
+        });
+      }
+      final id = int.tryParse(params['row_id'] ?? '') ?? 0;
+      if (id < 1 || id > rows.length || rows[id - 1]['role'] != 'user') {
+        return _json(r, 404, {});
+      }
+      return _json(r, 200, {
+        ...base,
+        'messages': [
+          for (final (i, row) in rows.indexed.skip(id - 1).take(limit))
+            {...row, 'id': i + 1},
+        ],
+        'pagination': {'row_id': id, 'has_newer': id - 1 + limit < rows.length},
+      });
+    }
     final messages = RegExp(r'^/api/sessions/([^/]+)/messages$')
         .firstMatch(path);
     if (messages != null && r.method == 'GET') {
@@ -955,18 +1000,38 @@ class FakeHermesServer {
         publishQueue(stored);
         await Future<void>.delayed(replyDelay);
         final interrupted = _runningTurns[stored] != generation;
+        final profile = next['profile'] as String?;
+        final answer = interrupted
+            ? null
+            : (profile == null
+                      ? null
+                      : demoReply?.call(profile, next['text'] as String)) ??
+                  replyText;
+        if (profile != null && demoReply != null) {
+          final now = DateTime.now().millisecondsSinceEpoch / 1000;
+          final transcript = restHistoryByProfile.putIfAbsent(
+            profile,
+            () => [...history],
+          );
+          transcript.add({
+            'role': 'user',
+            'text': next['text'],
+            'timestamp': now,
+          });
+          if (answer != null) {
+            transcript.add({
+              'role': 'assistant',
+              'text': answer,
+              'timestamp': now,
+            });
+          }
+        }
         turnEvent(
           'message.complete',
           stored,
           {
             'status': interrupted ? 'interrupted' : 'complete',
-            if (!interrupted)
-              'text':
-                  demoReply?.call(
-                    next['profile'] as String,
-                    next['text'] as String,
-                  ) ??
-                  replyText,
+            if (!interrupted) 'text': answer,
           },
           admission: admission,
           generation: generation,
@@ -1287,6 +1352,15 @@ class FakeHermesServer {
           _subscriptions['rt$sessionCounter'] =
               (params['profile'] ?? 'default') as String;
           _storedOf['rt$sessionCounter'] = 'st$sessionCounter';
+          if (demoReply != null) {
+            final name = _subscriptions['rt$sessionCounter']!;
+            restHistoryByProfile.putIfAbsent(name, () => []);
+            final hob = roster.where((row) => row['name'] == name).firstOrNull;
+            hob?['canonical_session'] = {
+              'id': 'st$sessionCounter',
+              'title': 'Bot Chat',
+            };
+          }
           _sessionSockets['rt$sessionCounter'] = send;
           send({
             'id': id,
