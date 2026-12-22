@@ -120,6 +120,35 @@ void main() {
     }
   });
 
+  testWidgets(
+    'a long token wraps while short columns keep their natural width',
+    (tester) async {
+      final token = 'x' * 100;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MessageMarkdown(
+              data: '| ID | Key |\n|---|---|\n| 1 | $token |',
+            ),
+          ),
+        ),
+      );
+      final table = tester.renderObject<RenderTable>(find.byType(Table));
+      final cells = tester
+          .widget<Table>(find.byType(Table))
+          .children
+          .first
+          .children;
+      expect(tester.getSize(find.byWidget(cells.first)).width, lessThan(260));
+      expect(tester.getSize(find.byWidget(cells.last)).width, 260);
+      expect(table.getRowBox(1).height, greaterThan(table.getRowBox(0).height));
+      final scroll = tester.widget<SingleChildScrollView>(
+        find.byType(SingleChildScrollView),
+      );
+      expect(scroll.controller!.position.maxScrollExtent, 0);
+    },
+  );
+
   testWidgets('code backgrounds leave the selection highlight visible', (
     tester,
   ) async {

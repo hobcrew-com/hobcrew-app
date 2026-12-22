@@ -70,7 +70,7 @@ void main() {
 
   for (final size in const [Size(320, 640), Size(375, 812), Size(1280, 800)]) {
     testWidgets(
-      'quote, jump, cancel, empty chat and restored request at ${size.width}',
+      'quote, jump, cancel, empty chat, wide blocks and restored request at ${size.width}',
       (tester) async {
         HttpOverrides.global = null;
         SharedPreferences.setMockInitialValues({});
@@ -147,6 +147,46 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.byType(QuoteStrip), findsNothing);
           expect(find.byTooltip(s.quoteMessage), findsNothing);
+          server.history = [
+            {
+              'role': 'assistant',
+              'row_id': 10,
+              'text':
+                  'Přehled\n\n'
+                  '| Projekt | Popis | Poznámka | Stav |\n'
+                  '|---|---|---|---|\n'
+                  '| Mobilní aplikace | ${'Dlouhý popis projektu. ' * 3} | ${'Další informace. ' * 4} | Hotovo |\n\n'
+                  '```dart\n  print("${'HobCrew ' * 25}");\n```',
+            },
+          ];
+          await tester.runAsync(chat.reload);
+          await tester.pumpAndSettle();
+          final blocks = find.descendant(
+            of: find.byType(SwipeToQuote),
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is SingleChildScrollView &&
+                  w.scrollDirection == Axis.horizontal,
+            ),
+          );
+          expect(blocks, findsNWidgets(2));
+          final heading = find.text('Přehled', findRichText: true);
+          final origin = tester.getTopLeft(heading);
+          for (final block in [blocks.first, blocks.last]) {
+            final position = tester
+                .widget<SingleChildScrollView>(block)
+                .controller!
+                .position;
+            expect(position.maxScrollExtent, greaterThan(0));
+            await tester.drag(block, const Offset(-120, 0));
+            await tester.pumpAndSettle();
+            expect(position.pixels, greaterThan(0));
+            await tester.drag(block, const Offset(120, 0));
+            await tester.pumpAndSettle();
+            expect(find.byType(QuoteStrip), findsNothing);
+            expect(tester.getTopLeft(heading), origin);
+          }
+          server.history = [];
           server.pendingPrompts = [
             {
               'prompt_id': 'r',

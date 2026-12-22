@@ -95,11 +95,11 @@ void main() {
     );
   }
 
-  testWidgets('select and copy across wrapped lines of a scheduled reply', (
+  testWidgets('copy unwrapped code with explicit newlines and indentation', (
     tester,
   ) async {
     const body =
-        'A long line of text that should wrap inside the card '
+        'A long line of text that should scroll inside the card '
         'and still copy as a single line.\n  Indented text.';
     await pumpCard(tester, reply: 'Intro\n\n```text\n$body\n```\n\nEnd');
     final paragraph = tester.renderObject<RenderParagraph>(
@@ -118,7 +118,8 @@ void main() {
     }
 
     final start = character(2);
-    final end = character(body.indexOf('.'));
+    expect(character(body.indexOf('.')).dy, start.dy);
+    final end = character(body.lastIndexOf('.'));
     expect(end.dy, greaterThan(start.dy));
     String? copied;
     final messenger = tester.binding.defaultBinaryMessenger;
@@ -137,7 +138,7 @@ void main() {
     );
     await tester.sendKeyEvent(LogicalKeyboardKey.keyC, platform: 'macos');
     await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft, platform: 'macos');
-    expect(copied, body.substring(2, body.indexOf('.')));
+    expect(copied, body.substring(2, body.lastIndexOf('.')));
   }, variant: const TargetPlatformVariant({TargetPlatform.macOS}));
 
   testWidgets('one action bar, original opens on demand and on a search hit', (
