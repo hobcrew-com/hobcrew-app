@@ -266,6 +266,22 @@ class FakeHermesServer {
   static const _modelConfirmToken = 'confirm-expensive-1';
   final List<WebSocket> _sockets = [];
 
+  /// A live prompt event, `{kind, prompt_id, …}` as a resume lists it.
+  void sendPrompt(String storedId, Map<String, dynamic> prompt) {
+    for (final entry in _storedOf.entries) {
+      if (entry.value != storedId) continue;
+      _sessionSockets[entry.key]?.call({
+        'method': 'event',
+        'params': {
+          'type': '${prompt['kind']}.request',
+          'session_id': entry.key,
+          'execution_generation': prompt['execution_generation'],
+          'payload': prompt,
+        },
+      });
+    }
+  }
+
   /// The owner publishes this when an answer from another client wins.
   void settleQuestion(String storedId, String promptId, int generation) {
     for (final entry in _storedOf.entries) {
@@ -476,6 +492,7 @@ class FakeHermesServer {
 
   /// Pause between `message.start` and the rest of a turn (manual runs).
   Duration replyDelay = Duration.zero;
+  Completer<void>? submitHold;
   Completer<void>? replyStartHold;
   Completer<void>? replyStreamHold;
 
@@ -1864,6 +1881,7 @@ class FakeHermesServer {
           send({'id': id, 'result': receipt});
           if (!_runningTurns.containsKey(stored)) unawaited(drainTurns(stored));
         case 'prompt.submit':
+          await submitHold?.future;
           final sid = params['session_id'] as String;
           send({
             'id': id,

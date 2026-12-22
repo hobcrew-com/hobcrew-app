@@ -2482,13 +2482,13 @@ class AppState extends ChangeNotifier {
       _groupChats[r.roomId]?.lastActive ?? r.updatedAt ?? r.createdAt;
 
   bool _groupMatches(GroupRoom r) {
-    final q = query.trim().toLowerCase();
+    final q = foldHobName(query);
     if (q.isEmpty) return true;
-    return r.name.toLowerCase().contains(q) ||
+    return foldAccents(r.name).contains(q) ||
         r.members.any(
           (m) =>
-              m.handle.toLowerCase().contains(q) ||
-              memberName(m).toLowerCase().contains(q),
+              foldAccents(m.handle).contains(q) ||
+              foldAccents(memberName(m)).contains(q),
         );
   }
 

@@ -1311,6 +1311,14 @@ class ChatController extends ChangeNotifier {
   }
 
   Future<void> _checkPrompts() async {
+    // A prompt can arrive before prompt.submit is acknowledged. Resume only
+    // after submission, and only if we still own the same session.
+    final submitting = _submittingTurn;
+    if (submitting != null) {
+      final session = _sessionId;
+      await submitting.future;
+      if (_sessionId != session) return;
+    }
     if (_disposed ||
         !ready ||
         _checkingPrompts ||
@@ -1456,6 +1464,11 @@ class ChatController extends ChangeNotifier {
     if (_expired(deadline) ||
         (p['restored'] == true && type != 'clarify.request')) {
       _onPromptSettled(promptId);
+      // A live event carries only an absolute deadline, so a clock that runs
+      // ahead sees a fresh prompt as expired. A resume has the seconds left.
+      if (!fromResume && p['restored'] != true && p['remaining_s'] == null) {
+        unawaited(_checkPrompts());
+      }
       return;
     }
     final kind = switch (type) {

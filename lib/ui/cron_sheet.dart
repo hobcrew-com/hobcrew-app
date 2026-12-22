@@ -402,7 +402,10 @@ class _CronSheetState extends State<CronSheet> {
               _switching.containsKey(open.id)) {
             return;
           }
-          setState(() => _jobs = Future.value(jobs));
+          // A block body: setState refuses a callback that returns a Future.
+          setState(() {
+            _jobs = Future.value(jobs);
+          });
         },
         onDelete: () => _delete(open),
       );
@@ -759,7 +762,9 @@ class _JobDetailState extends State<_JobDetail> {
 
   void _watchLiveRun() {
     _timer?.cancel();
-    if (!widget.job.running || widget.stop != null || widget.switching) return;
+    // A server that cannot stop the run still reports when it ends.
+    final stopping = widget.stop != null && widget.stop != _Stop.unsupported;
+    if (!widget.job.running || stopping || widget.switching) return;
     _timer = Timer(const Duration(seconds: 5), () async {
       try {
         await widget.onRefresh();
@@ -1083,7 +1088,9 @@ class _JobDetailState extends State<_JobDetail> {
         FutureBuilder<List<CronRun>>(
           future: _runs,
           builder: (context, snap) {
-            if (snap.connectionState != ConnectionState.done) {
+            // Polling a live run re-reads the history: keep the rows on
+            // screen until the new ones arrive.
+            if (snap.connectionState != ConnectionState.done && !snap.hasData) {
               return const SkeletonPulse(
                 child: SkeletonBox(height: 56, radius: 12),
               );
@@ -1097,8 +1104,9 @@ class _JobDetailState extends State<_JobDetail> {
                     style: muted?.copyWith(color: cs.error),
                   ),
                   TextButton.icon(
-                    onPressed: () =>
-                        setState(() => _runs = widget.app.cronRuns(job)),
+                    onPressed: () => setState(() {
+                      _runs = widget.app.cronRuns(job);
+                    }),
                     icon: const Icon(Icons.refresh),
                     label: Text(s.retry),
                   ),

@@ -104,6 +104,8 @@ An ambiguous network failure never triggers that fallback.
 
 When Hermes supplies a deadline, the chat and **Needs you** show the
 remaining time. After a reconnect, Hermes supplies the remaining seconds.
+When a live request looks expired on arrival, the app asks Hermes once, so
+a device clock that runs ahead does not hide it.
 The app removes expired choices and checks the time again before sending
 an answer. Only the server can restore a pending question. A restored
 question keeps its choices and original execution generation. Answering
