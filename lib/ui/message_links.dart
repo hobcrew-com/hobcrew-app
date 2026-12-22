@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
@@ -175,6 +177,8 @@ class MessageMarkdown extends StatelessWidget {
     final sheet = MarkdownStyleSheet.fromTheme(theme).copyWith(
       p: paragraphStyle ?? chatMessageStyle(theme),
       blockSpacing: blockSpacing,
+      tableColumnWidth: const _ChatColumnWidth(),
+      tableScrollbarThumbVisibility: true,
       // Flutter paints selection before the text. Keep the background on
       // the block decoration so it cannot cover the selection highlight.
       code: theme.textTheme.bodySmall?.copyWith(
@@ -196,28 +200,25 @@ class MessageMarkdown extends StatelessWidget {
       },
       extensionSet: _chatMarkdown,
       styleSheet: sheet,
-      builders: {'pre': _WrappingCodeBlock(sheet)},
       onTapLink: (_, href, _) => openMessageLink(context, href),
     );
   }
 }
 
-/// Keep code in the chat's SelectionArea and wrap it at the card edge.
-class _WrappingCodeBlock extends MarkdownElementBuilder {
-  _WrappingCodeBlock(this.sheet);
+// flutter_markdown_plus enables horizontal scrolling for intrinsic columns.
+// Cap both measurements so even an unbroken value wraps inside the cell.
+class _ChatColumnWidth extends IntrinsicColumnWidth {
+  const _ChatColumnWidth();
 
-  final MarkdownStyleSheet sheet;
+  static const _limit = 260.0;
 
   @override
-  Widget visitText(md.Text text, TextStyle? preferredStyle) => Padding(
-    padding: sheet.codeblockPadding!,
-    child: Text(
-      // Match the Markdown renderer's handling of the final newline.
-      text.text.replaceFirst(RegExp(r'\n$'), ''),
-      style: sheet.code,
-      softWrap: true,
-    ),
-  );
+  double minIntrinsicWidth(Iterable<RenderBox> cells, double containerWidth) =>
+      math.min(_limit, super.minIntrinsicWidth(cells, containerWidth));
+
+  @override
+  double maxIntrinsicWidth(Iterable<RenderBox> cells, double containerWidth) =>
+      math.min(_limit, super.maxIntrinsicWidth(cells, containerWidth));
 }
 
 class _RemoteImageButton extends StatelessWidget {
