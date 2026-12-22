@@ -690,6 +690,58 @@ void main() {
       });
     }
 
+    for (final source in ['queue', 'both', 'untyped start']) {
+      test('live cron from $source never appears as my message', () async {
+        const raw =
+            '[Cronjob "[bot:posta] Hodinová kontrola e-mailů (Centrum)" '
+            'output — scheduled job, not the user. Review it, act on anything '
+            'that needs action, and summarize for the chat.]\n\nReport';
+        final http = await signedIn();
+        final rpc = HermesRpc(http);
+        final chat = ChatController(rpc: rpc, hob: (await roster(rpc)).first);
+        addTearDown(() async {
+          chat.dispose();
+          await rpc.dispose();
+          http.close();
+        });
+        await chat.start();
+        final before = chat.messages.length;
+        final exposed = <String>[];
+        chat.addListener(() {
+          for (final m in [
+            ...chat.queuedMessages,
+            ...chat.messages.skip(before),
+          ]) {
+            if (m.role == ChatRole.user && m.scheduledJob == null) {
+              exposed.add(m.text);
+            }
+          }
+        });
+        await server.externalTurn(
+          'botchat-tip',
+          generation: 4,
+          replayStart: true,
+          queuedText: source == 'untyped start' ? null : raw,
+          startPayload: {
+            if (source != 'queue') 'text': raw,
+            if (source == 'both') 'display_kind': 'internal_notification',
+          },
+          text: 'Summary',
+        );
+        await waitFor(
+          () => !chat.busy && chat.messages.last.displayedText == 'Summary',
+        );
+        expect(exposed, isEmpty);
+        expect(chat.queuedMessages, isEmpty);
+        expect(chat.messages, hasLength(before + 1));
+        expect(
+          chat.messages.last.scheduledJob,
+          'Hodinová kontrola e-mailů (Centrum)',
+        );
+        expect(chat.messages.last.text, 'Report');
+      });
+    }
+
     test(
       'a replayed scheduled start yields just one result with its original',
       () async {

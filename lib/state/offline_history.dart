@@ -314,6 +314,17 @@ class OfflineHistory {
               ? CronJob.displayName(row['job'] as String)
               : null
           ..reply = row['reply'] as String?;
+    // Older clients saved live cron deliveries as ordinary user bubbles.
+    if (message.role == ChatRole.user &&
+        message.scheduledJob == null &&
+        row['system'] == null) {
+      final scheduled = ScheduledOutput.parse(message.text);
+      if (scheduled != null) {
+        message
+          ..scheduledJob = scheduled.job
+          ..text = scheduled.output;
+      }
+    }
     if (row['system'] case final Map<String, dynamic> system) {
       message.system = SystemTurn(
         kind: SystemTurnKind.values.byName(system['kind'] as String),

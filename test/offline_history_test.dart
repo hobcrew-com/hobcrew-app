@@ -22,6 +22,22 @@ void main() {
 
   tearDown(() => directory.delete(recursive: true));
 
+  test('old live cron bubbles reopen as a single scheduled result', () async {
+    final history = open();
+    await history.saveChat('one', 'posta', [
+      ChatMessage(
+        role: ChatRole.user,
+        text: '[Cronjob "[bot:posta] Mail" output — scheduled job, not the user.]\n\nReport',
+      ),
+      ChatMessage(role: ChatRole.assistant, text: 'Summary'),
+    ]);
+    final job = (await history.chat('one', 'posta')).single;
+    expect(job.scheduledJob, 'Mail');
+    expect(job.text, 'Report');
+    expect(job.displayedText, 'Summary');
+    expect(job.canQuote, isFalse);
+  });
+
   test('quoted messages link back to the same offline row', () async {
     final original = ChatMessage(
       role: ChatRole.assistant,

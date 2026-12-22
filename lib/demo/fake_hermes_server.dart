@@ -176,6 +176,7 @@ class FakeHermesServer {
     Map<String, dynamic>? startPayload,
     int? generation,
     bool replayStart = false,
+    String? queuedText,
   }) async {
     final targets = [
       for (final e in _storedOf.entries)
@@ -188,6 +189,8 @@ class FakeHermesServer {
           'params': {
             'type': type,
             'session_id': sid,
+            if (queuedText != null && type != 'session.info')
+              'admission_id': 'external-$generation',
             'execution_generation': ?(gen ?? generation),
             'payload': ?payload,
           },
@@ -195,6 +198,17 @@ class FakeHermesServer {
       }
     }
 
+    if (queuedText != null) {
+      each('session.info', {
+        'pending': [
+          {
+            'admission_id': 'external-$generation',
+            'status': 'queued',
+            'text': queuedText,
+          },
+        ],
+      });
+    }
     each('message.start', startPayload);
     if (replayStart) each('message.start', startPayload);
     if (approval && canonical) {
