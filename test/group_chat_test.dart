@@ -1031,6 +1031,7 @@ void main() {
       expect(find.text('notes.txt'), findsOneWidget);
       expect(find.text('Pošta'), findsOneWidget);
 
+      await tester.showKeyboard(input);
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       addTearDown(tester.view.resetViewInsets);
       await tester.pump();
