@@ -129,6 +129,8 @@ void main() {
     expect(find.text('Nastavení'), findsOneWidget);
     expect(find.text('Teď: Čeština'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('English'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('English'));
     await tester.pumpAndSettle();
     expect(find.text('Settings'), findsOneWidget);
@@ -140,6 +142,8 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('language'), 'en');
 
+    await tester.ensureVisible(find.text('Same as device'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Same as device'));
     await tester.pumpAndSettle();
     expect(find.text('Nastavení'), findsOneWidget);

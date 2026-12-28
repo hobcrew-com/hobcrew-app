@@ -1901,8 +1901,7 @@ class ChatController extends ChangeNotifier {
   // --- alerts --------------------------------------------------------------
 
   static String _approvalText(Map p) {
-    final command = p['command']?.toString().trim() ?? '';
-    if (command.isNotEmpty) return command;
+    // Notification previews may include a description, never the command.
     return p['description']?.toString().trim() ?? '';
   }
 

@@ -1337,14 +1337,34 @@ class StringsEn extends Strings {
   @override
   String get notifications => 'Notifications';
   @override
+  String get notificationPrivacy => 'Notification previews';
+  @override
+  String get privacyPrivate => 'Private';
+  @override
+  String get privacyStandard => 'Standard';
+  @override
+  String get privacyDetailed => 'Detailed';
+  @override
+  String get detailedSummary => 'Hob name and message preview';
+  @override
+  String get privateHint => 'Hide names and message text';
+  @override
+  String get standardHint => 'Hob name and reason for the alert';
+  @override
+  String get detailedHint =>
+      'We send previews through notification services. They may appear on your lock screen.';
+  @override
+  String get privacyPending =>
+      'We couldn’t confirm the change. Notifications may still use your previous setting.';
+  @override
+  String get notifyPrivate => 'You have a new notification.';
+  @override
   String get notificationsSetting => 'Notify me about Hobs';
   @override
-  String get notificationsHint =>
-      'When a Hob finishes a reply or waits for your approval or answer '
-      'while the app is in the background.';
+  String get notificationsHint => 'Replies, questions and approval requests.';
   @override
   String get notificationsBlocked =>
-      'Notifications are turned off for this app in the system settings.';
+      'Allow notifications for HobCrew in your device settings.';
   @override
   String notifyApproval(String what) => 'Wants your approval: $what';
   @override
@@ -1375,10 +1395,17 @@ class StringsEn extends Strings {
       'Pending requests will appear when you reconnect.';
 
   @override
-  String get notifyActivity => 'You have a new notification.';
-
+  String get notifyApprovalNeeded => 'A Hob needs your approval.';
   @override
-  String get notifyReplyDone => 'Finished the reply.';
+  String get notifyQuestion => 'A Hob has a follow-up question.';
+  @override
+  String get notifyReplyDone => 'A Hob has replied.';
+  @override
+  String get notifyScheduled => 'Your scheduled task result is ready.';
+  @override
+  String get notifyGroupMessage => 'New message in a group chat.';
+  @override
+  String get notifyGroupApproval => 'A group chat needs your approval.';
   @override
   String get notifyGroupFailed => 'The reply failed. Retry or drop it?';
   @override

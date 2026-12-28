@@ -613,6 +613,51 @@ void main() {
     expect(app.hobNamed('posta')!.hidden, isFalse);
   });
 
+  for (final width in [320.0, 1280.0]) {
+    testWidgets('choose notification previews at $width', (tester) async {
+      await tester.binding.setSurfaceSize(Size(width, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final app = width == 320 ? AppState() : signedIn();
+      addTearDown(app.dispose);
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: app,
+          child: MaterialApp(home: width == 320
+              ? const SettingsScreen()
+              : const SettingsScreen(accountActions: SizedBox.shrink())),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Jméno Hobíka a důvod upozornění'), findsOneWidget);
+      for (final (label, summary) in [
+        ('Podrobná', 'Jméno Hobíka a náhled zprávy'),
+        ('Soukromá', 'Bez jména a textu zprávy'),
+      ]) {
+        final row = find.text('Obsah oznámení');
+        await tester.ensureVisible(row);
+        await tester.pumpAndSettle();
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('zamčené obrazovce'), findsOneWidget);
+        final option = find.text(label).last;
+        await tester.ensureVisible(option);
+        await tester.pumpAndSettle();
+        await tester.tap(option);
+        await tester.pumpAndSettle();
+        expect(find.text(summary), findsOneWidget);
+      }
+      app.privacyPending = true;
+      await app.setNotificationPrivacy(app.notificationPrivacy);
+      await tester.pumpAndSettle();
+      expect(find.text('Zkusit znovu'), findsOneWidget);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('notification_privacy'), 'private');
+      await app.setNotificationsEnabled(false);
+      await tester.pumpAndSettle();
+      expect(find.text('Obsah oznámení'), findsNothing);
+    });
+  }
+
   testWidgets('settings show the platform and open its project and license', (
     tester,
   ) async {

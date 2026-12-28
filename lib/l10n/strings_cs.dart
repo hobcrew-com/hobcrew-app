@@ -1400,14 +1400,34 @@ class StringsCs extends Strings {
   @override
   String get notifications => 'Oznámení';
   @override
+  String get notificationPrivacy => 'Obsah oznámení';
+  @override
+  String get privacyPrivate => 'Soukromá';
+  @override
+  String get privacyStandard => 'Standardní';
+  @override
+  String get privacyDetailed => 'Podrobná';
+  @override
+  String get detailedSummary => 'Jméno Hobíka a náhled zprávy';
+  @override
+  String get privateHint => 'Bez jména a textu zprávy';
+  @override
+  String get standardHint => 'Jméno Hobíka a důvod upozornění';
+  @override
+  String get detailedHint =>
+      'Náhled posíláme přes služby pro doručování oznámení. Může se zobrazit i na zamčené obrazovce.';
+  @override
+  String get privacyPending =>
+      'Změnu se nepodařilo potvrdit. Oznámení se můžou dál zobrazovat podle předchozího nastavení.';
+  @override
+  String get notifyPrivate => 'Máte nové upozornění.';
+  @override
   String get notificationsSetting => 'Upozorňovat na Hobíky';
   @override
-  String get notificationsHint =>
-      'Když Hobík dopíše odpověď nebo čeká na tvé schválení či odpověď, '
-      'zatímco je aplikace na pozadí.';
+  String get notificationsHint => 'Odpovědi, otázky a žádosti o schválení.';
   @override
   String get notificationsBlocked =>
-      'Oznámení má tahle aplikace vypnutá v nastavení systému.';
+      'Povol oznámení pro HobCrew v nastavení zařízení.';
   @override
   String notifyApproval(String what) => 'Žádá o schválení: $what';
   @override
@@ -1438,10 +1458,17 @@ class StringsCs extends Strings {
       'Čekající požadavky uvidíte po připojení k serveru.';
 
   @override
-  String get notifyActivity => 'Máte nové upozornění.';
-
+  String get notifyApprovalNeeded => 'Hobík čeká na tvé schválení.';
   @override
-  String get notifyReplyDone => 'Dopsal odpověď.';
+  String get notifyQuestion => 'Hobík má doplňující otázku.';
+  @override
+  String get notifyReplyDone => 'Hobík poslal odpověď.';
+  @override
+  String get notifyScheduled => 'Výsledek naplánované úlohy je připravený.';
+  @override
+  String get notifyGroupMessage => 'Ve skupině je nová zpráva.';
+  @override
+  String get notifyGroupApproval => 'Ve skupině čeká žádost o schválení.';
   @override
   String get notifyGroupFailed =>
       'Odpověď se nepovedla. Zkusit znovu, nebo zahodit?';
