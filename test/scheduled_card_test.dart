@@ -21,6 +21,7 @@ import 'package:hobs/ui/theme.dart';
 import 'package:provider/provider.dart';
 
 import 'fake_voice_engine.dart';
+import 'gateway_notice_cases.dart';
 
 void main() {
   const title = 'Hodinová kontrola e-mailů (Gmail)';
@@ -31,6 +32,7 @@ void main() {
   Future<void> pumpCard(
     WidgetTester tester, {
     bool answered = true,
+    List<Map<String, String>>? rows,
     String reply = defaultReply,
     double scale = 1,
   }) async {
@@ -43,14 +45,24 @@ void main() {
           )
           ..phase = ChatPhase.idle
           ..messages.addAll(
-            ChatController.historyToMessages([
-              {
-                'role': 'user',
-                'text':
-                    '[Cronjob "[bot:posta] $title" output — scheduled job, not the user.]\n\n$output',
-              },
-              if (answered) {'role': 'assistant', 'text': reply},
-            ]),
+            ChatController.historyToMessages(
+              rows ??
+                  [
+                    {
+                      'role': 'user',
+                      'text':
+                          '[ASYNC DELEGATION COMPLETE — deleg_abcd]\n'
+                          "Original goal: Manual run of cron job '[bot:posta] $title' (abc123)\n"
+                          'Role: cron_run  Model: example\n--- RESULT ---\nResult: ok',
+                    },
+                    {
+                      'role': 'user',
+                      'text':
+                          '[Cronjob "[bot:posta] $title" output — scheduled job, not the user.]\n\n$output',
+                    },
+                    if (answered) {'role': 'assistant', 'text': reply},
+                  ],
+            ),
           );
     final draft = ComposerDraft(null);
     final voice = ChatVoice(FakeVoiceEngine());
@@ -86,6 +98,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    if (rows != null) return;
     expect(find.text(clockTime(chat.messages.single.time)), findsOneWidget);
     expect(find.text(title), findsOneWidget);
     expect(find.byType(MessageActionBar), findsOneWidget);
@@ -172,6 +185,35 @@ void main() {
   }, variant: const TargetPlatformVariant({TargetPlatform.macOS}));
 
   for (final size in const [Size(390, 844), Size(1280, 800)]) {
+    testWidgets(
+      'gateway notices stay folded in the full chat at ${size.width}',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        await pumpCard(
+          tester,
+          rows: [
+            for (final e in gatewayCases)
+              {'role': 'user', 'text': e.raw.replaceFirst(' (@analytik)', '')},
+          ],
+        );
+        for (final title in [
+          s.delegationDone,
+          s.delegationBatch,
+          s.delegationFailed,
+          s.processDone,
+          s.messageFromHob('Analytik'),
+        ]) {
+          expect(find.textContaining(title), findsOneWidget);
+        }
+        expect(find.textContaining('ASYNC DELEGATION'), findsNothing);
+        expect(find.textContaining('[IMPORTANT:'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
     testWidgets('expanded job hides internal instructions at ${size.width}', (
       tester,
     ) async {
@@ -188,6 +230,11 @@ void main() {
             .map((widget) => widget.data),
         unorderedEquals([defaultReply, output]),
       );
+      expect(
+        find.textContaining('ASYNC DELEGATION', findRichText: true),
+        findsNothing,
+      );
+      expect(find.text(s.delegationDone), findsNothing);
       expect(find.textContaining('[Cronjob', findRichText: true), findsNothing);
       expect(find.textContaining('[bot:', findRichText: true), findsNothing);
       expect(tester.takeException(), isNull);

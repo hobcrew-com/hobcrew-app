@@ -194,18 +194,39 @@ class OfflineHistory {
   Future<List<ChatMessage>> chat(String account, String name) async {
     final rows = await _read(account, 'chat', name);
     final messages = <ChatMessage>[];
-    // Older snapshots stored job and reply separately. New snapshots already
-    // have an explicit boundary, including for jobs without a reply.
-    ChatMessage? legacyJob;
+    // Older snapshots stored job and Hob replies separately. A saved reply
+    // field (including null) is an explicit turn boundary on newer clients.
+    ChatMessage? legacySource;
+    bool previousWasRaw = false;
     for (final row in rows.whereType<Map<String, dynamic>>()) {
+      final raw =
+          row['role'] == 'user' &&
+          row['job'] == null &&
+          row['system'] == null &&
+          row['authored'] != true;
       final message = _message(row);
-      if (legacyJob != null &&
-          message.role == ChatRole.assistant &&
-          !message.interrupted) {
-        legacyJob.appendReply(message.text);
+      if (message == null) {
+        legacySource = null;
+        previousWasRaw = false;
         continue;
       }
-      legacyJob = message.scheduledJob != null && !row.containsKey('reply')
+      // Old clients sometimes saved both a queued process bubble and its
+      // typed start card. Only collapse that adjacent raw/typed pair.
+      if (previousWasRaw &&
+          row['system'] != null &&
+          message.system?.kind == SystemTurnKind.processDone &&
+          messages.last.system?.kind == SystemTurnKind.processDone &&
+          messages.last.text == message.text) {
+        messages.removeLast();
+      }
+      previousWasRaw = raw;
+      if (legacySource != null &&
+          message.role == ChatRole.assistant &&
+          !message.interrupted) {
+        legacySource.appendReply(message.text);
+        continue;
+      }
+      legacySource = message.foldsReply && !row.containsKey('reply')
           ? message
           : null;
       messages.add(message);
@@ -235,8 +256,9 @@ class OfflineHistory {
               'row_id': ?m.rowId,
               'reply_to': ?m.quote?.toJson(),
               'interrupted': m.interrupted,
+              if (m.authored) 'authored': true,
               'job': ?m.scheduledJob,
-              if (m.scheduledJob != null || m.reply != null) 'reply': m.reply,
+              if (m.foldsReply || m.reply != null) 'reply': m.reply,
               if (m.system case final system?)
                 'system': {
                   'kind': system.kind.name,
@@ -299,7 +321,7 @@ class OfflineHistory {
     return '[${newestFirst.reversed.join(',')}]';
   }
 
-  static ChatMessage _message(Map<String, dynamic> row) {
+  static ChatMessage? _message(Map<String, dynamic> row) {
     final message =
         ChatMessage(
             role: ChatRole.values.byName(row['role'] as String),
@@ -314,15 +336,27 @@ class OfflineHistory {
               ? CronJob.displayName(row['job'] as String)
               : null
           ..reply = row['reply'] as String?;
-    // Older clients saved live cron deliveries as ordinary user bubbles.
+    message.authored = row['authored'] == true;
+    final savedSystem = row['system'];
+    final oldDelegation =
+        savedSystem is Map &&
+        savedSystem['kind'] == SystemTurnKind.delegationDone.name;
     if (message.role == ChatRole.user &&
+        !message.authored &&
         message.scheduledJob == null &&
-        row['system'] == null) {
-      final scheduled = ScheduledOutput.parse(message.text);
-      if (scheduled != null) {
+        (savedSystem == null || oldDelegation)) {
+      final notice = GatewayNotice.parse(message.text);
+      if (notice == GatewayNotice.hidden) return null;
+      if (notice != null &&
+          (savedSystem == null ||
+              notice.job != null ||
+              notice.system?.kind == SystemTurnKind.delegationBatch ||
+              notice.system?.kind == SystemTurnKind.delegationFailed)) {
         message
-          ..scheduledJob = scheduled.job
-          ..text = scheduled.output;
+          ..text = notice.body
+          ..scheduledJob = notice.job
+          ..system = notice.system;
+        return message;
       }
     }
     if (row['system'] case final Map<String, dynamic> system) {

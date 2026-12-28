@@ -632,6 +632,8 @@ abstract class Strings {
   String replyTo(String? sender);
   String get withReply;
   String get delegationDone;
+  String get delegationBatch;
+  String get delegationFailed;
   String get processDone;
 
   // --- biometric lock ------------------------------------------------------

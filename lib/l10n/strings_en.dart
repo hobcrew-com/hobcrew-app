@@ -1262,6 +1262,10 @@ class StringsEn extends Strings {
   @override
   String get delegationDone => 'Background task done';
   @override
+  String get delegationBatch => 'Background tasks finished';
+  @override
+  String get delegationFailed => 'Subtask failed';
+  @override
   String get processDone => 'Background process ended';
 
   // --- biometric lock ------------------------------------------------------

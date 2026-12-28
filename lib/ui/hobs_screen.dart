@@ -2159,17 +2159,9 @@ class _HobRowState extends State<_HobRow> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final s = Strings.of(context);
-    final job = ScheduledOutput.jobOf(hob.preview);
-    final fromHob = SystemTurn.ofPreview(hob.preview);
-    final preview =
-        _requestText(s, widget.request) ??
-        (job != null
-            ? s.scheduledRunPrompt(job)
-            : fromHob != null
-            ? '${s.messageFromHob(fromHob.sender)}: ${plainPreview(fromHob.text)}'
-            : plainPreview(
-                hob.preview.isNotEmpty ? hob.preview : hob.description,
-              ));
+    final preview = _requestText(s, widget.request) ??
+        plainPreview(GatewayNotice.preview(hob.preview, s) ??
+            (hob.preview.isNotEmpty ? hob.preview : hob.description));
     final row = Material(
       borderRadius: widget.radius,
       clipBehavior: widget.radius == null ? Clip.none : Clip.antiAlias,

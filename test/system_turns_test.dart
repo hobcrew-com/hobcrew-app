@@ -4,12 +4,37 @@ import 'package:hobs/l10n/strings.dart';
 import 'package:hobs/l10n/strings_cs.dart';
 import 'package:hobs/state/chat_controller.dart';
 
+import 'gateway_notice_cases.dart';
+
 /// Turns the gateway writes in the user's place: messages from other Hobs
 /// and notes that background work finished.
 void main() {
   setUp(() => Strings.current = const StringsCs());
 
   group('parse', () {
+    for (final e in gatewayCases) {
+      test('${e.kind} uses the same title in previews and history', () {
+        final row = ChatController.historyToMessages([
+          {'role': 'user', 'content': e.raw},
+        ]).single;
+        expect(row.system?.kind, e.kind);
+        final title = row.system!.title(Strings.current);
+        expect(
+          GatewayNotice.preview(e.raw, Strings.current),
+          startsWith(title),
+        );
+        final human = ChatController.historyToMessages([
+          {
+            'role': 'user',
+            'content': e.raw,
+            'display_metadata': {'presentation': 'user'},
+          },
+        ]).single;
+        expect(human.text, e.raw);
+        expect(human.canQuote, isTrue);
+      });
+    }
+
     test('a message from another Hob names the writer', () {
       final p = SystemTurn.parse(
         'Message from 🤖 CTO (@dev-cto): Priorita běžná. Navrhni pilot.',
@@ -30,15 +55,36 @@ void main() {
       expect(agent.body, 'Ahoj');
     });
 
+    test('manual run status is private and only embedded output is shown', () {
+      const status =
+          '[ASYNC DELEGATION COMPLETE — deleg_7da775fb]\n'
+          "Original goal: Manual run of cron job '[bot:cto] Weekly' (21eb3d1763f8)\n"
+          'Role: cron_run  Model: example\n--- RESULT ---\nResult: ok';
+      expect(
+        SystemTurn.parse(status, kind: 'async_delegation_complete'),
+        isNull,
+      );
+      expect(ScheduledOutput.jobOf(status), 'Weekly');
+      expect(GatewayNotice.parse('Role: cron_run'), isNull);
+      final rows = ChatController.historyToMessages([
+        {'role': 'user', 'content': status},
+        {'role': 'user', 'content': '$status\n--- JOB OUTPUT ---\r\nReport'},
+        {'role': 'assistant', 'text': 'Summary'},
+      ]);
+      expect(rows.single.scheduledJob, 'Weekly');
+      expect(rows.single.text, 'Report');
+      expect(rows.single.displayedText, 'Summary');
+    });
+
     test('finished background work keeps its goal or command', () {
       final d = SystemTurn.parse(
         '[ASYNC DELEGATION COMPLETE — deleg_7da775fb]\n'
         'A background subagent you dispatched earlier has finished.\n\n'
-        "Original goal: Manual run of cron job 'Vibee' (21eb3d1763f8)\n"
+        "Original goal: Research 'Vibee'\n"
         'Context you provided: …',
       )!;
       expect(d.turn.kind, SystemTurnKind.delegationDone);
-      expect(d.turn.summary, "Manual run of cron job 'Vibee' (21eb3d1763f8)");
+      expect(d.turn.summary, "Research 'Vibee'");
 
       final p = SystemTurn.parse(
         '[IMPORTANT: Background process proc_b800 completed normally '
@@ -58,25 +104,51 @@ void main() {
       expect(p.turn.summary, 'Background Process Finished: make');
     });
 
-    test(
-      'live process notices require a type and can carry only a summary',
-      () {
-        const marker = '[IMPORTANT: Background process example finished.]';
-        expect(SystemTurn.processNotice({'text': marker}), isNull);
-        expect(
-          SystemTurn.processNotice({'display_kind': 'process_complete'}),
-          isNull,
-        );
-
-        final notice = SystemTurn.processNotice({
+    test('an explicit user declaration wins over a quoted marker', () {
+      const marker = '[IMPORTANT: Background process example finished.]';
+      expect(
+        GatewayNotice.parse(marker)?.system?.kind,
+        SystemTurnKind.processDone,
+      );
+      expect(
+        GatewayNotice.parse(marker, {
+          'display_metadata': {'presentation': 'user'},
+        }),
+        isNull,
+      );
+      expect(
+        GatewayNotice.parse('', {
           'display_kind': 'process_complete',
-          'display_text': 'Finished build',
-        });
-        expect(notice?.turn.kind, SystemTurnKind.processDone);
-        expect(notice?.turn.summary, 'Finished build');
-        expect(notice?.body, 'Finished build');
-      },
-    );
+        })?.message(),
+        isNull,
+      );
+      final notice = GatewayNotice.parse('', {
+        'display_kind': 'process_complete',
+        'display_text': 'Finished build',
+      });
+      expect(notice?.system?.kind, SystemTurnKind.processDone);
+      expect(notice?.system?.summary, 'Finished build');
+      expect(notice?.body, 'Finished build');
+    });
+
+    test('unknown notice formats and hidden rows have no public prompt', () {
+      for (final fields in [
+        {
+          'display_metadata': {'presentation': 'notice'},
+        },
+        {'display_kind': 'hidden'},
+        {'automation': true},
+      ]) {
+        expect(
+          GatewayNotice.parse('Internal status', fields),
+          GatewayNotice.hidden,
+        );
+      }
+      expect(
+        GatewayNotice.parse('Internal status', {'automation': false}),
+        isNull,
+      );
+    });
 
     test("the user's own words stay theirs", () {
       expect(SystemTurn.parse('Jsme online?'), isNull);
@@ -85,10 +157,12 @@ void main() {
     });
 
     test('a preview names the writer', () {
-      final p = SystemTurn.ofPreview('Message from 🤖 CTO (@dev-cto): Ahoj, ');
-      expect(p?.sender, 'CTO');
-      expect(p?.text, 'Ahoj,');
-      expect(SystemTurn.ofPreview('Ano, jsem online.'), isNull);
+      final s = Strings.current;
+      expect(
+        GatewayNotice.preview('Message from 🤖 CTO (@dev-cto): Ahoj, ', s),
+        '${s.messageFromHob("CTO")}: Ahoj,',
+      );
+      expect(GatewayNotice.preview('Ano, jsem online.', s), isNull);
     });
   });
 
