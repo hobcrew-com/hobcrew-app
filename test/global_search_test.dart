@@ -21,6 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'credentials_test.dart' show settle, waitFor;
 import 'fake_hermes_server.dart';
 import 'notifications_test.dart' show FakeNotifier;
+import 'gateway_notice_cases.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -36,6 +37,23 @@ void main() {
     displayName: 'Účetní',
     canonical: SessionSummary(id: 'root', resolvedId: 'tip'),
   );
+  test('search never credits a gateway notice to the user', () {
+    for (final example in gatewayCases) {
+      final hit = ConversationHit.fromResponse(hob, 'Review', {
+        'results': [
+          for (final fields in [
+            {'snippet': example.raw},
+            {'snippet': '…>>>Review<<<', 'display_kind': example.wire},
+            {'snippet': 'My >>>Review<<<'},
+          ])
+            {'role': 'user', 'profile': 'ucty', 'session_id': 'tip', ...fields},
+        ],
+      });
+      expect(hit?.snippet, 'My Review');
+      expect(hit?.own, isTrue);
+    }
+  });
+
   test('only accepts message hits from the requested profile and canonical lineage', () {
     const row = {
       'role': 'assistant',

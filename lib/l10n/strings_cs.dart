@@ -1316,6 +1316,10 @@ class StringsCs extends Strings {
   @override
   String get delegationDone => 'Úloha na pozadí je hotová';
   @override
+  String get delegationBatch => 'Skupina úloh skončila';
+  @override
+  String get delegationFailed => 'Dílčí úloha se nezdařila';
+  @override
   String get processDone => 'Proces na pozadí skončil';
 
   // --- biometric lock ------------------------------------------------------

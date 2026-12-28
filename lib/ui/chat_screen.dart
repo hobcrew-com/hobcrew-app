@@ -1754,7 +1754,8 @@ class _SystemTurnRow extends StatelessWidget {
     ].join(' · ');
     final icon = switch (turn.kind) {
       SystemTurnKind.agentMessage => Icons.smart_toy_outlined,
-      SystemTurnKind.delegationDone => Icons.task_alt,
+      SystemTurnKind.delegationDone || SystemTurnKind.delegationBatch => Icons.task_alt,
+      SystemTurnKind.delegationFailed => Icons.error_outline,
       SystemTurnKind.processDone => Icons.terminal,
     };
 

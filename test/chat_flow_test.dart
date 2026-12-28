@@ -9,6 +9,7 @@ import 'package:hobs/state/app_state.dart';
 import 'package:hobs/state/chat_controller.dart';
 
 import 'fake_hermes_server.dart';
+import 'gateway_notice_cases.dart';
 
 Future<void> waitFor(
   bool Function() cond, {
@@ -689,6 +690,247 @@ void main() {
         expect(history.suggest('Find'), isNull);
       });
     }
+
+    test(
+      'an unknown automation format never becomes a queued prompt',
+      () async {
+        final chat = await openChat();
+        const raw = 'Internal status in a new format';
+        final before = chat.messages.length;
+        final exposed = <String>[];
+        chat.addListener(() {
+          for (final m in [...chat.queuedMessages, ...chat.messages]) {
+            if (m.text == raw) exposed.add(m.text);
+          }
+        });
+        await server.externalTurn(
+          'botchat-tip',
+          generation: 4,
+          automation: true,
+          queuedText: raw,
+          replayStart: true,
+          text: 'Public answer',
+        );
+        await waitFor(() => chat.messages.last.text == 'Public answer');
+        expect(exposed, isEmpty);
+        expect(chat.messages, hasLength(before + 1));
+        expect(chat.messages.last.role, ChatRole.assistant);
+      },
+    );
+
+    test(
+      'a declared human quote remains a user message through the queue',
+      () async {
+        final chat = await openChat();
+        final quote = gatewayCases.first.raw;
+        await server.externalTurn(
+          'botchat-tip',
+          generation: 4,
+          queuedText: quote,
+          queuedMetadata: {'presentation': 'user'},
+          text: 'Reply',
+        );
+        await waitFor(() => chat.messages.last.text == 'Reply');
+        final row = chat.messages.singleWhere((m) => m.text == quote);
+        expect(row.system, isNull);
+        expect(row.canQuote, isTrue);
+      },
+    );
+
+    for (final raw in [
+      gatewayCases.last.raw,
+      '[Cronjob "[bot:cto] Weekly" output — scheduled job, not the user.]\nReport',
+    ]) {
+      test(
+        'in-flight reconnect keeps one folded reply for ${raw.split(" ").first}',
+        () async {
+          final chat = await openChat();
+          await server.externalTurn(
+            'botchat-tip',
+            generation: 3,
+            queuedText: raw,
+            startOnly: true,
+          );
+          await waitFor(() => chat.busy);
+          server.history = [
+            {'role': 'user', 'text': raw},
+          ];
+          server.pendingPrompts = [
+            {
+              'kind': 'approval',
+              'prompt_id': 'p',
+              'command': 'ls',
+              'execution_generation': 3,
+            },
+          ];
+          await server.dropConnections();
+          await waitFor(() => chat.ready && chat.approval != null);
+          await server.externalTurn(
+            'botchat-tip',
+            generation: 3,
+            resumeReply: true,
+            text: 'Final',
+          );
+          await waitFor(() => !chat.busy);
+          expect(chat.messages.single.reply, 'Final');
+          expect(chat.messages.single.foldsReply, isTrue);
+        },
+      );
+    }
+
+    for (final example in gatewayCases) {
+      test(
+        '${example.kind} stays off my side during queue, replay and reconnect',
+        () async {
+          final chat = await openChat();
+          final exposed = <String>[];
+          final private = example.kind == SystemTurnKind.agentMessage;
+          chat.addListener(() {
+            for (final m in [...chat.queuedMessages, ...chat.messages]) {
+              if ((m.role == ChatRole.user &&
+                      m.system == null &&
+                      m.text == example.raw) ||
+                  (private &&
+                      m.role == ChatRole.assistant &&
+                      m.text.startsWith('Answer '))) {
+                exposed.add(m.text);
+              }
+            }
+          });
+          server.history = [];
+          for (final source in ['queue', 'both', 'start']) {
+            final before = chat.messages.length;
+            final reply = 'Answer $source';
+            await server.externalTurn(
+              'botchat-tip',
+              generation: 4 + server.history.length,
+              queuedText: source == 'start' ? null : example.raw,
+              startPayload: {
+                if (source != 'queue') 'text': example.raw,
+                if (source == 'both') 'display_kind': example.wire,
+              },
+              replayStart: true,
+              text: reply,
+            );
+            await waitFor(() => !chat.busy && chat.messages.length > before);
+            expect(exposed, isEmpty);
+            expect(chat.queuedMessages, isEmpty);
+            final added = chat.messages.skip(before);
+            expect(added, hasLength(private ? 1 : 2));
+            expect(added.first.system?.kind, example.kind);
+            expect(added.first.canQuote, isFalse);
+            expect(private ? added.first.reply : added.last.text, reply);
+            // A complete transport replay includes deltas, not just the start.
+            await server.externalTurn(
+              'botchat-tip',
+              generation: 4 + server.history.length,
+              queuedText: source == 'start' ? null : example.raw,
+              startPayload: {'text': example.raw},
+              text: reply,
+            );
+            server.history.addAll([
+              {
+                'role': 'user',
+                'text': example.raw,
+                if (source == 'both') 'display_kind': example.wire,
+              },
+              {'role': 'assistant', 'text': reply},
+            ]);
+          }
+          await server.externalTurn(
+            'botchat-tip',
+            generation: 11,
+            text: 'After replay',
+          );
+          await waitFor(() => chat.messages.last.text == 'After replay');
+          expect(
+            chat.messages.where((m) => m.system?.kind == example.kind),
+            hasLength(3),
+          );
+          expect(
+            chat.messages.where((m) => m.text.startsWith('Answer ')),
+            hasLength(private ? 0 : 3),
+          );
+          await server.dropConnections();
+          await waitFor(
+            () =>
+                server.resumed.length >= 2 &&
+                chat.ready &&
+                !chat.loadingHistory,
+          );
+          expect(exposed, isEmpty);
+          expect(
+            chat.messages.where((m) => m.system?.kind == example.kind),
+            hasLength(3),
+          );
+          expect(chat.messages, hasLength(private ? 3 : 6));
+        },
+      );
+    }
+
+    test('manual cron receipt stays private through queue, replay and reconnect', () async {
+      const receipt =
+          '[ASYNC DELEGATION COMPLETE — deleg_fc645383]\n'
+          'A background subagent you dispatched earlier has finished.\n'
+          "Original goal: Manual run of cron job '[bot:cto] Weekly' (8904b3e31d11)\n"
+          'Role: cron_run  Model: example\n--- RESULT ---\nResult: ok\n'
+          'Delivery target: bot-chat:cto (output queued for delivery; completion unverified, do not resend)';
+      const delivery =
+          '[Cronjob "[bot:cto] Weekly" output — scheduled job, not the user.]\nReport';
+      final chat = await openChat();
+      final exposed = <String>[];
+      chat.addListener(() {
+        for (final m in [...chat.queuedMessages, ...chat.messages]) {
+          if (m.text.contains('ASYNC DELEGATION') ||
+              m.text.contains('[Cronjob')) {
+            exposed.add(m.text);
+          }
+        }
+      });
+      await server.externalTurn(
+        'botchat-tip',
+        generation: 4,
+        queuedText: receipt,
+        replayStart: true,
+        text: 'Finished',
+      );
+      await waitFor(() => !chat.busy && chat.messages.last.text == 'Finished');
+      expect(exposed, isEmpty);
+      await server.externalTurn(
+        'botchat-tip',
+        generation: 5,
+        queuedText: delivery,
+        replayStart: true,
+        text: 'Summary',
+      );
+      await waitFor(
+        () => !chat.busy && chat.messages.last.displayedText == 'Summary',
+      );
+      expect(
+        chat.messages.where((m) => m.scheduledJob == 'Weekly'),
+        hasLength(1),
+      );
+      server.history = [
+        {
+          'role': 'user',
+          'text': receipt,
+          'display_kind': 'async_delegation_complete',
+        },
+        {'role': 'assistant', 'text': 'Finished'},
+        {'role': 'user', 'text': delivery},
+        {'role': 'assistant', 'text': 'Summary'},
+      ];
+      await server.dropConnections();
+      await waitFor(
+        () => server.resumed.length >= 2 && chat.ready && !chat.loadingHistory,
+      );
+      expect(exposed, isEmpty);
+      expect(chat.messages.map((m) => m.displayedText), [
+        'Finished',
+        'Summary',
+      ]);
+      expect(chat.messages.last.scheduledJob, 'Weekly');
+    });
 
     for (final source in ['queue', 'both', 'untyped start']) {
       test('live cron from $source never appears as my message', () async {

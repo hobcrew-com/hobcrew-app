@@ -349,6 +349,8 @@ enum SystemTurnKind {
 
   /// A background subagent the Hob dispatched is done.
   delegationDone,
+  delegationBatch,
+  delegationFailed,
 
   /// A background process the Hob started has ended.
   processDone,
@@ -384,22 +386,17 @@ class SystemTurn {
   static final _fromHobLoose = RegExp(r'^Message from 🤖\s*([^:\n]+):\s*');
   static final _fromAgent = RegExp(r"^Message from agent '([^']+)':\s*");
   static final _delegation = RegExp(r'^\[ASYNC DELEGATION COMPLETE\b');
-  static final _process = RegExp(r'^\[IMPORTANT: Background process\b');
+  static bool isDelegation(String text) =>
+      _delegation.hasMatch(text.trimLeft());
+
+  static final _batch = RegExp(r'^\[ASYNC DELEGATION BATCH COMPLETE\b');
+  static final _failure = RegExp(r'^\[ASYNC DELEGATION TASK FAILED\b');
+  static final _task = RegExp(r'^Task:[ \t]*(.+)$', multiLine: true);
+  static final _process = RegExp(
+    r'^\[IMPORTANT: (?:Background process\b|\d+ background processes completed\b)',
+  );
   static final _goal = RegExp(r'^Original goal:\s*(.+)$', multiLine: true);
   static final _command = RegExp(r'^Command:\s*(.+)$', multiLine: true);
-
-  /// A completion carried by a live `message.start` from the gateway.
-  static ({SystemTurn turn, String body})? processNotice(
-    Map<String, dynamic> payload,
-  ) {
-    if (payload['display_kind'] != 'process_complete') return null;
-    final text = payload['text'];
-    final display = payload['display_text'];
-    final body = text is String ? text.trim() : '';
-    final summary = display is String ? display.trim() : '';
-    if (body.isEmpty && summary.isEmpty) return null;
-    return _completedProcess(body.isEmpty ? summary : body, summary);
-  }
 
   static ({SystemTurn turn, String body}) _completedProcess(
     String body,
@@ -451,7 +448,19 @@ class SystemTurn {
         body: t.substring(m.end).trim(),
       );
     }
-    if (kind == 'async_delegation_complete' || _delegation.hasMatch(t)) {
+    if (_failure.hasMatch(t) || _batch.hasMatch(t)) {
+      final failed = _failure.hasMatch(t);
+      return (
+        turn: SystemTurn(
+          kind: failed
+              ? SystemTurnKind.delegationFailed
+              : SystemTurnKind.delegationBatch,
+          summary: failed ? _task.firstMatch(t)?.group(1)?.trim() ?? '' : '',
+        ),
+        body: t,
+      );
+    }
+    if (kind == 'async_delegation_complete' || isDelegation(t)) {
       return (
         turn: SystemTurn(
           kind: SystemTurnKind.delegationDone,
@@ -480,19 +489,77 @@ class SystemTurn {
   String title(Strings s, {String? name}) => switch (kind) {
     SystemTurnKind.agentMessage => s.messageFromHob(name ?? sender),
     SystemTurnKind.delegationDone => s.delegationDone,
+    SystemTurnKind.delegationBatch => s.delegationBatch,
+    SystemTurnKind.delegationFailed => s.delegationFailed,
     SystemTurnKind.processDone => s.processDone,
   };
+}
 
-  /// The writer and the start of the message from a session preview that
-  /// begins with another Hob's message, or null.
-  static ({String sender, String text})? ofPreview(String preview) {
-    final p = preview.trim();
-    final m =
-        _fromHob.firstMatch(p) ??
-        _fromAgent.firstMatch(p) ??
-        _fromHobLoose.firstMatch(p);
-    if (m == null) return null;
-    return (sender: m.group(1)!.trim(), text: p.substring(m.end).trim());
+/// A gateway-authored input. A null result means an ordinary human prompt.
+/// Keep hidden receipts distinct from human text even when the start event
+/// carries no body and the only copy came from the queue.
+class GatewayNotice {
+  const GatewayNotice._(this.body, {this.job, this.system});
+  static const hidden = GatewayNotice._('');
+  final String body;
+  final String? job;
+  final SystemTurn? system;
+
+  static bool authored(Map fields) {
+    final meta = fields['display_metadata'];
+    return meta is Map && meta['presentation'] == 'user';
+  }
+
+  static GatewayNotice? parse(String text, [Map fields = const {}]) {
+    final kind = fields['display_kind']?.toString();
+    if (kind == 'hidden') return hidden;
+    if (authored(fields)) return null;
+    final scheduled = ScheduledOutput.parse(text);
+    if (scheduled != null) {
+      return GatewayNotice._(scheduled.output, job: scheduled.job);
+    }
+    // A receipt without output or a truncated cron header has no public body.
+    if (ScheduledOutput.jobOf(text) != null) return hidden;
+    final meta = fields['display_metadata'];
+    final display =
+        (meta is Map ? meta['display_text'] : null) ?? fields['display_text'];
+    final body = text.trim().isEmpty && display is String
+        ? display.trim()
+        : text;
+    final notice = SystemTurn.parse(
+      body,
+      kind: kind,
+      meta: {'display_text': display},
+    );
+    if (notice == null) {
+      // A newer producer may use a header this client has never seen.
+      if (fields['automation'] == true ||
+          (meta is Map && meta['presentation'] == 'notice')) {
+        return hidden;
+      }
+      return null;
+    }
+    if (body.trim().isEmpty) return hidden;
+    return GatewayNotice._(notice.body, system: notice.turn);
+  }
+
+  ChatMessage? message({DateTime? time}) => this == hidden
+      ? null
+      : (ChatMessage(role: ChatRole.user, text: body, time: time)
+          ..scheduledJob = job
+          ..system = system);
+
+  static String? preview(String text, Strings strings) {
+    final job = ScheduledOutput.jobOf(text);
+    if (job != null) return strings.scheduledRunPrompt(job);
+    final notice = parse(text);
+    final turn = notice?.system;
+    if (turn == null) return null;
+    final title = turn.title(strings);
+    if (turn.kind == SystemTurnKind.agentMessage && notice!.body.isNotEmpty) {
+      return '$title: ${notice.body}';
+    }
+    return title;
   }
 }
 
@@ -507,8 +574,30 @@ class ScheduledOutput {
 
   static final _header = RegExp(r'^\s*\[Cronjob "(.*?)" output\b[^\n]*\]\s*');
 
+  // Manual runs report status to the invoking chat. The actual delivery
+  // is separate, except when Hermes includes a local output excerpt.
+  static final _manualGoal = RegExp(
+    r"^Original goal: Manual run of cron job '(.+)' \([^)\r\n]+\)",
+    multiLine: true,
+  );
+  static final _cronRole = RegExp(r'^Role: cron_run\b', multiLine: true);
+  static final _excerpt = RegExp(r'^--- JOB OUTPUT ---\r?\n', multiLine: true);
+
+  static String? manualJob(String text) {
+    if (!SystemTurn.isDelegation(text)) return null;
+    final name = _manualGoal.firstMatch(text)?.group(1);
+    if (name != null) return _name(name);
+    return _cronRole.hasMatch(text) ? Strings.current.jobFallback : null;
+  }
+
   /// The job's name and its output, or null for anything else.
   static ({String job, String output})? parse(String text) {
+    final job = manualJob(text);
+    if (job != null) {
+      final marker = _excerpt.firstMatch(text);
+      if (marker == null) return null;
+      return (job: job, output: text.substring(marker.end).trim());
+    }
     final m = _header.firstMatch(text);
     if (m == null) return null;
     return (job: _name(m.group(1)!), output: text.substring(m.end).trim());
@@ -520,7 +609,7 @@ class ScheduledOutput {
   /// (a session preview), or null.
   static String? jobOf(String text) {
     final raw = _start.firstMatch(text)?.group(1);
-    return raw == null ? null : _name(raw);
+    return raw == null ? manualJob(text) : _name(raw);
   }
 
   static String _name(String raw) {
@@ -641,6 +730,12 @@ class ChatMessage {
   String get messageId => _id ??= uuidV4();
   int? rowId;
   final MessageQuote? quote;
+
+  // Preserve explicit human authorship when reading older wire formats offline.
+  bool authored = false;
+
+  bool get foldsReply =>
+      scheduledJob != null || system?.kind == SystemTurnKind.agentMessage;
 
   bool get canQuote =>
       !streaming &&

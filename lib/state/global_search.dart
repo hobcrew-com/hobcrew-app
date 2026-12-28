@@ -64,6 +64,13 @@ class ConversationHit {
           .replaceAllMapped(RegExp(r'>>>(.*?)<<<', dotAll: true), (m) => m[1]!)
           .trim();
       if (text.isEmpty || text == '[SILENT]') continue;
+      if (row['role'] == 'user') {
+        final notice = GatewayNotice.parse(text, row);
+        if (notice != null) {
+          if (notice.job == null || notice.body.isEmpty) continue;
+          return ConversationHit(hob, query, notice.body, false);
+        }
+      }
       return ConversationHit(hob, query, text, row['role'] == 'user');
     }
     return null;

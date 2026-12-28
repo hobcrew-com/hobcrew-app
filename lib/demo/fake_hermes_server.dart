@@ -176,6 +176,10 @@ class FakeHermesServer {
     Map<String, dynamic>? startPayload,
     int? generation,
     bool replayStart = false,
+    bool startOnly = false,
+    bool resumeReply = false,
+    Map<String, dynamic>? queuedMetadata,
+    bool? automation,
     String? queuedText,
   }) async {
     final targets = [
@@ -205,11 +209,14 @@ class FakeHermesServer {
             'admission_id': 'external-$generation',
             'status': 'queued',
             'text': queuedText,
+            'display_metadata': ?queuedMetadata,
+            'automation': ?automation,
           },
         ],
       });
     }
-    each('message.start', startPayload);
+    if (!resumeReply) each('message.start', startPayload);
+    if (startOnly) return;
     if (replayStart) each('message.start', startPayload);
     if (approval && canonical) {
       each('approval.request', {

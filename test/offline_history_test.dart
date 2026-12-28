@@ -7,6 +7,8 @@ import 'package:hobs/api/models.dart';
 import 'package:hobs/state/offline_history.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+import 'gateway_notice_cases.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -22,9 +24,42 @@ void main() {
 
   tearDown(() => directory.delete(recursive: true));
 
+  test(
+    'old gateway bubbles migrate once and retain private reply boundaries',
+    () async {
+      final history = open();
+      await history.saveChat('crew', 'cto', [
+        for (final example in gatewayCases) ...[
+          ChatMessage(role: ChatRole.user, text: example.raw),
+          if (example.kind == SystemTurnKind.processDone)
+            GatewayNotice.parse(example.raw)!.message()!,
+          ChatMessage(role: ChatRole.assistant, text: 'Reply'),
+        ],
+        ChatMessage(role: ChatRole.user, text: gatewayCases.first.raw)
+          ..authored = true,
+      ]);
+      for (var pass = 0; pass < 2; pass++) {
+        final rows = await history.chat('crew', 'cto');
+        expect(
+          rows.where((m) => m.system != null).map((m) => m.system!.kind),
+          gatewayCases.map((e) => e.kind),
+        );
+        expect(rows.where((m) => m.role == ChatRole.assistant), hasLength(4));
+        expect(rows[rows.length - 2].reply, 'Reply');
+        expect(rows.last.system, isNull);
+        expect(rows.last.text, gatewayCases.first.raw);
+        await history.saveChat('crew', 'cto', rows);
+      }
+    },
+  );
+
   test('old live cron bubbles reopen as a single scheduled result', () async {
     final history = open();
     await history.saveChat('one', 'posta', [
+      ChatMessage(
+        role: ChatRole.user,
+        text: '[ASYNC DELEGATION COMPLETE — deleg_abcd]\nRole: cron_run  Model: example',
+      ),
       ChatMessage(
         role: ChatRole.user,
         text: '[Cronjob "[bot:posta] Mail" output — scheduled job, not the user.]\n\nReport',

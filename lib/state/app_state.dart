@@ -2949,16 +2949,9 @@ class AppState extends ChangeNotifier {
     for (final r in rows.reversed.whereType<Map>()) {
       if (r['role'] != 'user') continue;
       final text = (r['content'] ?? r['text'])?.toString() ?? '';
-      if (r['display_kind'] != 'hidden' &&
-          ScheduledOutput.parse(text) != null) {
-        return ExternalTurn.scheduled;
-      }
-      final turn = SystemTurn.parse(
-        text,
-        kind: r['display_kind']?.toString(),
-        meta: r['display_metadata'],
-      );
-      return turn?.turn.kind == SystemTurnKind.agentMessage
+      final notice = GatewayNotice.parse(text, r);
+      if (notice?.job != null) return ExternalTurn.scheduled;
+      return notice?.system?.kind == SystemTurnKind.agentMessage
           ? ExternalTurn.hob
           : ExternalTurn.other;
     }

@@ -508,7 +508,7 @@ class _ConversationPreviewState extends State<ConversationPreview> {
         final row = ChatController.historyToMessages([
           {...raw, 'text': body},
         ]).firstOrNull;
-        if (row == null) continue;
+        if (row == null || row.system != null) continue;
         if (row.displayedText.trim().isEmpty ||
             row.displayedText.trim() == '[SILENT]') {
           continue;
