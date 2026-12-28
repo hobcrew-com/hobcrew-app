@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import '../state/biometrics.dart';
+import '../state/notifications.dart';
 import 'accounts_ui.dart';
 import 'format.dart';
 import 'lock_screen.dart';
@@ -72,7 +73,7 @@ class SettingsScreen extends StatelessWidget {
             _Group(title: s.security, children: const [_BiometricTile()]),
           _Group(
             title: s.notifications,
-            children: [_NotificationTile(app: app)],
+            children: _notificationTiles(context, app, s),
           ),
           _Group(
             title: s.language,
@@ -158,7 +159,7 @@ class _AccountPage extends StatelessWidget {
                   _AccountHeading(s.settings),
                   _AccountCard(
                     children: [
-                      _NotificationTile(app: app),
+                      ..._notificationTiles(context, app, s),
                       if (app.biometricKind != null || app.biometricLock)
                         const _BiometricTile(),
                       _ChoiceTile(
@@ -331,6 +332,47 @@ class _DisclosureIcon extends StatelessWidget {
   );
 }
 
+List<Widget> _notificationTiles(BuildContext context, AppState app, Strings s) => [
+  _NotificationTile(app: app),
+  if (app.notificationsEnabled)
+    _ChoiceTile(
+      icon: Icons.visibility_outlined,
+      title: s.notificationPrivacy,
+      summary: switch (app.notificationPrivacy) {
+        NotificationPrivacy.private => s.privateHint,
+        NotificationPrivacy.standard => s.standardHint,
+        NotificationPrivacy.detailed => s.detailedSummary,
+      },
+      choices: [
+        for (final (mode, title, hint) in [
+          (NotificationPrivacy.private, s.privacyPrivate, s.notifyPrivate),
+          (NotificationPrivacy.standard, s.privacyStandard, s.standardHint),
+          (
+            NotificationPrivacy.detailed,
+            s.privacyDetailed,
+            '${s.detailedSummary}. ${s.detailedHint}',
+          ),
+        ])
+          (
+            title: title,
+            subtitle: hint,
+            selected: app.notificationPrivacy == mode,
+            onTap: () => app.setNotificationPrivacy(mode),
+          ),
+      ],
+    ),
+  if (app.notificationsEnabled && app.privacyPending)
+    ListTile(
+      leading: const Icon(Icons.sync_problem_outlined),
+      title: Text(s.privacyPending),
+      subtitle: Text(
+        s.retry,
+        style: TextStyle(color: Theme.of(context).colorScheme.primary),
+      ),
+      onTap: () => app.setNotificationPrivacy(app.notificationPrivacy),
+    ),
+];
+
 class _NotificationTile extends StatelessWidget {
   const _NotificationTile({required this.app});
 
@@ -416,8 +458,10 @@ class _ChoiceTile extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.choices,
+    this.summary,
   });
 
+  final String? summary;
   final IconData icon;
   final String title;
   final List<_SettingChoice> choices;
@@ -430,7 +474,7 @@ class _ChoiceTile extends StatelessWidget {
     return ListTile(
       leading: Icon(icon),
       title: Text(title),
-      subtitle: Text(current.title),
+      subtitle: Text(summary ?? current.title),
       trailing: const _DisclosureIcon(),
       onTap: () => showContentSheet<void>(
         context,

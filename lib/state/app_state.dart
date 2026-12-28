@@ -111,7 +111,7 @@ class AppState extends ChangeNotifier {
   Future<void> _crewPushWork = Future.value();
   (String, String)? _pendingPush;
   (HermesHttp, String, String, DateTime)? _crewPushSubscription;
-  final Future<bool> Function(HermesHttp, String, String, bool) _updateCrewPush;
+  final CrewPushUpdate _updateCrewPush;
   final OfflineHistory? _offlineHistory;
 
   String? get _historyAccount {
@@ -126,6 +126,18 @@ class AppState extends ChangeNotifier {
   /// The user wants notifications (Settings). On by default; the system
   /// permission is asked for when the first prompt is sent.
   bool notificationsEnabled = true;
+  NotificationPrivacy notificationPrivacy = NotificationPrivacy.standard;
+  bool privacyPending = false;
+  static const _privacyKey = 'notification_privacy';
+
+  Future<void> setNotificationPrivacy(NotificationPrivacy value) async {
+    if (value.index < notificationPrivacy.index) unawaited(_notifier.clearAll());
+    notificationPrivacy = value;
+    notifyListeners();
+    _refreshCrewPush();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_privacyKey, value.name);
+  }
 
   /// The system refuses notifications (denied, or turned off for the app).
   bool notificationsBlocked = false;
@@ -964,6 +976,7 @@ class AppState extends ChangeNotifier {
       _hiddenHobs = all.where((hob) => hob.hidden).toList();
       final list = all.where((hob) => !hob.hidden).toList();
       hobs = list;
+      _refreshCrewPush();
       if (account != null) unawaited(_offlineHistory?.saveHobs(account, all));
       _hobsError = null;
       for (final b in list) {
@@ -1015,6 +1028,7 @@ class AppState extends ChangeNotifier {
       _hiddenHobs = all.where((hob) => hob.hidden).toList();
       final list = all.where((hob) => !hob.hidden).toList();
       hobs = list;
+      _refreshCrewPush();
       notifyListeners();
       for (final b in list) {
         if (b.name == profile) return b.canonical;
@@ -1468,6 +1482,7 @@ class AppState extends ChangeNotifier {
       ..._hiddenHobs.where((b) => b.name != hob.name),
       if (hob.hidden) hob,
     ];
+    _refreshCrewPush();
     notifyListeners();
   }
 
@@ -2903,6 +2918,10 @@ class AppState extends ChangeNotifier {
   Future<void> _initNotifications() async {
     try {
       final p = await SharedPreferences.getInstance();
+      final saved = p.getString(_privacyKey);
+      notificationPrivacy = NotificationPrivacy.values
+          .where((mode) => mode.name == saved).firstOrNull ??
+          (saved == null ? NotificationPrivacy.standard : NotificationPrivacy.private);
       notificationsEnabled = p.getBool(_notificationsKey) ?? true;
       _permissionAsked = p.getBool(_notificationsAskedKey) ?? false;
     } catch (_) {}
@@ -2977,10 +2996,21 @@ class AppState extends ChangeNotifier {
       }
     }
     if (!alert.blocking) _releaseBackgroundTime();
+    final content = notificationContent(
+      privacy: notificationPrivacy,
+      name: hob.displayName,
+      text: alert.text,
+      label: switch (alert.kind) {
+        AlertKind.approval => Strings.current.notifyApprovalNeeded,
+        AlertKind.clarify => Strings.current.notifyQuestion,
+        AlertKind.reply => Strings.current.notifyReplyDone,
+        AlertKind.scheduledReply => Strings.current.notifyScheduled,
+      },
+    );
     await _notifier.show(
       key: NotifyTarget.hob(hob.name).key,
-      title: 'HobCrew',
-      body: Strings.current.notifyActivity,
+      title: content.title,
+      body: content.body,
       blocking: alert.blocking,
     );
   }
@@ -3115,11 +3145,25 @@ class AppState extends ChangeNotifier {
     if (cursor == null && known == null) return; // first sight: seed only
     if (fresh.isEmpty && newActions.isEmpty) return;
     if (!notificationsEnabled || _groupVisible(id)) return;
+    final action = newActions.where((a) => a.kind == 'approval').firstOrNull ??
+        newActions.firstOrNull;
+    final memberId = action?.memberId ?? fresh.last.actorId;
+    final member = room.members.where((m) => m.memberId == memberId).firstOrNull;
+    final content = notificationContent(
+      privacy: notificationPrivacy,
+      name: member == null ? room.name : '${memberName(member)} · ${room.name}',
+      text: action?.description ?? fresh.last.text,
+      label: switch (action?.kind) {
+        'approval' => Strings.current.notifyGroupApproval,
+        null => Strings.current.notifyGroupMessage,
+        _ => Strings.current.notifyGroupFailed,
+      },
+    );
     unawaited(
       _notifier.show(
         key: NotifyTarget.group(id).key,
-        title: 'HobCrew',
-        body: Strings.current.notifyActivity,
+        title: content.title,
+        body: content.body,
         blocking: newActions.isNotEmpty,
       ),
     );
@@ -3234,12 +3278,22 @@ class AppState extends ChangeNotifier {
         Strings.resolve(PlatformDispatcher.instance.locales).languageCode;
     final language = code == 'cs' ? 'cs' : 'en';
     _crewPushWork = _crewPushWork.then((_) async {
+      final preferences = (
+        privacy: notificationPrivacy.name,
+        hobNames: <String, String>{
+          if (enabled && notificationPrivacy != NotificationPrivacy.private)
+            for (final hob in hobs)
+              if (RegExp(r'^[a-z0-9][a-z0-9_-]{0,63}$').hasMatch(hob.name))
+                hob.name: String.fromCharCodes(hob.displayName.runes.take(80)),
+        },
+      );
+      final signature = jsonEncode([language, preferences.privacy, preferences.hobNames]);
       final current = _crewPushSubscription;
       if (enabled &&
           current != null &&
           identical(current.$1, http) &&
           current.$2 == fid &&
-          current.$3 == language &&
+          !privacyPending && current.$3 == signature &&
           DateTime.now().difference(current.$4) < const Duration(hours: 6)) {
         return;
       }
@@ -3255,15 +3309,22 @@ class AppState extends ChangeNotifier {
         return;
       }
       try {
-        final subscribed = await _updateCrewPush(http, fid, language, enabled);
+        final subscribed = await _updateCrewPush(http, fid, language, enabled, preferences);
         if (subscribed &&
             enabled &&
             identical(_http, http) &&
             fid == _pushFid) {
-          _crewPushSubscription = (http, fid, language, DateTime.now());
+          _crewPushSubscription = (http, fid, signature, DateTime.now());
+          if (privacyPending && !_disposed) {
+            privacyPending = false;
+            notifyListeners();
+          }
         }
       } catch (_) {
-        // Older crews and temporary network outages keep using local alerts.
+        if (enabled && identical(_http, http) && !_disposed) {
+          privacyPending = true;
+          notifyListeners();
+        }
       }
     });
     return _crewPushWork;

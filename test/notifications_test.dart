@@ -135,7 +135,7 @@ void main() {
     bool lock = false,
     Map<String, Object> prefs = const {},
     Future<void> Function(bool)? updatePushRegistration,
-    Future<bool> Function(HermesHttp, String, String, bool) updateCrewPush =
+    CrewPushUpdate updateCrewPush =
         updateCrewPushDevice,
   }) async {
     SharedPreferences.setMockInitialValues({
@@ -180,14 +180,67 @@ void main() {
 
     final n = notifier.shown.single;
     expect(n.key, 'hob:cto');
-    expect(n.title, 'HobCrew');
-    expect(n.body, Strings.current.notifyActivity);
+    expect(n.title, app.hobNamed('cto')!.displayName);
+    expect(n.body, Strings.current.notifyReplyDone);
     expect(n.blocking, isFalse);
 
     // A second prompt does not ask again.
     await chat.send('znovu');
     await waitFor(() => !chat.busy);
     expect(notifier.permissionAsks, 1);
+    app.dispose();
+  });
+
+  test('private mode hides names and detailed mode adds safe excerpts', () async {
+    final app = await signedIn(prefs: {'notification_privacy': 'private', 'language': 'cs'});
+    addTearDown(app.dispose);
+    final chat = await openChat(app);
+    final hob = app.hobNamed('cto')!;
+    app.onAppHidden();
+    const question = HobAlert(AlertKind.clarify, '**Kdy** přijdeš?');
+    chat.onAlert!(hob, question);
+    await waitFor(() => notifier.shown.isNotEmpty);
+    expect(notifier.shown.single.title, 'HobCrew');
+    expect(notifier.shown.single.body, 'Máte nové upozornění.');
+    await app.setNotificationPrivacy(NotificationPrivacy.detailed);
+    chat.onAlert!(hob, question);
+    await waitFor(() => notifier.shown.length == 2);
+    expect(notifier.shown.last.title, hob.displayName);
+    expect(notifier.shown.last.body, endsWith('Kdy přijdeš?'));
+    chat.onAlert!(hob, const HobAlert(AlertKind.scheduledReply, '[Cronjob internal]'));
+    await waitFor(() => notifier.shown.length == 3);
+    expect(notifier.shown.last.body, Strings.current.notifyScheduled);
+  });
+
+  test('a privacy change bypasses cached registration and retries a failed update', () async {
+    final updates = <PushPreferences>[];
+    final app = await signedIn(updateCrewPush: (http, fid, lang, enabled, prefs) async {
+      updates.add(prefs);
+      if (updates.length == 2) throw Exception('offline');
+      return enabled;
+    });
+    addTearDown(app.dispose);
+    await app.setNotificationsEnabled(true);
+    app.setPushInstallation('A' * 22);
+    await waitFor(() => updates.isNotEmpty);
+    expect(updates.single.hobNames['cto'], app.hobNamed('cto')!.displayName);
+    await app.setNotificationPrivacy(NotificationPrivacy.private);
+    await waitFor(() => app.privacyPending);
+    expect(updates.last.hobNames, isEmpty);
+    await app.setNotificationPrivacy(NotificationPrivacy.private);
+    await waitFor(() => !app.privacyPending);
+    expect(updates.map((p) => p.privacy), ['standard', 'private', 'private']);
+  });
+
+  test('a follow-up notification keeps the question private', () async {
+    final app = await signedIn();
+    final chat = await openChat(app);
+    app.onAppHidden();
+    final hob = app.hobs.firstWhere((h) => h.name == 'cto');
+    chat.onAlert!(hob, const HobAlert(AlertKind.clarify, 'Kdy?'));
+    await waitFor(() => notifier.shown.isNotEmpty);
+    expect(notifier.shown.single.body, Strings.current.notifyQuestion);
+    expect(notifier.shown.single.body, isNot(contains('Kdy?')));
     app.dispose();
   });
 
@@ -205,8 +258,8 @@ void main() {
     await waitFor(() => chat.approval != null);
     await waitFor(() => notifier.shown.isNotEmpty);
     final n = notifier.shown.single;
-    expect(n.title, 'HobCrew');
-    expect(n.body, Strings.current.notifyActivity);
+    expect(n.title, app.hobNamed('cto')!.displayName);
+    expect(n.body, Strings.current.notifyApprovalNeeded);
     expect(n.blocking, isTrue);
 
     // The socket drops; the resume snapshot still lists the prompt.
@@ -336,12 +389,12 @@ void main() {
 
     await waitFor(() => chat.approval != null);
     await waitFor(() => notifier.shown.isNotEmpty);
-    expect(notifier.shown.single.body, Strings.current.notifyActivity);
+    expect(notifier.shown.single.body, Strings.current.notifyApprovalNeeded);
 
     chat.answerApproval('once');
     await waitFor(() => !chat.busy);
     await waitFor(() => notifier.shown.length == 2);
-    expect(notifier.shown.last.body, Strings.current.notifyActivity);
+    expect(notifier.shown.last.body, Strings.current.notifyReplyDone);
     expect(background.ends, 1, reason: 'released once the turn ended');
 
     // The next turn's request reuses the id (the fake server always sends
@@ -497,7 +550,7 @@ void main() {
     server.canonical = true;
     final started = Completer<void>();
     final app = await signedIn(
-      updateCrewPush: (http, fid, language, enabled) async {
+      updateCrewPush: (http, fid, language, enabled, preferences) async {
         if (!enabled) return false;
         if (!started.isCompleted) started.complete();
         return registration ?? true;
@@ -571,7 +624,7 @@ void main() {
   test('a non-managed URL cannot register a push device', () async {
     final http = HermesHttp(baseUrl: server.baseUrl);
     addTearDown(http.close);
-    expect(await updateCrewPushDevice(http, 'A' * 22, 'cs', true), isFalse);
+    expect(await updateCrewPushDevice(http, 'A' * 22, 'cs', true, (privacy: 'private', hobNames: {})), isFalse);
   });
 
   test('scheduled outputs still notify on a subscribed phone', () async {
@@ -592,6 +645,7 @@ void main() {
     await server.externalTurn('botchat-tip', text: 'Summary', generation: 4);
     await waitFor(() => notifier.shown.isNotEmpty);
     expect(notifier.shown.single.key, 'hob:cto');
+    expect(notifier.shown.single.body, Strings.current.notifyScheduled);
     expect(notifier.shown.single.blocking, isFalse);
   });
 
@@ -675,8 +729,8 @@ void main() {
       await waitFor(() => notifier.shown.isNotEmpty);
       final ask = notifier.shown.single;
       expect(ask.key, 'hob:cto');
-      expect(ask.title, 'HobCrew');
-      expect(ask.body, Strings.current.notifyActivity);
+      expect(ask.title, app.hobNamed('cto')!.displayName);
+      expect(ask.body, Strings.current.notifyApprovalNeeded);
       expect(ask.blocking, isTrue);
       expect(background.begins, 0, reason: 'it ran before going away');
 
@@ -684,7 +738,7 @@ void main() {
       await waitFor(() => notifier.shown.length == 2);
       final done = notifier.shown.last;
       expect(done.key, 'hob:cto');
-      expect(done.body, Strings.current.notifyActivity);
+      expect(done.body, Strings.current.notifyReplyDone);
       expect(done.blocking, isFalse);
       expect(notifier.permissionAsks, 0, reason: 'asked on a prompt only');
 
@@ -747,7 +801,7 @@ void main() {
       ];
       await server.externalTurn('botchat-tip', text: 'Dobře.');
       await waitFor(() => notifier.shown.isNotEmpty);
-      expect(notifier.shown.single.body, Strings.current.notifyActivity);
+      expect(notifier.shown.single.body, Strings.current.notifyReplyDone);
       app.dispose();
     },
   );
@@ -1080,8 +1134,8 @@ void main() {
       await waitFor(() => notifier.shown.isNotEmpty);
       final n = notifier.shown.single;
       expect(n.key, 'group:r1');
-      expect(n.title, 'HobCrew');
-      expect(n.body, Strings.current.notifyActivity);
+      expect(n.title, contains(app.hobNamed('cto')!.displayName));
+      expect(n.body, Strings.current.notifyGroupMessage);
       expect(n.blocking, isFalse);
 
       // Replays: a reconnect, another groups.changed, a roster refresh.
@@ -1113,7 +1167,7 @@ void main() {
       app.onAppHidden();
       server.postMemberMessage('r1', 'posta', 'Ještě jedna věc.');
       await waitFor(() => notifier.shown.length == 2);
-      expect(notifier.shown.last.body, Strings.current.notifyActivity);
+      expect(notifier.shown.last.body, Strings.current.notifyGroupMessage);
 
       // Its log replays after a reconnect: nothing repeats.
       await server.dropConnections();
@@ -1291,7 +1345,7 @@ void main() {
       await waitFor(() => notifier.shown.isNotEmpty);
       final n = notifier.shown.single;
       expect(n.key, 'group:r1');
-      expect(n.body, Strings.current.notifyActivity);
+      expect(n.body, Strings.current.notifyGroupApproval);
       expect(n.blocking, isTrue);
 
       server.announceRoom('r1');

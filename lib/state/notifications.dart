@@ -6,6 +6,31 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../l10n/strings.dart';
 
+enum NotificationPrivacy { private, standard, detailed }
+
+({String title, String body}) notificationContent({
+  required NotificationPrivacy privacy,
+  required String name,
+  required String label,
+  required String text,
+}) {
+  if (privacy == NotificationPrivacy.private) {
+    return (title: 'HobCrew', body: Strings.current.notifyPrivate);
+  }
+  final title = name
+      .replaceAll(RegExp(r'[\x00-\x1f\u202a-\u202e\u2066-\u2069]'), ' ')
+      .trim();
+  final preview =
+      privacy == NotificationPrivacy.detailed &&
+          !text.toLowerCase().contains('[cronjob')
+      ? notificationPreview(text)
+      : '';
+  return (
+    title: title.isEmpty ? 'HobCrew' : title,
+    body: preview.isEmpty ? label : '$label $preview',
+  );
+}
+
 /// Why a hob wants the user's attention.
 enum AlertKind { reply, scheduledReply, approval, clarify }
 
@@ -15,7 +40,7 @@ class HobAlert {
 
   final AlertKind kind;
 
-  /// Reply preview, the command to approve, or the question.
+  /// Reply preview, the approval description, or the question.
   final String text;
 
   /// Which request it is (`request:<id>`, `prompt:<id>`), so an answer from
@@ -38,7 +63,9 @@ String notificationPreview(String text, {int max = 140}) {
       .replaceAll(RegExp(r'[*_`#>]+'), '')
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
-  if (t.length > max) t = '${t.substring(0, max - 1).trimRight()}…';
+  if (t.runes.length > max) {
+    t = '${String.fromCharCodes(t.runes.take(max - 1)).trimRight()}…';
+  }
   return t;
 }
 

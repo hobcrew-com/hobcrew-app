@@ -679,6 +679,16 @@ abstract class Strings {
   String get notifications;
 
   /// Settings switch.
+  String get notificationPrivacy;
+  String get privacyPrivate;
+  String get privacyStandard;
+  String get privacyDetailed;
+  String get privateHint;
+  String get detailedSummary;
+  String get standardHint;
+  String get detailedHint;
+  String get privacyPending;
+  String get notifyPrivate;
   String get notificationsSetting;
   String get notificationsHint;
 
@@ -699,8 +709,12 @@ abstract class Strings {
   String get attentionEmpty;
   String get attentionNoReplies;
   String get attentionOffline;
-  String get notifyActivity;
+  String get notifyApprovalNeeded;
+  String get notifyQuestion;
   String get notifyReplyDone;
+  String get notifyScheduled;
+  String get notifyGroupMessage;
+  String get notifyGroupApproval;
 
   /// Body of a group chat's notification for a member turn that failed and
   /// waits for the user to retry or drop it.
