@@ -10,6 +10,7 @@ import '../state/chat_voice.dart';
 import '../state/voice_call.dart';
 import '../state/app_state.dart';
 import 'format.dart';
+import 'keyboard.dart';
 import 'sheets.dart';
 
 /// An OS permission dialog can make the app briefly inactive. Cancel on
@@ -64,7 +65,8 @@ mixin ChatVoiceLifecycle<T extends StatefulWidget> on State<T> {
 
   Widget buildVoiceChat(WidgetBuilder builder) {
     final call = _voiceCall;
-    if (call == null) return Builder(builder: builder);
+    Widget page() => KeyboardRegion(child: Builder(builder: builder));
+    if (call == null) return page();
     return ListenableBuilder(
       listenable: call,
       builder: (context, _) => PopScope<Object?>(
@@ -81,7 +83,7 @@ mixin ChatVoiceLifecycle<T extends StatefulWidget> on State<T> {
           bindings: call.active
               ? {const SingleActivator(LogicalKeyboardKey.escape): call.hangUp}
               : const {},
-          child: FocusScope(autofocus: true, child: Builder(builder: builder)),
+          child: FocusScope(autofocus: true, child: page()),
         ),
       ),
     );

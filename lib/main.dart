@@ -17,6 +17,7 @@ import 'state/pairing.dart';
 import 'state/push_notifications.dart';
 import 'state/share_inbox.dart';
 import 'ui/hobs_screen.dart';
+import 'ui/keyboard.dart';
 import 'ui/lock_screen.dart';
 import 'ui/offline_bar.dart';
 import 'ui/login_screen.dart';
@@ -96,6 +97,7 @@ class HobsApp extends StatefulWidget {
 }
 
 class _HobsAppState extends State<HobsApp> with WidgetsBindingObserver {
+  final _keyboard = KeyboardNavigationObserver();
   final _navigator = GlobalKey<NavigatorState>();
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   late final AppState _app;
@@ -272,6 +274,7 @@ class _HobsAppState extends State<HobsApp> with WidgetsBindingObserver {
     return MaterialApp(
       title: 'HobCrew',
       navigatorKey: _navigator,
+      navigatorObservers: [_keyboard],
       scaffoldMessengerKey: _messenger,
       debugShowCheckedModeBanner: false,
       // No explicit locale: follow the device's preferred languages.
@@ -318,7 +321,10 @@ class _HobsAppState extends State<HobsApp> with WidgetsBindingObserver {
                         ),
                       ),
                     Expanded(
-                      child: Offstage(offstage: resettingRoutes, child: child),
+                      child: Offstage(
+                        offstage: resettingRoutes,
+                        child: KeyboardRegion(child: child!),
+                      ),
                     ),
                   ],
                 ),
@@ -342,10 +348,12 @@ class _AuthHome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final phase = context.select<AppState, AuthPhase>((s) => s.phase);
-    return switch (phase) {
-      AuthPhase.loading => const SplashScreen(),
-      AuthPhase.signedOut => const LoginScreen(),
-      AuthPhase.signedIn => const HobsScreen(),
-    };
+    return KeyboardRegion(
+      child: switch (phase) {
+        AuthPhase.loading => const SplashScreen(),
+        AuthPhase.signedOut => const LoginScreen(),
+        AuthPhase.signedIn => const HobsScreen(),
+      },
+    );
   }
 }

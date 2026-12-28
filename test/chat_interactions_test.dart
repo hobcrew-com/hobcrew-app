@@ -10,6 +10,9 @@ import 'package:hobs/api/models.dart';
 import 'package:hobs/l10n/strings.dart';
 import 'package:hobs/state/app_state.dart';
 import 'package:hobs/ui/chat_screen.dart';
+import 'package:hobs/ui/flow_layout.dart';
+import 'package:hobs/ui/hob_detail_screen.dart';
+import 'package:hobs/ui/keyboard.dart';
 import 'package:hobs/ui/message_quote.dart';
 import 'package:hobs/ui/attention_screen.dart';
 import 'package:hobs/ui/prompt_time.dart';
@@ -109,6 +112,101 @@ void main() {
     await drag(PointerDeviceKind.touch);
     expect(quotes, 1);
   });
+
+  for (final size in const [Size(390, 844), Size(1280, 800)]) {
+    for (final empty in [true, false]) {
+      testWidgets(
+        'profile returns to full chat without reopening input at ${size.width} (empty: $empty)',
+        (tester) async {
+          HttpOverrides.global = null;
+          SharedPreferences.setMockInitialValues({});
+          FlutterSecureStorage.setMockInitialValues({});
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          final server = FakeHermesServer()..canonical = true;
+          if (empty) server.history = [];
+          final app = AppState(notifier: FakeNotifier());
+          await tester.runAsync(() async {
+            await server.start();
+            await app.login(
+              serverUrl: server.baseUrl.toString(),
+              username: 'u',
+              password: 'p',
+            );
+            await waitFor(() => app.hobNamed('cto') != null);
+            final chat = app.chatFor(app.hobNamed('cto')!);
+            await waitFor(() => chat.ready);
+          });
+          try {
+            final hob = app.hobNamed('cto')!;
+            final s = Strings.current;
+            await tester.pumpWidget(
+              ChangeNotifierProvider.value(
+                value: app,
+                child: MaterialApp(
+                  theme: HobsTheme.lightTheme(),
+                  navigatorObservers: [KeyboardNavigationObserver()],
+                home: ChatScreen(hob: hob),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+            final composer = find.descendant(
+              of: find.byType(ChatView),
+              matching: find.byType(TextField),
+            );
+            final bottom = tester.getBottomLeft(composer).dy;
+            await tester.enterText(composer, 'Draft');
+            await tester.pumpAndSettle();
+            tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+            await tester.pumpAndSettle();
+            expect(tester.getBottomLeft(composer).dy, lessThan(bottom - 250));
+            await tester.tap(find.byTooltip(s.editHob(hob.displayName)));
+            tester.view.resetViewInsets();
+            await tester.pumpAndSettle();
+            final field = find.widgetWithText(TextField, 'CTO');
+            await tester.ensureVisible(field);
+            await tester.enterText(field, 'Edited');
+            tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+            await tester.pumpAndSettle();
+            expect(tester.getBottomLeft(composer).dy, bottom);
+            final form = find.descendant(
+              of: find.byType(HobDetailScreen),
+              matching: find.byType(ListView),
+            );
+            expect(
+              tester.getBottomLeft(form).dy,
+              closeTo(tester.getTopLeft(find.byType(FlowFooter)).dy, 1),
+            );
+            if (empty) {
+              tester.view.resetViewInsets();
+              await tester.pumpAndSettle();
+              await tester.tap(find.byType(CloseButton));
+            } else {
+              // The platform may report the old inset until after both pops.
+              await tester.binding.handlePopRoute();
+            }
+            await tester.pumpAndSettle();
+            await tester.tap(find.text(s.discardChanges));
+            await tester.pumpAndSettle();
+            expect(find.text('Draft'), findsOneWidget);
+            expect(tester.getBottomLeft(composer).dy, bottom);
+            expect(tester.testTextInput.isVisible, isFalse);
+            tester.view.resetViewInsets();
+            await tester.pumpAndSettle();
+            expect(tester.getBottomLeft(composer).dy, bottom);
+          } finally {
+            await tester.pumpWidget(const SizedBox.shrink());
+            await tester.runAsync(() async {
+              app.dispose();
+              await server.stop();
+            });
+          }
+        },
+      );
+    }
+  }
 
   for (final size in const [Size(320, 640), Size(375, 812), Size(1280, 800)]) {
     testWidgets(

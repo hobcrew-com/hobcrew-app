@@ -51,6 +51,17 @@ const _topRounded = RoundedRectangleBorder(
   borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
 );
 
+// Wolt already sizes the modal above the keyboard. In particular, its phone
+// bottom sheet can reintroduce the original window insets through SafeArea.
+// Consume them here so a nested Scaffold never reserves the same space twice.
+Widget _sheetBody(WidgetBuilder builder) => Builder(
+  builder: (context) => MediaQuery.removeViewInsets(
+    context: context,
+    removeBottom: true,
+    child: Builder(builder: builder),
+  ),
+);
+
 /// Shows a whole screen as a sheet of [kind], filling the sheet's height.
 /// A screen with its own app bar brings its own close button, so it gets no
 /// drag handle (the handle's touch area would cover that button); a list
@@ -75,7 +86,7 @@ Future<T?> showScreenSheet<T>(
     pageListBuilder: (sheetContext) => [
       NonScrollingWoltModalSheetPage(
         hasTopBarLayer: false,
-        child: Builder(builder: builder),
+        child: _sheetBody(builder),
       ),
     ],
   );
@@ -93,10 +104,7 @@ Future<T?> showContentSheet<T>(
     useRootNavigator: true,
     modalTypeBuilder: (context) => _typeFor(context, kind, handle: true),
     pageListBuilder: (sheetContext) => [
-      WoltModalSheetPage(
-        hasTopBarLayer: false,
-        child: Builder(builder: builder),
-      ),
+      WoltModalSheetPage(hasTopBarLayer: false, child: _sheetBody(builder)),
     ],
   );
 }
