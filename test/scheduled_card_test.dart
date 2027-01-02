@@ -32,7 +32,7 @@ void main() {
   Future<void> pumpCard(
     WidgetTester tester, {
     bool answered = true,
-    List<Map<String, String>>? rows,
+    List<Map<String, Object>>? rows,
     String reply = defaultReply,
     double scale = 1,
   }) async {
@@ -185,6 +185,43 @@ void main() {
   }, variant: const TargetPlatformVariant({TargetPlatform.macOS}));
 
   for (final size in const [Size(390, 844), Size(1280, 800)]) {
+    for (final body in [output, '']) {
+      testWidgets('projected job at ${size.width}, empty: ${body.isEmpty}', (
+        tester,
+      ) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        await pumpCard(
+          tester,
+          rows: [
+            {
+              'role': 'user',
+              'text': body,
+              'display_kind': 'internal_notification',
+              'display_metadata': {
+                'presentation': 'notice',
+                'display_text': 'Cronjob "[bot:posta] $title" output',
+              },
+            },
+            if (body.isNotEmpty) {'role': 'assistant', 'text': defaultReply},
+          ],
+        );
+        final count = body.isEmpty ? findsNothing : findsOneWidget;
+        expect(find.text(title), count);
+        expect(find.byType(MessageMarkdown), count);
+        if (body.isNotEmpty) {
+          expect(
+            tester.widget<MessageMarkdown>(find.byType(MessageMarkdown)).data,
+            defaultReply,
+          );
+        }
+        expect(find.textContaining('Cronjob'), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     testWidgets(
       'gateway notices stay folded in the full chat at ${size.width}',
       (tester) async {

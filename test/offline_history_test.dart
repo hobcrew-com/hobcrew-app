@@ -24,6 +24,35 @@ void main() {
 
   tearDown(() => directory.delete(recursive: true));
 
+  test('recover projected jobs saved by 1.0.42 but preserve peers', () async {
+    const title = 'Cronjob "[bot:posta] Mail" output';
+    final history = open();
+    await history.saveChat('crew', 'posta', [
+      for (final reply in ['Summary', '[SILENT]'])
+        ChatMessage(role: ChatRole.user, text: 'Report')
+          ..system = const SystemTurn(
+            kind: SystemTurnKind.agentMessage,
+            summary: title,
+          )
+          ..reply = reply,
+      ChatMessage(role: ChatRole.user, text: 'Private')
+        ..system = const SystemTurn(
+          kind: SystemTurnKind.agentMessage,
+          sender: 'Colleague',
+          summary: title,
+        ),
+    ]);
+    for (var pass = 0; pass < 2; pass++) {
+      final rows = await history.chat('crew', 'posta');
+      expect(rows.map((m) => m.scheduledJob), ['Mail', 'Mail', null]);
+      expect(rows.first.system, isNull);
+      expect(rows.first.displayedText, 'Summary');
+      expect(rows[1].displayedText, 'Report');
+      expect(rows.last.system?.sender, 'Colleague');
+      await history.saveChat('crew', 'posta', rows);
+    }
+  });
+
   test(
     'old gateway bubbles migrate once and retain private reply boundaries',
     () async {
