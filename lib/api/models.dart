@@ -523,6 +523,17 @@ class GatewayNotice {
     final meta = fields['display_metadata'];
     final display =
         (meta is Map ? meta['display_text'] : null) ?? fields['display_text'];
+    // Hermes 1.1.3 projects the report into text and the title into
+    // display_metadata. The queue may carry the presentation without a kind.
+    if (kind == 'internal_notification' ||
+        (kind == null && meta is Map && meta['presentation'] == 'notice')) {
+      final job = ScheduledOutput.displayJob(display);
+      if (job != null) {
+        final output = text.trim();
+        if (output.isEmpty || output == display) return hidden;
+        return GatewayNotice._(output, job: job);
+      }
+    }
     final body = text.trim().isEmpty && display is String
         ? display.trim()
         : text;
@@ -571,6 +582,15 @@ class GatewayNotice {
 /// followed by the output itself.
 class ScheduledOutput {
   ScheduledOutput._();
+
+  static final _displayTitle = RegExp(r'^Cronjob "([^\r\n]*)" output$');
+
+  /// Only for a server notice, never infer a job from a user's plain text.
+  static String? displayJob(Object? title) {
+    if (title is! String) return null;
+    final raw = _displayTitle.firstMatch(title.trim())?.group(1);
+    return raw == null ? null : _name(raw);
+  }
 
   static final _header = RegExp(r'^\s*\[Cronjob "(.*?)" output\b[^\n]*\]\s*');
 

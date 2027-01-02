@@ -35,6 +35,36 @@ void main() {
       });
     }
 
+    test('projected cron titles are only trusted on gateway notices', () {
+      const title = 'Cronjob "[bot:posta] Inbox" output';
+      const fields = {
+        'display_kind': 'internal_notification',
+        'display_metadata': {'presentation': 'notice', 'display_text': title},
+      };
+      final row = ChatController.historyToMessages([
+        {'role': 'user', 'text': 'Report', ...fields},
+        {'role': 'assistant', 'text': 'Summary'},
+      ]).single;
+      expect(row.scheduledJob, 'Inbox');
+      expect(row.system, isNull);
+      expect(row.text, 'Report');
+      expect(row.displayedText, 'Summary');
+      expect(GatewayNotice.parse('', fields), GatewayNotice.hidden);
+      expect(GatewayNotice.parse(title, fields), GatewayNotice.hidden);
+      expect(GatewayNotice.parse(title), isNull);
+      expect(
+        GatewayNotice.parse('Report', {
+          ...fields,
+          'display_metadata': {'presentation': 'user', 'display_text': title},
+        }),
+        isNull,
+      );
+      expect(
+        GatewayNotice.parse('Report', {...fields, 'display_kind': 'hidden'}),
+        GatewayNotice.hidden,
+      );
+    });
+
     test('a message from another Hob names the writer', () {
       final p = SystemTurn.parse(
         'Message from 🤖 CTO (@dev-cto): Priorita běžná. Navrhni pilot.',

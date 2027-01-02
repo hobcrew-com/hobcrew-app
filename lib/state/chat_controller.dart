@@ -1692,6 +1692,10 @@ class ChatController extends ChangeNotifier {
             notice = input is String && input.trim().isNotEmpty
                 ? GatewayNotice.parse(input, p) ?? pending
                 : pending ?? GatewayNotice.parse(queued?.text ?? '', p);
+            // A generic start can omit the title already present in the queue.
+            if (pending?.job != null && notice?.job == null) {
+              notice = pending;
+            }
           }
         }
         final turnId = p['turn_id'];

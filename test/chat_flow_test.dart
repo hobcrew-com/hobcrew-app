@@ -868,6 +868,63 @@ void main() {
       );
     }
 
+    test('projected cron survives queue, replay and reconnect', () async {
+      const meta = {
+        'presentation': 'notice',
+        'display_text': 'Cronjob "[bot:posta] Mail" output',
+      };
+      const start = {'text': 'Report', 'display_kind': 'internal_notification'};
+      server.history = [];
+      final chat = await openChat();
+      final exposed = <String>[];
+      chat.addListener(() {
+        for (final m in [...chat.queuedMessages, ...chat.messages]) {
+          if ((m.role == ChatRole.user && m.scheduledJob != 'Mail') ||
+              m.text.contains('Cronjob')) {
+            exposed.add(m.text);
+          }
+        }
+      });
+      for (final queued in [true, false]) {
+        await server.externalTurn(
+          'botchat-tip',
+          generation: queued ? 4 : 5,
+          queuedText: queued ? 'Report' : null,
+          queuedMetadata: queued ? meta : null,
+          automation: true,
+          startPayload: {...start, if (!queued) 'display_metadata': meta},
+          replayStart: true,
+          text: 'Summary $queued',
+        );
+        await waitFor(
+          () =>
+              !chat.busy &&
+              chat.messages.isNotEmpty &&
+              chat.messages.last.displayedText == 'Summary $queued',
+        );
+        server.history.addAll([
+          {'role': 'user', ...start, 'display_metadata': meta},
+          {'role': 'assistant', 'text': 'Summary $queued'},
+        ]);
+      }
+      void check() {
+        expect(exposed, isEmpty);
+        expect(chat.queuedMessages, isEmpty);
+        expect(chat.messages.map((m) => m.scheduledJob), ['Mail', 'Mail']);
+        expect(chat.messages.map((m) => m.displayedText), [
+          'Summary true',
+          'Summary false',
+        ]);
+      }
+
+      check();
+      await server.dropConnections();
+      await waitFor(
+        () => server.resumed.length >= 2 && chat.ready && !chat.loadingHistory,
+      );
+      check();
+    });
+
     test('manual cron receipt stays private through queue, replay and reconnect', () async {
       const receipt =
           '[ASYNC DELEGATION COMPLETE — deleg_fc645383]\n'

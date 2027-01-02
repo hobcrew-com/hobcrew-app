@@ -360,6 +360,20 @@ class OfflineHistory {
       }
     }
     if (row['system'] case final Map<String, dynamic> system) {
+      // 1.0.42 stored projected cron reports as anonymous Hob messages.
+      // Recover the job title without losing the saved report or its reply.
+      if (message.role == ChatRole.user &&
+          !message.authored &&
+          system['kind'] == SystemTurnKind.agentMessage.name &&
+          system['sender'] == null &&
+          system['handle'] == null) {
+        final job = ScheduledOutput.displayJob(system['summary']);
+        if (job != null) {
+          message.scheduledJob = job;
+          if (message.reply?.trim() == '[SILENT]') message.reply = null;
+          return message;
+        }
+      }
       message.system = SystemTurn(
         kind: SystemTurnKind.values.byName(system['kind'] as String),
         sender: system['sender'] as String?,
